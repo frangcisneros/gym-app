@@ -72,35 +72,39 @@ app/src/main/java/com/gymapp/
 
 `GymDao` expone `Flow`s -> `GymViewModel` combina `coreFlow` + `domainFlow` + `transientFlow` -> `GymUiState` -> pantallas Compose. No hay estado de sesión fuera de Room: la sesión activa es un `workout` con `finishedAt = NULL` y sus `workout_sets`.
 
-## 4. Modelo de datos (Room v5)
+## 4. Modelo de datos (Room v6)
 
 | Tabla | Rol |
 | --- | --- |
-| `exercises` | catálogo (ES/EN, músculos primarios/secundarios, GIF, alternativas) |
+| `exercises` | catálogo (ES/EN, músculos primarios/secundarios, GIF, alternativas, **`slot` de patrón/ángulo** desde v6) |
 | `routines` / `routine_exercises` | rutina y su orden (`sortOrder`), series objetivo, descanso, RIR objetivo, **`warmupSets` (calentamientos planificados, no cuentan como efectivas)** |
 | `workouts` | sesión; activa si `finishedAt IS NULL` |
 | `workout_sets` | serie: peso, reps, tipo (trabajo/calentamiento/aproximación), fallo, RIR, RM manual, `replacedFromExerciseId`, **`completedAt`** |
-| `user_preferences` | idioma, onboarding, días de gimnasio, grupo activo, offset de debug, **`autoAdvanceOnComplete` y `rememberWarmupSets` (nuevos, default ON)** |
+| `exercise_prescriptions` | **v6**: target de la próxima sesión por ejercicio (`weightKg`, `repsMin/Max`, `rirTarget`, `failedFloorLastSession`); es una caché derivada, se puede borrar |
+| `user_preferences` | idioma, onboarding, días de gimnasio, grupo activo, offset de debug, `autoAdvanceOnComplete`, `rememberWarmupSets`, y **v6**: `progressionSuggestionsEnabled`, `autoWarmupPercent`, `barWeightKg`, `incrementBarKg`, `incrementDumbbellKg`, `incrementMachineKg` |
 | `routine_groups` / `routine_group_slots` | split semanal por día |
 | `day_overrides` | descanso manual, gimnasio cerrado, rutina forzada |
 | `session_notes` | notas etiquetadas por día/sesión |
 | `goals` | objetivos por ejercicio o rutina |
 
-Migraciones: `2->3` (enriquecimiento), `3->4` (agrega `completedAt` a `workout_sets`) y `4->5` (agrega `warmupSets` a `routine_exercises` y los dos toggles a `user_preferences`).
+Migraciones: `2->3` (enriquecimiento), `3->4` (`completedAt`), `4->5` (`warmupSets` + dos toggles) y `5->6` (`exercises.slot`, seis columnas de progresión/equipo en `user_preferences` y tabla `exercise_prescriptions`).
 Nunca editar una migración publicada: agregar una nueva y subir `version`.
 
 ## 5. Funcionalidades actuales
 
 - **Home**: rutina sugerida según agenda, grupos semanales, estado (al día / recuperable / descanso), inicio de rutina o entreno libre.
-- **Sesión activa**: card enfocada con **una serie por vez**. Pills en una fila: `Serie anterior` (oculta en la primera serie), `Serie X de Y` (para calentamiento: `Calent. X de Y`, numeración aparte), `Serie siguiente` (en la última dice `+ Serie` y agrega una), `Calent.` (marca/desmarca la serie actual) y el check OK. Debajo: DESCANSO, PESO y REPS grandes con "serie ant" y "sesión ant", y la fila `Fallo` + `RIR` con flechas (arranca en 10; 0 activa fallo). Timer de descanso, RM manual, calculadora de discos y sustitución de ejercicio por máquina ocupada.
+- **Sesión activa**: card enfocada con **una serie por vez**. Pills en una fila: `Serie anterior` (oculta en la primera serie), `Serie X de Y` (para calentamiento: `Calent. X de Y`, numeración aparte), `Serie siguiente` (en la última dice `+ Serie` y agrega una), `Calent.` (marca/desmarca la serie actual) y el check OK. Debajo: DESCANSO, PESO y REPS grandes con "serie ant" y "sesión ant", y la fila `Fallo` + chips de `RIR` (0/1/2/3/4+/—, un toque; 0 equivale a fallo) o, debajo de la card, la fila `Fallo` + `RM` + `Borrar` y los chips de RIR. Arriba de PESO/REPS aparece la **sugerencia de progresión** ("Sugerencia: 62,5 kg × 8 · RIR 2") con `Usar` y descarte. Timer de descanso, RM manual, calculadora de discos y sustitución de ejercicio por máquina ocupada.
 - **Orden de sesión (nuevo)**: carrusel de pasados/actual/siguientes con el **tiempo del ejercicio actual** y una card "+" para agregar ejercicio; el orden real se guarda con `completedAt`.
 - **Fin de sesión (nuevo)**: resumen con volumen, series y equivalencia divertida ("levantaste el equivalente a ...").
+- **Sobrecarga progresiva asistida (v6)**: doble progresión por ejercicio; la sesión siguiente precarga lo hecho y muestra "Sugerencia: 62,5 kg × 8 · RIR 2" con `Usar`.
+- **Calentamiento automático por % (v6)**: rampa 45/70/85 % (compuestos) o 55 % (aislados) al iniciar la sesión, redondeada al escalón del equipo, si no hay calentamientos recordados.
+- **Backup (v6)**: exportar/importar toda la base en JSON versionado desde Ajustes, con confirmación destructiva.
 - **Historial**: sesiones expandibles, volumen por músculo, PRs, gráficos por ejercicio con selección múltiple.
 - **Ejercicios**: búsqueda ES/EN, filtro por músculo, GIF, detalle con gráfico de progreso, alta de ejercicios propios.
 - **Rutinas**: creación guiada por músculo y preset de orden, creación/borrado, gráficos de los ejercicios de una rutina.
 - **Grupos y agenda**: split semanal, días de apertura, overrides.
 - **Objetivos y notas**: objetivos por ejercicio/rutina y notas de sesión.
-- **Ajustes**: idioma, semana de debug, reset.
+- **Ajustes**: idioma, toggles de entrenamiento (auto-avance, memoria de calentamientos, sugerencias de progresión, calentamiento por %), equipamiento (peso de barra y escalones), backup (exportar/importar), días del gym y simulador de días.
 
 ## 6. Reglas de dominio importantes
 
@@ -113,7 +117,10 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **Calentamiento** = grupo aparte: no cuenta para el total de series efectivas configurado en la rutina y el check no dispara descanso.
 - **Series planificadas al iniciar** = `max(defaultSets, series efectivas de la última sesión con ese ejercicio)` para las efectivas + `max(warmupSets de la rutina, calentamientos de la última sesión)` para los calentamientos si `rememberWarmupSets` está ON (si está OFF: solo `warmupSets` de la rutina). Las series de calentamiento se prellenan con los valores de la última sesión, matcheando por grupo (calentamiento con calentamiento, efectiva con efectiva).
 - **Auto-avance** = al tocar OK la serie se completa y el foco pasa a la siguiente serie no completada (o al siguiente ejercicio); si `autoAdvanceOnComplete` está OFF, el foco se queda en la serie.
-- **RIR** = 0..10, sin dato se muestra 10; 0 equivale a fallo (`WorkoutMath.withRir` mantiene `reachedFailure` sincronizado).
+- **RIR** = chips 0/1/2/3/4+/— (1 toque); `—` = sin dato. 0 equivale a fallo (`WorkoutMath.withRir` mantiene `reachedFailure` sincronizado).
+- **Progresión (v6)** = `domain/ProgressionEngine.kt` (puro): objetivo cumplido -> +1 rep; tope del rango -> +escalón y vuelve al piso; no cumplió -> mantiene; fallo de piso 2 sesiones seguidas -> −5 %; incremento > 10 % de la carga -> puente de +1 rep; chip "4+" en todas + objetivo cumplido -> +escalón. El RIR declarado sólo restringe si supera `rirTarget + 1`. `exercise_prescriptions` guarda el target vigente y `failedFloorLastSession`.
+- **Calentamiento automático (v6)** = `domain/WarmupPlanner.kt`: compuestos 45 % x8 / 70 % x5 / 85 % x3; aislados 55 % x8; redondeo al escalón, piso = barra vacía (o escalón), dedupe por peso, máximo 3 y sólo para el primer ejercicio de cada `slot`. Se genera al iniciar la rutina y sólo si no hay calentamientos recordados.
+- **Redondeo de carga** = `ProgressionEngine.roundWeight`: barra desde el peso de barra en múltiplos del escalón; el resto en múltiplos del escalón; nunca por debajo del mínimo del equipo.
 
 ## 7. Iteración 2026-11-28 (este cambio)
 
@@ -256,6 +263,7 @@ Verificado en el emulador `gym_default` (visual + ADB) y en Motorola Edge 60 Pro
 | 2026-11-28 | Documento creado. Rediseño de sesión activa, orden real, comparación con sesión anterior, equivalencia de volumen y gráficos reutilizables. |
 | 2026-11-28 (2) | Pills `Serie X de Y` con navegación por nombre, calentamientos como grupo aparte con memoria semana a semana, auto-avance configurable, RIR con flechas desde 10, steppers de series/calentamiento en el builder, DB v5 y migración 4→5. Roadmap con investigación de apps y papers (docs/ROADMAP.md). |
 | 2026-11-28 (3) | Revisión de especificaciones: corregidas R2/R3/R4 de sobrecarga (3 estados, RIR vs objetivo, deload 2+ criterios, guarda de Epley), R1/R2/R3/R5/R6/R7 de programación (unilateral, faltantes sólo con redundancia, tope de la opción C, piso de equipo, deload) y roadmap reordenado (WP9 primero, WP11a/WP11b, RIR con chips, equipo/escalones, versiones de migración sin hardcodear). |
+| 2026-11-28 (4) | Iteración A: backup JSON (WP9), catálogo con slot/equipo (WP11a), sobrecarga progresiva con RIR chips y equipamiento (WP1), calentamiento automático por % (WP2); DB v6 + migración 5→6; E2E en emulador incluyendo export/import real y migración con datos. |
 
 
 ## 11. Bitácora de la sesión 2026-11-28
@@ -372,4 +380,42 @@ Verificado en el emulador `gym_default` (visual + ADB) y en Motorola Edge 60 Pro
 2. Arrancar el emulador con los pasos de `docs/EMULADOR.md` §11 (AVD `medium_phone`).
 3. Instalar: `adb -s emulator-5554 install -r app\build\outputs\apk\debug\app-debug.apk`.
 4. Si hace falta data: `tools/dev/seed_demo_data.py` o crear una sesión a mano.
-5. Próxima iteración: `docs/ROADMAP.md` §7 (WP1 + WP2 + WP7).
+5. Próxima iteración: `docs/ROADMAP.md` §7 (Iteración B: WP4 + WP12 + WP3).
+
+---
+
+## 13. Iteración 2026-11-28 (Iteración A: backup, progresión y calentamiento automático)
+
+### Pedido / alcance
+
+Implementar la Iteración A del roadmap revisado: WP9 (backup), WP11a (catálogo mínimo: slot + equipo), WP1 (sobrecarga progresiva con RIR chips y equipamiento) y WP2 (calentamiento automático por %).
+
+### Diseño aplicado
+
+- **DB v6** (migración aditiva `5->6`): `exercises.slot`, `exercise_prescriptions` (target por ejercicio) y 6 columnas nuevas en `user_preferences` (`progressionSuggestionsEnabled`, `autoWarmupPercent`, `barWeightKg`, `incrementBarKg`, `incrementDumbbellKg`, `incrementMachineKg`). `GymDatabase.SCHEMA_VERSION` queda para el backup.
+- **`domain/ProgressionEngine.kt`** (puro, 18 tests): tres estados (tope -> +peso y vuelve al piso; objetivo -> +1 rep; no cumplió -> mantiene), fallo de piso a las 2 sesiones -> −5 %, RIR contra `targetRir + 1`, "4+" explícito, puente cuando el escalón > 10 % y redondeo por equipo.
+- **`domain/WarmupPlanner.kt`** (puro, 11 tests): rampa 45/70/85 % o 55 %, piso de equipo, dedupe y máximo 3. Se genera al iniciar la rutina si no hay calentamientos recordados y sólo para el primer ejercicio de cada slot.
+- **UI**: chips de RIR (0/1/2/3/4+/—) en una fila propia; banner "Sugerencia: X kg × Y · RIR Z" con `Usar` y descarte (sólo en series efectivas); Ajustes con switches de progresión/calentamiento, card de Equipamiento y card de Backup (SAF).
+- **Backup**: `data/BackupRepository.kt` recorre las tablas con SQL crudo y `data/BackupCodec.kt` (Kotlin puro, 12 tests) arma/parsea el JSON versionado. Import en una transacción, borrando hijos antes que padres y tolerando columnas nuevas (descarta las desconocidas, rechaza `schemaVersion` futura).
+
+### Verificación (emulador `medium_phone`, API 35, headless)
+
+- [x] **Migración 5→6 real** sobre la base del emulador (v5 con sesiones y calentamientos): abrió sin crash, `user_version=6`, `slot` backfilleado en 32/32 ejercicios, prefs nuevas con defaults y datos intactos.
+- [x] Settings: 4 switches, card de Equipamiento (barra 20 / escalones 2,5 / 2 / 5) y Backup.
+- [x] Sugerencia inicial: con historial migrado 60×10 mostró "Sugerencia: 60 kg × 10 · RIR 2" (no una regresión al piso del rango).
+- [x] Chips de RIR: aplicar `Usar` dejó RIR 2; chips 1 y 3 se guardaron en la DB; volumen y PRs correctos (3×60×11 = 1980 kg).
+- [x] Doble progresión: 3×10 -> target 60×11; 3×11 -> 60×12; 3×12 (tope) -> **62,5×6** y el banner de la sesión siguiente lo mostró.
+- [x] Calentamiento automático: tras una sesión de sentadilla a 60 kg, la siguiente generó `Calent. 1 de 3` 27,5×8, `Calent. 2` 42,5×5 y `Calent. 3` 50×3, con las efectivas prellenadas 60×10.
+- [x] Backup **export real** por SAF: `gymapp-backup-2026-11-28.json` (45 KB) con `schemaVersion=6` y las 12 tablas; **import real**: se borró la rutina Pull Day y al importar volvió (3 rutinas, 5 sesiones, 78 series y las 2 prescripciones exactas).
+- [x] Detalle de ejercicio: muestra `Cubre: Empuje horizontal`.
+- [x] `./gradlew testDebugUnitTest assembleDebug` OK: **113 tests, 0 fallos** (42 nuevos: ProgressionEngine 18, WarmupPlanner 11, BackupCodec 12, migración 5→6).
+
+### Evidencia visual
+
+| Sugerencia de progresión | Calentamiento automático | Equipamiento y backup |
+| --- | --- | --- |
+| ![Progresión](img/progresion-sugerencia.png) | ![Rampa](img/calentamiento-automatico.png) | ![Equipo](img/ajustes-equipamiento.png) |
+
+### Notas / límites
+
+- El calentamiento automático se genera **al iniciar la sesión** (no hay pill para insertarlo después) porque las series se ordenan por id; si se quiere editar en caliente existe el pill `Calent.` por serie. Documentado como shortcut.

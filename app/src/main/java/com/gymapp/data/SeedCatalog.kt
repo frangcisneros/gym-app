@@ -378,7 +378,8 @@ object SeedCatalog {
                                 current.primaryMuscles != spec.primaryMuscles ||
                                     current.secondaryMuscles != spec.secondaryMuscles ||
                                     current.movementPattern != spec.movementPattern ||
-                                    current.alternativeSlugs != spec.alternativeSlugs
+                                    current.alternativeSlugs != spec.alternativeSlugs ||
+                                    current.slot != spec.slot
                                 )
                         ) {
                             dao.updateExerciseMetadataBySlug(
@@ -386,7 +387,8 @@ object SeedCatalog {
                                 primaryMuscles = spec.primaryMuscles,
                                 secondaryMuscles = spec.secondaryMuscles,
                                 movementPattern = spec.movementPattern,
-                                alternativeSlugs = spec.alternativeSlugs
+                                alternativeSlugs = spec.alternativeSlugs,
+                                slot = spec.slot
                             )
                         }
                     }
@@ -510,6 +512,42 @@ object SeedCatalog {
         )
     }
 
+    /** Slot de patrón/ángulo por slug (WP11a). Un ejercicio custom puede no tener slot. */
+    private val SLOT_BY_SLUG = mapOf(
+        "bench_press" to MovementSlot.PUSH_H,
+        "incline_db_press" to MovementSlot.PUSH_H_INC,
+        "cable_fly" to MovementSlot.PUSH_H,
+        "push_up" to MovementSlot.PUSH_H,
+        "chest_dips" to MovementSlot.PUSH_V,
+        "deadlift" to MovementSlot.HIP_HINGE,
+        "barbell_row" to MovementSlot.PULL_H,
+        "lat_pulldown" to MovementSlot.PULL_V,
+        "pull_up" to MovementSlot.PULL_V,
+        "seated_cable_row" to MovementSlot.PULL_H,
+        "db_row" to MovementSlot.PULL_H,
+        "back_squat" to MovementSlot.KNEE_PUSH,
+        "romanian_deadlift" to MovementSlot.HIP_HINGE,
+        "leg_press" to MovementSlot.KNEE_PUSH,
+        "bulgarian_split_squat" to MovementSlot.KNEE_PUSH,
+        "leg_extension" to MovementSlot.KNEE_EXT,
+        "leg_curl" to MovementSlot.KNEE_FLEX,
+        "calf_raise" to MovementSlot.PLANTARFLEX,
+        "hip_thrust" to MovementSlot.HIP_EXT,
+        "walking_lunge" to MovementSlot.KNEE_PUSH,
+        "overhead_press" to MovementSlot.PUSH_V,
+        "db_shoulder_press" to MovementSlot.PUSH_V,
+        "lateral_raise" to MovementSlot.SH_ABD,
+        "face_pull" to MovementSlot.SH_HABD,
+        "db_bicep_curl" to MovementSlot.ELBOW_FLEX_SUP,
+        "barbell_curl" to MovementSlot.ELBOW_FLEX_SUP,
+        "hammer_curl" to MovementSlot.ELBOW_FLEX_NEU,
+        "tricep_pushdown" to MovementSlot.ELBOW_EXT_PUSH,
+        "skullcrusher" to MovementSlot.ELBOW_EXT_OVER,
+        "plank" to MovementSlot.CORE_EXT,
+        "hanging_leg_raise" to MovementSlot.CORE_FLEX,
+        "cable_crunch" to MovementSlot.CORE_FLEX
+    )
+
     private fun ex(
         slug: String,
         nameEn: String,
@@ -538,6 +576,7 @@ object SeedCatalog {
         primaryMuscles = primaryMuscles,
         secondaryMuscles = secondaryMuscles,
         movementPattern = movementPattern,
-        alternativeSlugs = alternativeSlugs
+        alternativeSlugs = alternativeSlugs,
+        slot = SLOT_BY_SLUG[slug]?.name.orEmpty()
     )
 }

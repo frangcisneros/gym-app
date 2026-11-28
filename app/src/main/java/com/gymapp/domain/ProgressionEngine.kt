@@ -1,0 +1,155 @@
+package com.gymapp.domain
+
+import kotlin.math.roundToLong
+
+/** Equipamiento del ejercicio; define cómo se redondea la carga. */
+enum class EquipmentKind { BARBELL, DUMBBELL, MACHINE_CABLE, BODYWEIGHT, OTHER }
+
+/** Serie efectiva completada en la última sesión. [rir] null = el usuario contestó "no sé". */
+data class SetPerformance(val weightKg: Double, val reps: Int, val rir: Int?)
+
+/** Prescripción objetivo de la próxima sesión. */
+data class ProgressionTarget(
+    val weightKg: Double,
+    val repsMin: Int,
+    val repsMax: Int,
+    val rirTarget: Int
+)
+
+/** Entrada de [ProgressionEngine]: lo hecho la última vez y el contexto del equipo. */
+data class ProgressionInput(
+    /** Series efectivas COMPLETADAS de la última sesión con ese ejercicio. */
+    val lastWorkingSets: List<SetPerformance>,
+    /** null = todavía no hay prescripción. */
+    val previousTarget: ProgressionTarget?,
+    val isCompound: Boolean,
+    val equipment: EquipmentKind,
+    /** Peso de la barra vacía (ej. 20.0); 0 para el resto. */
+    val barWeightKg: Double,
+    /** Escalón del equipo elegido por el usuario (ej. 2.5). */
+    val incrementKg: Double,
+    /** La sesión anterior falló el piso del rango: a las 2 seguidas se baja 5% [R2]. */
+    val falloPisoPrevSession: Boolean = false
+)
+
+/**
+ * Doble progresión pura (sin Android): primero reps dentro del rango, después carga.
+ * Reglas corregidas en docs/research/02-ciencia-sobrecarga.md (R2).
+ */
+object ProgressionEngine {
+
+    const val COMPOUND_REPS_MIN = 6
+    const val COMPOUND_REPS_MAX = 12
+    const val ISOLATION_REPS_MIN = 10
+    const val ISOLATION_REPS_MAX = 15
+    const val DEFAULT_RIR_COMPOUND = 2
+    const val DEFAULT_RIR_ISOLATION = 1
+
+    /** Rango de reps por tipo de ejercicio: 5-30 reps son equivalentes para hipertrofia. */
+    fun repsRange(isCompound: Boolean): IntRange =
+        if (isCompound) COMPOUND_REPS_MIN..COMPOUND_REPS_MAX else ISOLATION_REPS_MIN..ISOLATION_REPS_MAX
+
+    /** Prescripción inicial sin carga; [rirTarget] null usa el default del tipo. */
+    fun defaultTarget(isCompound: Boolean, rirTarget: Int?): ProgressionTarget {
+        val range = repsRange(isCompound)
+        return ProgressionTarget(
+            weightKg = 0.0,
+            repsMin = range.first,
+            repsMax = range.last,
+            rirTarget = rirTarget ?: if (isCompound) DEFAULT_RIR_COMPOUND else DEFAULT_RIR_ISOLATION
+        )
+    }
+
+    /**
+     * Qué cargar en la próxima sesión.
+     * Con prescripción previa la devuelve tal cual; sin ella deriva un target inicial desde
+     * la serie más pesada. Devuelve null si no hay ninguna señal (sin target y sin series).
+     */
+    fun suggestion(input: ProgressionInput): ProgressionTarget? {
+        input.previousTarget?.let { return it }
+        if (input.lastWorkingSets.isEmpty()) return null
+        val heaviest = input.lastWorkingSets.maxOf { it.weightKg }
+        val range = repsRange(input.isCompound)
+        // Sin prescripción previa se arranca desde lo que realmente hizo (su serie más floja),
+        // no desde el piso del rango: evita sugerir una regresión al migrar datos viejos.
+        val performedReps = input.lastWorkingSets.minOf { it.reps }.coerceIn(range.first, range.last)
+        return defaultTarget(input.isCompound, null).copy(
+            weightKg = roundWeight(heaviest, input.equipment, input.incrementKg, input.barWeightKg),
+            repsMin = performedReps
+        )
+    }
+
+    /**
+     * Target nuevo después de completar el ejercicio, usando [ProgressionInput.lastWorkingSets]
+     * como la sesión recién hecha. Tres estados: tope del rango -> +peso; objetivo cumplido ->
+     * +1 rep; no cumplió -> mismo target. Null sólo si no hay prescripción ni series.
+     */
+    fun advance(input: ProgressionInput): ProgressionTarget? {
+        val target = input.previousTarget ?: return suggestion(input)
+        val sets = input.lastWorkingSets
+        if (sets.isEmpty()) return target
+
+        val rirOk = rirOk(sets, target.rirTarget)
+        val atTop = sets.all { it.reps >= target.repsMax } && rirOk
+        val metTarget = sets.all { it.reps >= target.repsMin } && rirOk
+        val missedFloor = sets.last().reps < target.repsMin
+
+        // Estancamiento local: recién la 2ª sesión seguida bajo el piso justifica bajar carga [R2].
+        if (missedFloor && input.falloPisoPrevSession && target.weightKg > 0.0) {
+            return target.copy(weightKg = round(input, target.weightKg * 0.95))
+        }
+        if (atTop) {
+            // Puente: si el escalón supera 10% de la carga se suma una rep en vez de saltar el peso.
+            return if (input.incrementKg > target.weightKg * 0.10) {
+                target.copy(repsMin = minOf(target.repsMin + 1, target.repsMax + 1))
+            } else {
+                // Al subir carga se vuelve al piso del rango: el ciclo de reps se reinicia.
+                target.copy(
+                    weightKg = round(input, target.weightKg + input.incrementKg),
+                    repsMin = repsRange(input.isCompound).first
+                )
+            }
+        }
+        if (metTarget) {
+            return target.copy(repsMin = minOf(target.repsMin + 1, target.repsMax))
+        }
+        // Chip "4+" en todas las series con el piso cumplido: el peso quedó liviano, subir un escalón.
+        val explicitTooLight = sets.all { it.rir != null && it.rir >= 4 } &&
+            sets.all { it.reps >= target.repsMin }
+        return if (explicitTooLight) {
+            target.copy(
+                weightKg = round(input, target.weightKg + input.incrementKg),
+                repsMin = repsRange(input.isCompound).first
+            )
+        } else {
+            target
+        }
+    }
+
+    /**
+     * Redondea a un peso que exista: en barra, desde [barWeightKg] en múltiplos de [incrementKg];
+     * en el resto, múltiplos de [incrementKg]; nunca por debajo del mínimo del equipo.
+     */
+    fun roundWeight(
+        weightKg: Double,
+        equipment: EquipmentKind,
+        incrementKg: Double,
+        barWeightKg: Double
+    ): Double {
+        val isBarbell = equipment == EquipmentKind.BARBELL
+        val floor = if (isBarbell) barWeightKg.coerceAtLeast(0.0) else 0.0
+        if (incrementKg <= 0.0) return weightKg.coerceAtLeast(floor)
+        val base = if (isBarbell) floor else 0.0
+        val rounded = base + ((weightKg - base) / incrementKg).roundToLong() * incrementKg
+        // Fuera de la barra, con carga real, no bajar del primer escalón disponible.
+        val minimum = if (!isBarbell && weightKg > 0.0) incrementKg else floor
+        return rounded.coerceAtLeast(minimum)
+    }
+
+    /** Sin RIR declarado manda la reps lograda; sólo restringen las series con RIR (null se ignora). */
+    private fun rirOk(sets: List<SetPerformance>, rirTarget: Int): Boolean =
+        sets.mapNotNull { it.rir }.all { it <= rirTarget + 1 }
+
+    private fun round(input: ProgressionInput, weightKg: Double): Double =
+        roundWeight(weightKg, input.equipment, input.incrementKg, input.barWeightKg)
+}

@@ -444,8 +444,9 @@ fun seriesDeCalentamiento(pesoObjetivoKg: Double, ejercicio: ExerciseEntity,
     }
     return out.take(4)     // máximo 4 series; deduplicadas por peso y nunca bajo el piso del equipo
 }
-// Ejemplo con 30 kg en banca: piso = 20 kg (barra); 45% = 13,5 -> se omite; 70% = 21 -> entra;
-// 85% = 25,5 -> entra. Nunca inventar un peso que no existe en el equipo.
+// Ejemplo con 30 kg en banca y escalón de 2,5 kg: piso = 20 kg (barra); 45% = 13,5 se clampa a 20;
+// 70% = 21 -> 20 (se repite y se descarta); 85% = 25,5 -> 25. Resultado: 20x8 y 25x3.
+// Nunca inventar un peso que no existe en el equipo.
 // No contar como volumen de trabajo (SetType.WARMUP/FEEDER ya se excluyen en VolumeCalculator).
 ```
 

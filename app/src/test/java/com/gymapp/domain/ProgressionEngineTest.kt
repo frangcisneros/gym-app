@@ -1,0 +1,208 @@
+package com.gymapp.domain
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ProgressionEngineTest {
+
+    private fun set(weightKg: Double, reps: Int, rir: Int? = null) = SetPerformance(weightKg, reps, rir)
+
+    private fun input(
+        sets: List<SetPerformance>,
+        target: ProgressionTarget?,
+        isCompound: Boolean = true,
+        equipment: EquipmentKind = EquipmentKind.BARBELL,
+        barWeightKg: Double = 20.0,
+        incrementKg: Double = 2.5,
+        falloPisoPrevSession: Boolean = false
+    ) = ProgressionInput(
+        lastWorkingSets = sets,
+        previousTarget = target,
+        isCompound = isCompound,
+        equipment = equipment,
+        barWeightKg = barWeightKg,
+        incrementKg = incrementKg,
+        falloPisoPrevSession = falloPisoPrevSession
+    )
+
+    @Test
+    fun advance_metTargetWithoutTopAddsOneRepAtSameWeight() {
+        val target = ProgressionTarget(weightKg = 60.0, repsMin = 8, repsMax = 12, rirTarget = 2)
+        val next = ProgressionEngine.advance(
+            input(listOf(set(60.0, 8, 2), set(60.0, 8, 2), set(60.0, 8, 2)), target)
+        )!!
+        assertEquals(ProgressionTarget(60.0, 9, 12, 2), next)
+    }
+
+    @Test
+    fun advance_atTopOfRangeAddsWeightAndKeepsFloor() {
+        val target = ProgressionTarget(weightKg = 60.0, repsMin = 6, repsMax = 12, rirTarget = 2)
+        val next = ProgressionEngine.advance(
+            input(listOf(set(60.0, 12, 2), set(60.0, 12, 2), set(60.0, 12, 2)), target)
+        )!!
+        assertEquals(ProgressionTarget(62.5, 6, 12, 2), next)
+    }
+
+    @Test
+    fun advance_missedTargetKeepsSamePrescription() {
+        val target = ProgressionTarget(weightKg = 40.0, repsMin = 10, repsMax = 15, rirTarget = 1)
+        val next = ProgressionEngine.advance(
+            input(
+                listOf(set(40.0, 10, 1), set(40.0, 10, 1), set(40.0, 9, 1)),
+                target,
+                isCompound = false,
+                equipment = EquipmentKind.DUMBBELL,
+                barWeightKg = 0.0,
+                incrementKg = 2.0
+            )
+        )!!
+        assertEquals(target, next)
+    }
+
+    @Test
+    fun advance_floorFailureSecondSessionDropsFivePercent() {
+        val target = ProgressionTarget(weightKg = 100.0, repsMin = 8, repsMax = 12, rirTarget = 2)
+        val next = ProgressionEngine.advance(
+            input(
+                listOf(set(100.0, 8, 2), set(100.0, 8, 2), set(100.0, 7, 2)),
+                target,
+                falloPisoPrevSession = true
+            )
+        )!!
+        assertEquals(ProgressionTarget(95.0, 8, 12, 2), next)
+    }
+
+    @Test
+    fun advance_floorFailureFirstSessionKeepsPrescription() {
+        val target = ProgressionTarget(weightKg = 100.0, repsMin = 8, repsMax = 12, rirTarget = 2)
+        val next = ProgressionEngine.advance(
+            input(
+                listOf(set(100.0, 8, 2), set(100.0, 8, 2), set(100.0, 7, 2)),
+                target,
+                falloPisoPrevSession = false
+            )
+        )!!
+        assertEquals(target, next)
+    }
+
+    @Test
+    fun advance_highDeclaredRirDoesNotEnableProgression() {
+        val target = ProgressionTarget(weightKg = 60.0, repsMin = 8, repsMax = 12, rirTarget = 2)
+        val next = ProgressionEngine.advance(
+            input(listOf(set(60.0, 8, 2), set(60.0, 8, 2), set(60.0, 8, 5)), target)
+        )!!
+        assertEquals(target, next)
+    }
+
+    @Test
+    fun advance_fourPlusChipRaisesWeight() {
+        val target = ProgressionTarget(weightKg = 60.0, repsMin = 6, repsMax = 12, rirTarget = 2)
+        val next = ProgressionEngine.advance(
+            input(listOf(set(60.0, 8, 4), set(60.0, 8, 4), set(60.0, 8, 4)), target)
+        )!!
+        assertEquals(ProgressionTarget(62.5, 6, 12, 2), next)
+    }
+
+    @Test
+    fun advance_noDeclaredRirFallsBackToRepsAchieved() {
+        val target = ProgressionTarget(weightKg = 60.0, repsMin = 8, repsMax = 12, rirTarget = 2)
+        val next = ProgressionEngine.advance(
+            input(listOf(set(60.0, 8, null), set(60.0, 8, null), set(60.0, 8, null)), target)
+        )!!
+        assertEquals(ProgressionTarget(60.0, 9, 12, 2), next)
+    }
+
+    @Test
+    fun advance_bigIncrementUsesRepBridge() {
+        val target = ProgressionTarget(weightKg = 20.0, repsMin = 6, repsMax = 12, rirTarget = 2)
+        val next = ProgressionEngine.advance(
+            input(listOf(set(20.0, 12, 2), set(20.0, 12, 2), set(20.0, 12, 2)), target)
+        )!!
+        assertEquals(ProgressionTarget(20.0, 7, 12, 2), next)
+    }
+
+    @Test
+    fun advance_repBridgeNeverExceedsRepsMaxPlusOne() {
+        val target = ProgressionTarget(weightKg = 20.0, repsMin = 12, repsMax = 12, rirTarget = 2)
+        val next = ProgressionEngine.advance(
+            input(listOf(set(20.0, 12, 2), set(20.0, 12, 2), set(20.0, 12, 2)), target)
+        )!!
+        assertEquals(ProgressionTarget(20.0, 13, 12, 2), next)
+    }
+
+    @Test
+    fun advance_repsProgressCapsAtRepsMax() {
+        val target = ProgressionTarget(weightKg = 60.0, repsMin = 11, repsMax = 12, rirTarget = 2)
+        val next = ProgressionEngine.advance(
+            input(listOf(set(60.0, 11, 2), set(60.0, 11, 2), set(60.0, 11, 2)), target)
+        )!!
+        assertEquals(ProgressionTarget(60.0, 12, 12, 2), next)
+    }
+
+    @Test
+    fun advance_dumbbellTopOfRangeAddsTwoKg() {
+        val target = ProgressionTarget(weightKg = 40.0, repsMin = 10, repsMax = 15, rirTarget = 1)
+        val next = ProgressionEngine.advance(
+            input(
+                listOf(set(40.0, 15, 1), set(40.0, 15, 1), set(40.0, 15, 1)),
+                target,
+                isCompound = false,
+                equipment = EquipmentKind.DUMBBELL,
+                barWeightKg = 0.0,
+                incrementKg = 2.0
+            )
+        )!!
+        assertEquals(ProgressionTarget(42.0, 10, 15, 1), next)
+    }
+
+    @Test
+    fun advance_withoutAnySignalReturnsNull() {
+        val signal = input(emptyList(), null)
+        assertNull(ProgressionEngine.advance(signal))
+        assertNull(ProgressionEngine.suggestion(signal))
+    }
+
+    @Test
+    fun suggestion_initialTargetFromHeaviestSet() {
+        val next = ProgressionEngine.suggestion(
+            input(
+                listOf(set(60.0, 8, 2), set(62.5, 8, 2), set(62.5, 7, 2)),
+                null
+            )
+        )!!
+        assertEquals(ProgressionTarget(62.5, 7, 12, 2), next)
+    }
+
+    @Test
+    fun suggestion_returnsStoredPrescriptionAsIs() {
+        val target = ProgressionTarget(weightKg = 60.0, repsMin = 8, repsMax = 12, rirTarget = 2)
+        val next = ProgressionEngine.suggestion(input(emptyList(), target))!!
+        assertEquals(target, next)
+    }
+
+    @Test
+    fun roundWeight_barbellSnapsToBarAndIncrement() {
+        assertEquals(62.5, ProgressionEngine.roundWeight(61.3, EquipmentKind.BARBELL, 2.5, 20.0), 0.001)
+        assertEquals(20.0, ProgressionEngine.roundWeight(10.0, EquipmentKind.BARBELL, 2.5, 20.0), 0.001)
+    }
+
+    @Test
+    fun roundWeight_dumbbellsUseIncrementStep() {
+        assertEquals(10.0, ProgressionEngine.roundWeight(10.0, EquipmentKind.DUMBBELL, 2.0, 0.0), 0.001)
+        assertEquals(12.0, ProgressionEngine.roundWeight(11.0, EquipmentKind.DUMBBELL, 2.0, 0.0), 0.001)
+        assertEquals(22.0, ProgressionEngine.roundWeight(21.0, EquipmentKind.DUMBBELL, 2.0, 0.0), 0.001)
+    }
+
+    @Test
+    fun defaultTarget_usesRangeAndDefaultRir() {
+        assertEquals(
+            ProgressionTarget(0.0, ProgressionEngine.COMPOUND_REPS_MIN, ProgressionEngine.COMPOUND_REPS_MAX, 2),
+            ProgressionEngine.defaultTarget(isCompound = true, rirTarget = null)
+        )
+        assertEquals(
+            ProgressionTarget(0.0, ProgressionEngine.ISOLATION_REPS_MIN, ProgressionEngine.ISOLATION_REPS_MAX, 3),
+            ProgressionEngine.defaultTarget(isCompound = false, rirTarget = 3)
+        )
+    }
+}

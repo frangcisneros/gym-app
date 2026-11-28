@@ -100,7 +100,8 @@ interface GymDao {
         SET primaryMuscles = :primaryMuscles,
             secondaryMuscles = :secondaryMuscles,
             movementPattern = :movementPattern,
-            alternativeSlugs = :alternativeSlugs
+            alternativeSlugs = :alternativeSlugs,
+            slot = :slot
         WHERE slug = :slug AND isCustom = 0
         """
     )
@@ -109,7 +110,8 @@ interface GymDao {
         primaryMuscles: String,
         secondaryMuscles: String,
         movementPattern: String,
-        alternativeSlugs: String
+        alternativeSlugs: String,
+        slot: String
     )
 
     @Query("SELECT * FROM routines ORDER BY id ASC")
@@ -128,6 +130,17 @@ interface GymDao {
             insertRoutineExercises(items.map { it.copy(id = 0L, routineId = routineId) })
         }
     }
+
+    // --- Progresión (WP1) ---
+
+    @Query("SELECT * FROM exercise_prescriptions")
+    fun observePrescriptions(): Flow<List<ExercisePrescriptionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPrescription(prescription: ExercisePrescriptionEntity)
+
+    @Query("DELETE FROM exercise_prescriptions WHERE exerciseId = :exerciseId")
+    suspend fun deletePrescription(exerciseId: Long)
 
     // --- User Preferences ---
 

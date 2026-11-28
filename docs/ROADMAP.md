@@ -43,7 +43,11 @@ Se revisaron los pseudocódigos y la coherencia entre documentos. Aplicado:
 | Sesión serie por serie, orden real, comparación con sesión anterior, PREV | ui/WorkoutScreen.kt, ui/GymViewModel.kt, domain/SessionComparison.kt |
 | Pills Serie X de Y, navegación por nombre, OK con auto-avance configurable | ui/WorkoutScreen.kt, domain/WorkoutMath.setPositionLabel |
 | Calentamiento como grupo aparte y memoria semana a semana configurable | domain/WorkoutMath.plannedSetCounts, data/Entities.kt (v5) |
-| Fallo + RIR (hoy con flechas y arranca en 10; WP1 lo cambia a chips con "no sé") | ui/WorkoutScreen.kt |
+| Fallo + RIR con chips (0/1/2/3/4+/—) | ui/WorkoutScreen.kt |
+| Backup JSON versionado con export/import por SAF (WP9) | data/BackupRepository.kt, data/BackupCodec.kt, Ajustes |
+| Catálogo con slot de patrón/ángulo y equipamiento configurable (WP11a) | data/SeedCatalog.kt, data/Entities.kt, Ajustes |
+| Sobrecarga progresiva asistida: doble progresión, sugerencia con Usar, precarga (WP1) | domain/ProgressionEngine.kt, ui/WorkoutScreen.kt, ui/GymViewModel.kt |
+| Calentamiento automático por % del peso de trabajo (WP2) | domain/WarmupPlanner.kt, ui/GymViewModel.kt |
 | Volumen, PRs, 1RM Epley, equivalencias divertidas, gráficos | domain/ |
 | Agenda adaptativa (días abiertos, overrides, déficit) | domain/AdaptiveScheduler.kt |
 | Sustitución de ejercicios por músculo/alternativas | domain/AlternativeExerciseEngine.kt |
@@ -70,6 +74,8 @@ Se revisaron los pseudocódigos y la coherencia entre documentos. Aplicado:
 
 ### WP9 — Export/import JSON + backup (va primero)
 
+**Estado: implementado 2026-11-28** (dominio + UI + E2E, 12 tests de codec).
+
 Por qué: hoy no hay backup; un reset o cambio de teléfono = pérdida total. Cada iteración agrega migraciones, así que el backup tiene que existir antes.
 
 UX/datos: Ajustes -> "Exportar datos": JSON con schemaVersion (todas las tablas) en Downloads/GymApp vía Storage Access Framework (ACTION_CREATE_DOCUMENT; sin permisos de almacenamiento). "Importar": ACTION_OPEN_DOCUMENT, valida versión y reemplaza la base en una transacción con confirmación destructiva. El import debe tolerar campos faltantes (los defaults de Room cubren tablas viejas) y rechazar una schemaVersion futura sin tocar datos.
@@ -83,6 +89,8 @@ Prompt:
 
 ### WP11a — Catálogo mínimo (slot + equipo)
 
+**Estado: implementado 2026-11-28** (32/32 ejercicios con slot, seed backfill en upgrades; incrementos por equipo salieron como preferencias en WP1).
+
 Por qué: WP1 y WP2 necesitan saber patrón y equipo. Ya existe movementPattern (COMPOUND/ISOLATION) y equipment como texto; falta el slot (patrón/ángulo) y un peso de barra/escalón por equipo.
 
 Qué hacer: agregar a ExerciseEntity el campo slot (enum: PUSH_H, PUSH_H_INC, PUSH_V, PULL_V, PULL_H, SH_EXT, SH_ABD, SH_HABD, ELBOW_FLEX_SUP, ELBOW_FLEX_NEU, ELBOW_EXT_OVER, ELBOW_EXT_PUSH, KNEE_PUSH, KNEE_EXT, HIP_HINGE, HIP_EXT, KNEE_FLEX, PLANTARFLEX, CORE_EXT, CORE_FLEX, CORE_ROT) y completarlo en el seed para los 32 ejercicios. Sumar barWeightKg (default 20 para barra, 0 para el resto) y una constante de escalones por equipo (barra 2,5 kg; mancuernas 2-2,5 kg; máquina/polea 2,5-5 kg). Los ejercicios custom eligen slot con un picker. Migración aditiva, sin tocar datos.
@@ -93,6 +101,8 @@ Prompt:
     En gym-app implementá WP11a del ROADMAP: catálogo mínimo. Leé la tabla patrón->músculos->ejercicios de docs/research/03-ciencia-programacion.md (sección "Tabla: patrón de movimiento") y data/SeedCatalog.kt. Agregá a ExerciseEntity el campo slot (enum con los slots de la tabla) y barWeightKg, y completá el seed para los 32 ejercicios usando equipment y movementPattern que ya existen. Agregá una constante de incremento por equipo y permití elegir slot en ejercicios custom. Migración Room aditiva (incrementá la versión actual, no fijes número). Mostralo en el detalle del ejercicio. Tests del seed (todos con slot) + E2E + docs.
 
 ### WP1 — Sobrecarga progresiva asistida
+
+**Estado: implementado 2026-11-28** (ProgressionEngine 18 tests, chips de RIR, banner Usar, equipamiento en Ajustes, prescripción persistida).
 
 Por qué: es la automatización de mayor impacto y hoy no existe. "Reps primero, después peso" es la aplicación razonada de que 5-30 reps son equivalentes para hipertrofia (Schoenfeld 2021) [X]; no hay ECAs de doble progresión. Reglas corregidas en docs/research/02-ciencia-sobrecarga.md R2/R4.
 
@@ -118,11 +128,13 @@ Prompt:
 
 ### WP2 — Calentamiento automático por %
 
+**Estado: implementado 2026-11-28** con una desviación documentada: la rampa se genera al iniciar la sesión (no hay pill), porque las series se ordenan por id; el usuario puede borrar series con `Borrar`.
+
 Por qué: completa la memoria de calentamientos. La rampa hasta ~80-85 % del peso de trabajo mejora rendimiento (Viveiros 2024); el % exacto no está validado [SV]. Depende de WP11a (slot/equipo/barra).
 
 UX: si el ejercicio tiene serie efectiva con peso y no tiene calentamientos recordados, un pill "Calentamiento auto" crea la rampa: compuestos 45 % x 8, 70 % x 5, 85 % x 3; aislados 55 % x 8. Reglas obligatorias: no generar pesos por debajo del piso del equipo (barra vacía / mancuerna más liviana), deduplicar después de redondear y **no repetir la rampa en el segundo compuesto del mismo patrón** en la misma sesión (ya calentó ese patrón). Setting "Generar calentamientos por porcentaje" (default ON); sólo propone, no crea nada sin tocar. El volumen efectivo no cambia.
 
-Aceptación: 100 kg -> 45x8, 70x5, 85x3; 30 kg en banca -> se omite 13,5 y quedan 21 y 25,5; aislado -> una sola; segundo compuesto del mismo patrón -> ninguna; toggle OFF -> no propone.
+Aceptación: 100 kg -> 45x8, 70x5, 85x3; 30 kg en banca con escalón 2,5 -> 20x8 y 25x3 (nunca pesos inexistentes); aislado -> una sola; segundo compuesto del mismo patrón -> ninguna; toggle OFF -> no propone.
 
 Prompt:
     En gym-app implementá WP2 del ROADMAP: calentamiento automático por %. Leé docs/ROADMAP.md (WP2) y docs/research/03-ciencia-programacion.md (R6 corregida). Creá domain/WarmupPlanner.kt puro y testeado con: compuestos 45/70/85 % y aislados 55 %, piso de peso del equipo (barra vacía), deduplicación tras redondear y yaCalentoPatron para no repetir compuesto del mismo patrón. UI: pill "Calentamiento auto" que inserta series SetType.WARMUP desde el peso de la primera serie efectiva; setting en Ajustes (default ON). No cuenta como efectivas ni volumen. Tests (30 kg banca, 100 kg, aislado, patrón repetido) + E2E + docs.
@@ -250,7 +262,7 @@ Prompt:
 
 | Iteración | Paquetes | Por qué |
 | --- | --- | --- |
-| A — cimientos + sesión diaria | WP9, WP11a, WP1, WP2 | Protegés datos antes de migrar, desbloqueás los datos que WP1/WP2 necesitan y arreglás el input de RIR de entrada. |
+| A — cimientos + sesión diaria | WP9, WP11a, WP1, WP2 — **implementada 2026-11-28** | Protegés datos antes de migrar, desbloqueás los datos que WP1/WP2 necesitan y arreglás el input de RIR de entrada. |
 | B — semana real | WP4, WP12, WP3 | WP4 es barato y de alto impacto; WP12 ya tiene slot y sirve de bloque para la Opción B de WP3. |
 | C — inteligencia de rutina | WP11b, WP5, WP6 | WP5 tiene más uso real que WP6; WP6 cierra con el catálogo completo. |
 | D — feedback y plataforma | WP7, WP8, WP10 | Retención, monitoreo semanal y comodidad en segundo plano, sin bloquear el core. |

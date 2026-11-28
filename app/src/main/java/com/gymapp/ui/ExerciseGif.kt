@@ -161,6 +161,13 @@ fun ExerciseDetailDialog(
                         )
                     }
                 }
+                exercise.movementSlot()?.let { slot ->
+                    Text(
+                        text = (if (language == AppLanguage.ES) "Cubre: " else "Covers: ") + slot.label(language),
+                        color = GymColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
                 if (progress.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(10.dp))
                     ExerciseProgressChart(

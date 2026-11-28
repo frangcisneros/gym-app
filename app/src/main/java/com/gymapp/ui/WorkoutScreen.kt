@@ -93,6 +93,7 @@ import com.gymapp.data.WorkoutEntity
 import com.gymapp.data.WorkoutSetEntity
 import com.gymapp.domain.AlternativeExerciseEngine
 import com.gymapp.domain.ExerciseComparison
+import com.gymapp.domain.ProgressionTarget
 import com.gymapp.domain.VolumeFunFacts
 import com.gymapp.domain.WorkoutMath
 
@@ -408,10 +409,8 @@ private fun ActiveWorkoutView(
                     onUpdateSet = { viewModel.updateSet(it) },
                     onToggleWarmup = { viewModel.toggleSetWarmup(it) },
                     onToggleFailure = { viewModel.toggleSetFailure(it) },
-                    onAdjustRir = { s, delta ->
-                        val current = WorkoutMath.effectiveRir(s) ?: 10
-                        viewModel.updateSetRir(s, (current + delta).coerceIn(0, 10))
-                    },
+                    onSetRir = { s, rir -> viewModel.updateSetRir(s, rir) },
+                    suggestion = focusedId?.let { state.progressionTargets[it] },
                     onEditRm = { rmEditSet = it },
                     onDeleteSet = { viewModel.deleteSet(it) }
                 )
@@ -553,9 +552,10 @@ private fun FocusedExerciseCard(
     onUpdateSet: (WorkoutSetEntity) -> Unit,
     onToggleWarmup: (WorkoutSetEntity) -> Unit,
     onToggleFailure: (WorkoutSetEntity) -> Unit,
-    onAdjustRir: (WorkoutSetEntity, Int) -> Unit,
+    onSetRir: (WorkoutSetEntity, Int?) -> Unit,
     onEditRm: (WorkoutSetEntity) -> Unit,
-    onDeleteSet: (Long) -> Unit
+    onDeleteSet: (Long) -> Unit,
+    suggestion: ProgressionTarget? = null
 ) {
     val isEs = lang == AppLanguage.ES
     val safeIndex = setIndex.coerceIn(0, sets.lastIndex.coerceAtLeast(0))
@@ -574,6 +574,7 @@ private fun FocusedExerciseCard(
     var repsText by remember(currentSet?.id ?: -1L) {
         mutableStateOf(currentSet?.reps?.takeIf { it > 0 }?.toString() ?: "")
     }
+    var suggestionHidden by remember(exerciseId) { mutableStateOf(false) }
 
     val prevInSession = groupSets.take(groupIndex).lastOrNull { it.weightKg > 0.0 || it.reps > 0 }
     val prevSession = prevSessionSets.filter { it.isWorkingSet() == currentIsWorking }.getOrNull(groupIndex)
@@ -625,6 +626,31 @@ private fun FocusedExerciseCard(
             }
 
             ExerciseComparisonBanner(comparison = comparison, exerciseMap = exerciseMap, isEs = isEs)
+
+            if (suggestion != null && suggestion.weightKg > 0.0 && !suggestionHidden &&
+                currentSet?.isWorkingSet() == true && !currentSet.isCompleted
+            ) {
+                SuggestionBanner(
+                    suggestion = suggestion,
+                    isEs = isEs,
+                    onApply = {
+                        val target = currentSet
+                        if (target != null) {
+                            kgText = WorkoutMath.formatWeight(suggestion.weightKg)
+                            repsText = suggestion.repsMin.toString()
+                            onUpdateSet(
+                                target.copy(
+                                    weightKg = suggestion.weightKg,
+                                    reps = suggestion.repsMin,
+                                    rir = suggestion.rirTarget,
+                                    reachedFailure = false
+                                )
+                            )
+                        }
+                    },
+                    onDismiss = { suggestionHidden = true }
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -790,30 +816,29 @@ private fun FocusedExerciseCard(
                         text = if (currentSet.reachedFailure) (if (isEs) "Fallo ✓" else "Fail ✓") else (if (isEs) "Fallo" else "Fail"),
                         active = currentSet.reachedFailure,
                         activeColor = GymColors.DangerRed,
-                        weightFraction = 0.9f,
+                        weightFraction = 1f,
                         onClick = { onToggleFailure(currentSet) }
-                    )
-                    RirPill(
-                        value = WorkoutMath.effectiveRir(currentSet) ?: 10,
-                        active = currentSet.rir != null || currentSet.reachedFailure,
-                        modifier = Modifier.weight(1.5f),
-                        onAdjust = { delta -> onAdjustRir(currentSet, delta) }
                     )
                     ExtraPill(
                         text = if (rm > 0.0) "RM ${WorkoutMath.formatWeight(rm)}" else "RM -",
                         active = currentSet.manualRmKg != null,
                         activeColor = GymColors.WarmupAmber,
-                        weightFraction = 0.9f,
+                        weightFraction = 1f,
                         onClick = { onEditRm(currentSet) }
                     )
                     ExtraPill(
                         text = if (isEs) "Borrar" else "Delete",
                         active = false,
                         activeColor = GymColors.TextSecondary,
-                        weightFraction = 0.8f,
+                        weightFraction = 0.9f,
                         onClick = { onDeleteSet(currentSet.id) }
                     )
                 }
+                RirChipsRow(
+                    current = if (currentSet.reachedFailure) 0 else currentSet.rir,
+                    isEs = isEs,
+                    onSelect = { rir -> onSetRir(currentSet, rir) }
+                )
             }
         }
     }
@@ -1008,52 +1033,99 @@ private fun WarmupPill(
     }
 }
 
-/** RIR con flechas; parte de 10 cuando la serie no tiene RIR registrado. */
+/** Chips de RIR (1 toque): 0..3, 4+ y "—" (sin dato). El 0 equivale a fallo. */
 @Composable
-private fun RirPill(
-    value: Int,
-    active: Boolean,
-    modifier: Modifier = Modifier,
-    onAdjust: (Int) -> Unit
+private fun RirChipsRow(
+    current: Int?,
+    isEs: Boolean,
+    onSelect: (Int?) -> Unit
 ) {
+    val options = listOf("0" to 0, "1" to 1, "2" to 2, "3" to 3, "4+" to 4, "—" to null)
     Row(
-        modifier = modifier
-            .height(42.dp)
-            .clip(RoundedCornerShape(21.dp))
-            .background(if (active) GymColors.Primary.copy(alpha = 0.18f) else GymColors.SurfaceVariant),
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RirArrow(left = true) { onAdjust(-1) }
         Text(
-            text = "RIR $value",
-            color = if (active) GymColors.Primary else GymColors.TextSecondary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f)
+            text = "RIR",
+            color = GymColors.TextSecondary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.width(24.dp)
         )
-        RirArrow(left = false) { onAdjust(1) }
+        options.forEach { (label, value) ->
+            val selected = when {
+                value == null -> current == null
+                value == 4 -> current != null && current >= 4
+                else -> current == value
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (selected) GymColors.Primary.copy(alpha = 0.22f) else GymColors.SurfaceVariant)
+                    .clickable { onSelect(value) }
+                    .semantics { contentDescription = if (value == null) "Borrar RIR" else "RIR $label" },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    color = if (selected) GymColors.Primary else GymColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
     }
 }
 
+/** Banner de progresión (WP1): muestra el target de la próxima sesión y permite aplicarlo. */
 @Composable
-private fun RirArrow(left: Boolean, onClick: () -> Unit) {
-    Box(
+private fun SuggestionBanner(
+    suggestion: ProgressionTarget,
+    isEs: Boolean,
+    onApply: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Row(
         modifier = Modifier
-            .size(26.dp)
-            .clip(CircleShape)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(GymColors.CompletedGreen.copy(alpha = 0.14f))
+            .padding(start = 10.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            if (left) Icons.Default.ChevronLeft else Icons.Default.ChevronRight,
-            contentDescription = if (left) "Bajar RIR" else "Subir RIR",
-            tint = GymColors.TextSecondary,
-            modifier = Modifier.size(15.dp)
+        Text(
+            text = if (isEs) {
+                "Sugerencia: ${WorkoutMath.formatWeight(suggestion.weightKg)} kg × ${suggestion.repsMin} · RIR ${suggestion.rirTarget}"
+            } else {
+                "Suggested: ${WorkoutMath.formatWeight(suggestion.weightKg)} kg × ${suggestion.repsMin} · RIR ${suggestion.rirTarget}"
+            },
+            color = GymColors.CompletedGreen,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
+        TextButton(
+            onClick = onApply,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+        ) {
+            Text(if (isEs) "Usar" else "Use", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Default.Close,
+                contentDescription = if (isEs) "Ocultar sugerencia" else "Hide suggestion",
+                tint = GymColors.TextSecondary,
+                modifier = Modifier.size(14.dp)
+            )
+        }
     }
 }
+
 
 @Composable
 private fun ExerciseComparisonBanner(

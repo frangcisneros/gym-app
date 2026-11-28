@@ -282,6 +282,19 @@ class SeedCatalogTest {
         override suspend fun deleteSet(setId: Long) {}
         override suspend fun getPreviousWorkoutSets(exerciseId: Long, excludeWorkoutId: Long): List<WorkoutSetEntity> = emptyList()
 
+        private val prescriptionsFlow = MutableStateFlow<List<ExercisePrescriptionEntity>>(emptyList())
+
+        override fun observePrescriptions(): Flow<List<ExercisePrescriptionEntity>> = prescriptionsFlow
+
+        override suspend fun upsertPrescription(prescription: ExercisePrescriptionEntity) {
+            prescriptionsFlow.value =
+                prescriptionsFlow.value.filterNot { it.exerciseId == prescription.exerciseId } + prescription
+        }
+
+        override suspend fun deletePrescription(exerciseId: Long) {
+            prescriptionsFlow.value = prescriptionsFlow.value.filterNot { it.exerciseId == exerciseId }
+        }
+
         override suspend fun getAllExercisesOnce(): List<ExerciseEntity> = exercises.toList()
 
         override suspend fun updateExerciseMetadataBySlug(
@@ -289,7 +302,8 @@ class SeedCatalogTest {
             primaryMuscles: String,
             secondaryMuscles: String,
             movementPattern: String,
-            alternativeSlugs: String
+            alternativeSlugs: String,
+            slot: String
         ) {
             for (i in exercises.indices) {
                 val cur = exercises[i]
@@ -298,7 +312,8 @@ class SeedCatalogTest {
                         primaryMuscles = primaryMuscles,
                         secondaryMuscles = secondaryMuscles,
                         movementPattern = movementPattern,
-                        alternativeSlugs = alternativeSlugs
+                        alternativeSlugs = alternativeSlugs,
+                        slot = slot
                     )
                 }
             }

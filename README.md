@@ -18,6 +18,9 @@ Tracker de entrenamientos offline-first para Android inspirado en Hevy, con lice
 - **Sets:** calentamiento/aproximación/trabajo, fallo, RIR, RM manual, check verde de serie completada, suma/borrado de series, PREV.
 - **Sesión por serie con pills:** `Serie X de Y` (calentamientos numerados aparte), navegación con nombre (`Serie anterior`/`Serie siguiente`, oculta cuando no hay destino), pill de calentamiento, OK con auto-avance configurable y RIR con flechas que arranca en 10.
 - **Calentamientos recordados:** las series de calentamiento de cada ejercicio se replican en la sesión siguiente (configurable y editable por rutina desde el builder).
+- **Calentamiento automático:** rampa 45/70/85 % (compuestos) o 55 % (aislados) al iniciar la sesión, redondeada al escalón real del equipo.
+- **Sobrecarga progresiva asistida:** doble progresión por ejercicio (reps primero; al tope del rango sube peso), sugerencia con `Usar`, precarga de la sesión anterior y config de barra/escalones.
+- **Backup:** exportar/importar toda la base en JSON versionado desde Ajustes.
 - **Resumen final:** volumen total y equivalencia divertida ("levantaste el equivalente a ...").
 - **Rest Timer automático:** Arranca al completar una serie de trabajo (no en calentamiento), con botones `-15s`, `+15s` y `Skip`.
 - **Calculadora de discos:** Desglose por lado sobre barra olímpica de 20 kg (`25, 20, 15, 10, 5, 2.5, 1.25 kg`).

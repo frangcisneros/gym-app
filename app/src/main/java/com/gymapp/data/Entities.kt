@@ -56,6 +56,37 @@ enum class SetType(val labelEs: String, val labelEn: String) {
     fun label(lang: AppLanguage): String = if (lang == AppLanguage.ES) labelEs else labelEn
 }
 
+/** Patrón/ángulo de movimiento: base de la cobertura de rutina (WP6) y del calentamiento por patrón (WP2). */
+enum class MovementSlot(val labelEs: String, val labelEn: String) {
+    PUSH_H("Empuje horizontal", "Horizontal push"),
+    PUSH_H_INC("Empuje horizontal inclinado", "Incline horizontal push"),
+    PUSH_V("Empuje vertical", "Vertical push"),
+    PULL_V("Tirón vertical", "Vertical pull"),
+    PULL_H("Tirón horizontal", "Horizontal pull"),
+    SH_EXT("Extensión de hombro", "Shoulder extension"),
+    SH_ABD("Abducción de hombro", "Shoulder abduction"),
+    SH_HABD("Rotación externa / face pull", "External rotation / face pull"),
+    ELBOW_FLEX_SUP("Flexión de codo supinada", "Supinated elbow flexion"),
+    ELBOW_FLEX_NEU("Flexión de codo neutra", "Neutral elbow flexion"),
+    ELBOW_EXT_OVER("Extensión de codo sobre la cabeza", "Overhead elbow extension"),
+    ELBOW_EXT_PUSH("Extensión de codo empujando", "Pushdown elbow extension"),
+    KNEE_PUSH("Empuje de rodilla", "Knee push"),
+    KNEE_EXT("Extensión de rodilla", "Knee extension"),
+    HIP_HINGE("Bisagra de cadera", "Hip hinge"),
+    HIP_EXT("Extensión de cadera", "Hip extension"),
+    KNEE_FLEX("Flexión de rodilla", "Knee flexion"),
+    PLANTARFLEX("Flexión plantar", "Plantarflexion"),
+    CORE_EXT("Core anti-extensión", "Core anti-extension"),
+    CORE_FLEX("Flexión de core", "Core flexion"),
+    CORE_ROT("Rotación de core", "Core rotation");
+
+    fun label(lang: AppLanguage): String = if (lang == AppLanguage.ES) labelEs else labelEn
+
+    companion object {
+        fun parse(raw: String): MovementSlot? = entries.firstOrNull { it.name.equals(raw, ignoreCase = true) }
+    }
+}
+
 enum class OverrideType {
     REST_MANUAL,
     GYM_CLOSED,
@@ -85,7 +116,9 @@ data class ExerciseEntity(
     val primaryMuscles: String = "",
     val secondaryMuscles: String = "",
     val movementPattern: String = "COMPOUND",
-    val alternativeSlugs: String = ""
+    val alternativeSlugs: String = "",
+    /** Slot de patrón/ángulo (ver MovementSlot); vacío en ejercicios viejos o custom sin configurar. */
+    val slot: String = ""
 ) {
     fun displayName(lang: AppLanguage): String = if (lang == AppLanguage.ES) nameEs else nameEn
     fun secondaryName(lang: AppLanguage): String = if (lang == AppLanguage.ES) nameEn else nameEs
@@ -98,6 +131,10 @@ data class ExerciseEntity(
     fun allWorkedMuscles(): List<MuscleGroup> = (primaryMuscleList() + secondaryMuscleList()).distinct()
     fun alternativeSlugList(): List<String> =
         alternativeSlugs.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    fun movementSlot(): MovementSlot? = MovementSlot.parse(slot)
+
+    fun isCompound(): Boolean = movementPattern.equals("COMPOUND", ignoreCase = true)
 
     fun matchesQuery(query: String): Boolean {
         val q = query.trim()
@@ -214,6 +251,22 @@ data class WorkoutSetEntity(
         copy(setType = type.name, isWarmup = (type == SetType.WARMUP))
 }
 
+/**
+ * Prescripción vigente por ejercicio para la próxima sesión (WP1).
+ * Es una caché derivada del último entreno: se puede borrar sin perder datos.
+ */
+@Entity(tableName = "exercise_prescriptions")
+data class ExercisePrescriptionEntity(
+    @PrimaryKey val exerciseId: Long,
+    val weightKg: Double,
+    val repsMin: Int,
+    val repsMax: Int,
+    val rirTarget: Int,
+    /** La sesión anterior falló el piso del rango: la próxima baja carga. */
+    val failedFloorLastSession: Boolean = false,
+    val updatedAt: Long = 0L
+)
+
 data class RoutineWithExercises(
     val routine: RoutineEntity,
     val exercises: List<ExerciseEntity>,
@@ -236,7 +289,15 @@ data class UserPreferencesEntity(
     /** Al completar una serie, pasar solo a la siguiente. */
     val autoAdvanceOnComplete: Boolean = true,
     /** Replicar las series de calentamiento del ejercicio en la sesión siguiente. */
-    val rememberWarmupSets: Boolean = true
+    val rememberWarmupSets: Boolean = true,
+    /** Mostrar y precargar la sugerencia de sobrecarga progresiva (WP1). */
+    val progressionSuggestionsEnabled: Boolean = true,
+    /** Generar rampa de calentamiento por % del peso de trabajo cuando no hay calentamientos recordados (WP2). */
+    val autoWarmupPercent: Boolean = true,
+    val barWeightKg: Double = 20.0,
+    val incrementBarKg: Double = 2.5,
+    val incrementDumbbellKg: Double = 2.0,
+    val incrementMachineKg: Double = 5.0
 ) {
     fun isGymOpenOn(dayOfWeekIso: Int): Boolean =
         dayOfWeekIso in 1..7 && (openDaysMask and (1 shl (dayOfWeekIso - 1))) != 0

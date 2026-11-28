@@ -1,6 +1,11 @@
 package com.gymapp.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,8 +16,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -35,15 +43,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.GoalTargetScope
 import com.gymapp.data.GoalType
+import com.gymapp.domain.WorkoutMath
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -357,6 +374,53 @@ fun SettingsScreen(
     } else {
         listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var backupStatus by remember { mutableStateOf<String?>(null) }
+    var pendingImportJson by remember { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        viewModel.exportBackup { result ->
+            result.onSuccess { json ->
+                scope.launch {
+                    val writeResult = runCatching {
+                        withContext(Dispatchers.IO) {
+                            context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
+                                ?: error("No se pudo abrir el archivo")
+                        }
+                    }
+                    backupStatus = if (writeResult.isSuccess) {
+                        if (isEs) "Backup exportado." else "Backup exported."
+                    } else {
+                        (if (isEs) "Error al escribir: " else "Write error: ") + writeResult.exceptionOrNull()?.message
+                    }
+                }
+            }.onFailure {
+                backupStatus = (if (isEs) "Error al exportar: " else "Export error: ") + it.message
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val json = runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                }
+            }.getOrNull()
+            if (json.isNullOrBlank()) {
+                backupStatus = if (isEs) "No se pudo leer el archivo." else "Could not read the file."
+            } else {
+                pendingImportJson = json
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -395,54 +459,133 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isEs) "Completar serie y avanzar" else "Complete set and advance",
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = if (isEs) {
-                                    "Al tocar OK la serie se completa y pasa a la siguiente."
-                                } else {
-                                    "Tapping OK completes the set and moves to the next one."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    SettingsSwitchRow(
+                        title = if (isEs) "Completar serie y avanzar" else "Complete set and advance",
+                        subtitle = if (isEs) {
+                            "Al tocar OK la serie se completa y pasa a la siguiente."
+                        } else {
+                            "Tapping OK completes the set and moves to the next one."
+                        },
+                        checked = state.preferences.autoAdvanceOnComplete,
+                        onCheckedChange = { viewModel.setAutoAdvanceOnComplete(it) }
+                    )
+                    SettingsSwitchRow(
+                        title = if (isEs) "Recordar calentamientos" else "Remember warmups",
+                        subtitle = if (isEs) {
+                            "Replica los calentamientos del ejercicio en la próxima sesión. Apagado: solo series efectivas."
+                        } else {
+                            "Repeats each exercise's warmups next session. Off: only working sets."
+                        },
+                        checked = state.preferences.rememberWarmupSets,
+                        onCheckedChange = { viewModel.setRememberWarmupSets(it) }
+                    )
+                    SettingsSwitchRow(
+                        title = if (isEs) "Sugerencias de progresión" else "Progression suggestions",
+                        subtitle = if (isEs) {
+                            "Precarga el peso/reps de la próxima sesión y muestra la sugerencia (doble progresión)."
+                        } else {
+                            "Prefills next session's weight/reps and shows the suggestion (double progression)."
+                        },
+                        checked = state.preferences.progressionSuggestionsEnabled,
+                        onCheckedChange = { viewModel.setProgressionSuggestionsEnabled(it) }
+                    )
+                    SettingsSwitchRow(
+                        title = if (isEs) "Calentamiento automático por %" else "Automatic warmup by %",
+                        subtitle = if (isEs) {
+                            "Genera la rampa (45/70/85 %) cuando el ejercicio no tiene calentamientos guardados."
+                        } else {
+                            "Generates the ramp (45/70/85 %) when the exercise has no saved warmups."
+                        },
+                        checked = state.preferences.autoWarmupPercent,
+                        onCheckedChange = { viewModel.setAutoWarmupPercent(it) }
+                    )
+                }
+            }
+        }
+
+        item {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (isEs) "Equipamiento" else "Equipment",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isEs) {
+                            "Peso de la barra y escalones que existen en tu gym; las sugerencias se redondean a estos valores."
+                        } else {
+                            "Bar weight and the steps available at your gym; suggestions are rounded to these values."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    EquipmentStepper(
+                        label = if (isEs) "Barra (vacía)" else "Empty bar",
+                        value = state.preferences.barWeightKg,
+                        step = 0.5,
+                        min = 0.0,
+                        max = 50.0,
+                        onChange = { viewModel.setBarWeightKg(it) }
+                    )
+                    EquipmentStepper(
+                        label = if (isEs) "Escalón barra" else "Barbell step",
+                        value = state.preferences.incrementBarKg,
+                        step = 0.5,
+                        min = 0.5,
+                        max = 20.0,
+                        onChange = { viewModel.setIncrementBarKg(it) }
+                    )
+                    EquipmentStepper(
+                        label = if (isEs) "Escalón mancuernas" else "Dumbbell step",
+                        value = state.preferences.incrementDumbbellKg,
+                        step = 0.5,
+                        min = 0.5,
+                        max = 20.0,
+                        onChange = { viewModel.setIncrementDumbbellKg(it) }
+                    )
+                    EquipmentStepper(
+                        label = if (isEs) "Escalón máquina/polea" else "Machine/cable step",
+                        value = state.preferences.incrementMachineKg,
+                        step = 0.5,
+                        min = 0.5,
+                        max = 20.0,
+                        onChange = { viewModel.setIncrementMachineKg(it) }
+                    )
+                }
+            }
+        }
+
+        item {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (isEs) "Backup" else "Backup",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isEs) {
+                            "Exportá un JSON con todas tus rutinas y sesiones. Importar reemplaza todo, sin vuelta atrás."
+                        } else {
+                            "Export a JSON with all your routines and sessions. Import replaces everything, no undo."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { exportLauncher.launch("gymapp-backup-" + state.logicalToday + ".json") }) {
+                            Text(if (isEs) "Exportar" else "Export")
                         }
-                        Switch(
-                            checked = state.preferences.autoAdvanceOnComplete,
-                            onCheckedChange = { viewModel.setAutoAdvanceOnComplete(it) }
-                        )
+                        OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) {
+                            Text(if (isEs) "Importar" else "Import")
+                        }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isEs) "Recordar calentamientos" else "Remember warmups",
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = if (isEs) {
-                                    "Repite las series de calentamiento del ejercicio en la próxima sesión. Apagado: solo se crean las series efectivas."
-                                } else {
-                                    "Repeats each exercise's warmup sets next session. Off: only the configured working sets."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = state.preferences.rememberWarmupSets,
-                            onCheckedChange = { viewModel.setRememberWarmupSets(it) }
+                    backupStatus?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
@@ -495,5 +638,108 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    pendingImportJson?.let { json ->
+        AlertDialog(
+            onDismissRequest = { pendingImportJson = null },
+            title = { Text(if (isEs) "Importar backup" else "Import backup") },
+            text = {
+                Text(
+                    if (isEs) {
+                        "Esto reemplaza TODOS los datos actuales (rutinas, sesiones, series y ajustes) y no se puede deshacer. ¿Continuar?"
+                    } else {
+                        "This replaces ALL current data (routines, sessions, sets and settings) and cannot be undone. Continue?"
+                    }
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    pendingImportJson = null
+                    viewModel.importBackup(json) { result ->
+                        backupStatus = result.fold(
+                            onSuccess = { if (isEs) "Backup importado." else "Backup imported." },
+                            onFailure = {
+                                (if (isEs) "Error al importar: " else "Import error: ") + it.message
+                            }
+                        )
+                    }
+                }) { Text(if (isEs) "Reemplazar" else "Replace") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImportJson = null }) {
+                    Text(if (isEs) "Cancelar" else "Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun EquipmentStepper(
+    label: String,
+    value: Double,
+    step: Double,
+    min: Double,
+    max: Double,
+    onChange: (Double) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        StepBox("−", enabled = value > min) { onChange((value - step).coerceIn(min, max)) }
+        Text(
+            text = WorkoutMath.formatWeight(value) + " kg",
+            modifier = Modifier.width(70.dp),
+            textAlign = TextAlign.Center,
+            fontWeight = FontWeight.SemiBold
+        )
+        StepBox("+", enabled = value < max) { onChange((value + step).coerceIn(min, max)) }
+    }
+}
+
+@Composable
+private fun StepBox(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (enabled) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface)
+            .clickable(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

@@ -6,7 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.gymapp.data.AppClock
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.DayOverrideEntity
+import com.gymapp.data.BackupRepository
 import com.gymapp.data.ExerciseEntity
+import com.gymapp.data.ExercisePrescriptionEntity
 import com.gymapp.data.GoalEntity
 import com.gymapp.data.GoalTargetScope
 import com.gymapp.data.GoalType
@@ -29,8 +31,14 @@ import com.gymapp.data.WorkoutSetEntity
 import com.gymapp.data.WorkoutWithSets
 import com.gymapp.domain.AdaptiveScheduler
 import com.gymapp.domain.GoalEvaluator
+import com.gymapp.domain.EquipmentKind
 import com.gymapp.domain.ExerciseComparison
 import com.gymapp.domain.GoalProgress
+import com.gymapp.domain.ProgressionEngine
+import com.gymapp.domain.ProgressionInput
+import com.gymapp.domain.ProgressionTarget
+import com.gymapp.domain.SetPerformance
+import com.gymapp.domain.WarmupPlanner
 import com.gymapp.domain.PrAchievement
 import com.gymapp.domain.PrDetector
 import com.gymapp.domain.RoutineDraftItem
@@ -80,7 +88,11 @@ data class GymUiState(
     val goals: List<GoalEntity> = emptyList(),
     val goalProgressMap: Map<Long, GoalProgress> = emptyMap(),
     val recentPrAlert: PrAchievement? = null,
-    val lastFinishedSummary: Pair<WorkoutEntity, SessionVolumeSummary>? = null
+    val lastFinishedSummary: Pair<WorkoutEntity, SessionVolumeSummary>? = null,
+    /** Prescripción vigente por ejercicio (WP1). */
+    val prescriptions: Map<Long, ExercisePrescriptionEntity> = emptyMap(),
+    /** Sugerencia de progresión para los ejercicios de la sesión activa. */
+    val progressionTargets: Map<Long, ProgressionTarget> = emptyMap()
 )
 
 class GymViewModel(
@@ -90,6 +102,7 @@ class GymViewModel(
 ) : ViewModel() {
 
     private val defaultRestSeconds = 90
+    private val backupRepository = BackupRepository(database)
     private val _restRemainingSeconds = MutableStateFlow(0)
     private val _restTotalSeconds = MutableStateFlow(defaultRestSeconds)
     private val _recentPrAlert = MutableStateFlow<PrAchievement?>(null)
@@ -128,7 +141,8 @@ class GymViewModel(
         val completed: List<WorkoutEntity>,
         val allSets: List<WorkoutSetEntity>,
         val activeWorkout: WorkoutEntity?,
-        val activeSets: List<WorkoutSetEntity>
+        val activeSets: List<WorkoutSetEntity>,
+        val prescriptions: List<ExercisePrescriptionEntity>
     )
 
     private data class DomainSnapshot(
@@ -146,7 +160,8 @@ class GymViewModel(
         dao.observeCompletedWorkouts(),
         dao.observeAllSets(),
         activeWorkoutFlow,
-        activeSetsFlow
+        activeSetsFlow,
+        dao.observePrescriptions()
     ) { v ->
         @Suppress("UNCHECKED_CAST")
         CoreSnapshot(
@@ -156,7 +171,8 @@ class GymViewModel(
             completed = v[3] as List<WorkoutEntity>,
             allSets = v[4] as List<WorkoutSetEntity>,
             activeWorkout = v[5] as WorkoutEntity?,
-            activeSets = v[6] as List<WorkoutSetEntity>
+            activeSets = v[6] as List<WorkoutSetEntity>,
+            prescriptions = v[7] as List<ExercisePrescriptionEntity>
         )
     }
 
@@ -281,6 +297,29 @@ class GymViewModel(
             goal.id to progress
         }
 
+        val prescriptions = core.prescriptions.associateBy { it.exerciseId }
+        val progressionTargets = if (core.activeWorkout == null || !prefs.progressionSuggestionsEnabled) {
+            emptyMap()
+        } else {
+            core.activeSets.map { it.exerciseId }.distinct().mapNotNull { exerciseId ->
+                val exercise = exerciseMap[exerciseId] ?: return@mapNotNull null
+                val stored = prescriptions[exerciseId]
+                val target = stored?.let { ProgressionTarget(it.weightKg, it.repsMin, it.repsMax, it.rirTarget) }
+                    ?: ProgressionEngine.suggestion(
+                        ProgressionInput(
+                            lastWorkingSets = performedWorkingSets(previousByExercise[exerciseId].orEmpty())
+                                .map { SetPerformance(it.weightKg, it.reps, it.rir) },
+                            previousTarget = null,
+                            isCompound = exercise.isCompound(),
+                            equipment = equipmentKindFor(exercise),
+                            barWeightKg = barWeightFor(prefs, exercise),
+                            incrementKg = incrementFor(prefs, exercise)
+                        )
+                    )
+                target?.let { exerciseId to it }
+            }.toMap()
+        }
+
         GymUiState(
             language = prefs.language,
             preferences = prefs,
@@ -306,7 +345,9 @@ class GymViewModel(
             goals = dom.goals,
             goalProgressMap = goalProgressMap,
             recentPrAlert = prAlert,
-            lastFinishedSummary = finishedSummary
+            lastFinishedSummary = finishedSummary,
+            prescriptions = prescriptions,
+            progressionTargets = progressionTargets
         )
     }.stateIn(
         scope = viewModelScope,
@@ -381,6 +422,44 @@ class GymViewModel(
 
     fun setRememberWarmupSets(enabled: Boolean) {
         updatePreferences { it.copy(rememberWarmupSets = enabled) }
+    }
+
+    fun setProgressionSuggestionsEnabled(enabled: Boolean) {
+        updatePreferences { it.copy(progressionSuggestionsEnabled = enabled) }
+    }
+
+    fun setAutoWarmupPercent(enabled: Boolean) {
+        updatePreferences { it.copy(autoWarmupPercent = enabled) }
+    }
+
+    fun setBarWeightKg(value: Double) {
+        updatePreferences { it.copy(barWeightKg = value.coerceIn(0.0, 50.0)) }
+    }
+
+    fun setIncrementBarKg(value: Double) {
+        updatePreferences { it.copy(incrementBarKg = value.coerceIn(0.5, 20.0)) }
+    }
+
+    fun setIncrementDumbbellKg(value: Double) {
+        updatePreferences { it.copy(incrementDumbbellKg = value.coerceIn(0.5, 20.0)) }
+    }
+
+    fun setIncrementMachineKg(value: Double) {
+        updatePreferences { it.copy(incrementMachineKg = value.coerceIn(0.5, 20.0)) }
+    }
+
+    // --- Backup (WP9) ---
+
+    fun exportBackup(onResult: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            onResult(runCatching { backupRepository.exportJson() })
+        }
+    }
+
+    fun importBackup(json: String, onResult: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            onResult(runCatching { backupRepository.importJson(json) })
+        }
     }
 
     private fun updatePreferences(transform: (UserPreferencesEntity) -> UserPreferencesEntity) {
@@ -511,8 +590,10 @@ class GymViewModel(
                 )
             )
             val itemsByExercise = routine.items.associateBy { it.exerciseId }
-            val rememberWarmups = uiState.value.preferences.rememberWarmupSets
+            val prefs = uiState.value.preferences
+            val prescriptions = uiState.value.prescriptions
             val setsToInsert = mutableListOf<WorkoutSetEntity>()
+            val warmedSlots = mutableSetOf<String>()
             for (exercise in routine.exercises) {
                 val item = itemsByExercise[exercise.id]
                 val prevSets = dao.getPreviousWorkoutSets(exercise.id, workoutId)
@@ -520,10 +601,45 @@ class GymViewModel(
                     defaultSets = item?.defaultSets ?: 3,
                     routineWarmupSets = item?.warmupSets ?: 0,
                     previousSets = prevSets,
-                    rememberWarmups = rememberWarmups
+                    rememberWarmups = prefs.rememberWarmupSets
                 )
                 val prevWarmups = prevSets.filter { !it.isWorkingSet() }
                 val prevWorking = prevSets.filter { it.isWorkingSet() }
+                val equipment = equipmentKindFor(exercise)
+                val storedTarget = prescriptions[exercise.id]?.let {
+                    ProgressionTarget(it.weightKg, it.repsMin, it.repsMax, it.rirTarget)
+                }
+                val performed = performedWorkingSets(prevSets)
+                val suggestion = storedTarget ?: ProgressionEngine.suggestion(
+                    ProgressionInput(
+                        lastWorkingSets = performed.map { SetPerformance(it.weightKg, it.reps, it.rir) },
+                        previousTarget = null,
+                        isCompound = exercise.isCompound(),
+                        equipment = equipment,
+                        barWeightKg = barWeightFor(prefs, exercise),
+                        incrementKg = incrementFor(prefs, exercise)
+                    )
+                )
+                val workingWeight = suggestion?.weightKg?.takeIf { it > 0.0 }
+                    ?: performed.maxOfOrNull { it.weightKg } ?: 0.0
+
+                // WP2: rampa por % del peso de trabajo cuando no hay calentamientos recordados.
+                val autoWarmups = if (prefs.rememberWarmupSets && prefs.autoWarmupPercent &&
+                    warmupCount == 0 && prevWarmups.isEmpty() && workingWeight > 0.0 &&
+                    (exercise.slot.isEmpty() || exercise.slot !in warmedSlots)
+                ) {
+                    WarmupPlanner.plan(
+                        workingWeightKg = workingWeight,
+                        isCompound = exercise.isCompound(),
+                        isBarbell = equipment == EquipmentKind.BARBELL,
+                        barWeightKg = barWeightFor(prefs, exercise),
+                        incrementKg = incrementFor(prefs, exercise)
+                    )
+                } else {
+                    emptyList()
+                }
+                if (autoWarmups.isNotEmpty() && exercise.slot.isNotEmpty()) warmedSlots += exercise.slot
+
                 var setNumber = 0
                 for (i in 0 until warmupCount) {
                     val prev = prevWarmups.getOrNull(i)
@@ -539,8 +655,23 @@ class GymViewModel(
                         )
                     )
                 }
+                for (warmup in autoWarmups) {
+                    setsToInsert.add(
+                        WorkoutSetEntity(
+                            workoutId = workoutId,
+                            exerciseId = exercise.id,
+                            setNumber = ++setNumber,
+                            weightKg = warmup.weightKg,
+                            reps = warmup.reps,
+                            isWarmup = true,
+                            setType = SetType.WARMUP.name
+                        )
+                    )
+                }
                 for (i in 0 until workingCount) {
-                    val prev = prevWorking.getOrNull(i)
+                    // Prellenar con series realmente hechas; si la última sesión tuvo menos,
+                    // se repite la última válida (nunca ceros de series que quedaron sin completar).
+                    val prev = performed.getOrNull(i) ?: performed.lastOrNull()
                     setsToInsert.add(
                         WorkoutSetEntity(
                             workoutId = workoutId,
@@ -745,13 +876,53 @@ class GymViewModel(
 
     fun finishWorkout(notes: String = "") {
         val workout = uiState.value.activeWorkout ?: return
-        val summary = VolumeCalculator.computeSessionVolume(uiState.value.activeSets, uiState.value.exerciseMap)
+        val state = uiState.value
+        val summary = VolumeCalculator.computeSessionVolume(state.activeSets, state.exerciseMap)
         val clock = currentLogicalClock()
         skipRestTimer()
         viewModelScope.launch {
             val finishedAt = clock.nowMillis()
             dao.finishWorkout(workout.id, finishedAt, notes.trim())
+            if (state.preferences.progressionSuggestionsEnabled) {
+                updatePrescriptionsAfterSession(state, finishedAt)
+            }
             _lastFinishedSummary.value = workout.copy(finishedAt = finishedAt, notes = notes.trim()) to summary
+        }
+    }
+
+    /** Doble progresión (WP1): al cerrar la sesión se guarda el target para la próxima vez. */
+    private suspend fun updatePrescriptionsAfterSession(state: GymUiState, nowMillis: Long) {
+        for ((exerciseId, sets) in state.activeSets.groupBy { it.exerciseId }) {
+            val exercise = state.exerciseMap[exerciseId] ?: continue
+            val working = sets.filter { it.isCompleted && it.isWorkingSet() && it.reps > 0 }.sortedBy { it.setNumber }
+            if (working.isEmpty()) continue
+            val equipment = equipmentKindFor(exercise)
+            val stored = state.prescriptions[exerciseId]
+            val previousTarget = stored?.let {
+                ProgressionTarget(it.weightKg, it.repsMin, it.repsMax, it.rirTarget)
+            }
+            val input = ProgressionInput(
+                lastWorkingSets = working.map { SetPerformance(it.weightKg, it.reps, it.rir) },
+                previousTarget = previousTarget,
+                isCompound = exercise.isCompound(),
+                equipment = equipment,
+                barWeightKg = barWeightFor(state.preferences, exercise),
+                incrementKg = incrementFor(state.preferences, exercise),
+                falloPisoPrevSession = stored?.failedFloorLastSession == true
+            )
+            val base = previousTarget ?: ProgressionEngine.suggestion(input) ?: continue
+            val next = ProgressionEngine.advance(input.copy(previousTarget = base)) ?: continue
+            dao.upsertPrescription(
+                ExercisePrescriptionEntity(
+                exerciseId = exerciseId,
+                weightKg = next.weightKg,
+                repsMin = next.repsMin,
+                repsMax = next.repsMax,
+                rirTarget = next.rirTarget,
+                failedFloorLastSession = working.last().reps < base.repsMin,
+                updatedAt = nowMillis
+            )
+            )
         }
     }
 
@@ -856,6 +1027,30 @@ class GymViewModel(
                 )
             )
         }
+    }
+
+    /** Series que cuentan como performance real: completadas, efectivas y con reps (evita ceros viejos). */
+    private fun performedWorkingSets(sets: List<WorkoutSetEntity>): List<WorkoutSetEntity> =
+        sets.filter { it.isCompleted && it.isWorkingSet() && it.reps > 0 }
+
+    private fun equipmentKindFor(exercise: ExerciseEntity): EquipmentKind = when {
+        exercise.equipmentEn.equals("Barbell", ignoreCase = true) -> EquipmentKind.BARBELL
+        exercise.equipmentEn.equals("Dumbbell", ignoreCase = true) -> EquipmentKind.DUMBBELL
+        exercise.equipmentEn.equals("Cable", ignoreCase = true) -> EquipmentKind.MACHINE_CABLE
+        exercise.equipmentEn.equals("Machine", ignoreCase = true) -> EquipmentKind.MACHINE_CABLE
+        exercise.equipmentEn.equals("Bodyweight", ignoreCase = true) -> EquipmentKind.BODYWEIGHT
+        else -> EquipmentKind.OTHER
+    }
+
+    private fun barWeightFor(prefs: UserPreferencesEntity, exercise: ExerciseEntity): Double =
+        if (equipmentKindFor(exercise) == EquipmentKind.BARBELL) prefs.barWeightKg else 0.0
+
+    private fun incrementFor(prefs: UserPreferencesEntity, exercise: ExerciseEntity): Double = when (equipmentKindFor(exercise)) {
+        EquipmentKind.BARBELL -> prefs.incrementBarKg
+        EquipmentKind.DUMBBELL -> prefs.incrementDumbbellKg
+        EquipmentKind.MACHINE_CABLE -> prefs.incrementMachineKg
+        EquipmentKind.BODYWEIGHT -> 0.0
+        EquipmentKind.OTHER -> 2.5
     }
 
     companion object {
