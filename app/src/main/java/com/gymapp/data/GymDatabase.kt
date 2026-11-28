@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
         WorkoutEntity::class,
         WorkoutSetEntity::class,
         ExercisePrescriptionEntity::class,
+        ExerciseSubstitutionEntity::class,
         UserPreferencesEntity::class,
         RoutineGroupEntity::class,
         RoutineGroupSlotEntity::class,
@@ -27,7 +28,7 @@ import kotlinx.coroutines.launch
         SessionNoteEntity::class,
         GoalEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(GymTypeConverters::class)
@@ -40,7 +41,7 @@ abstract class GymDatabase : RoomDatabase() {
 
     companion object {
         /** Versión de esquema para los backups; mantener sincronizada con @Database(version). */
-        const val SCHEMA_VERSION = 6
+        const val SCHEMA_VERSION = 7
 
         @Volatile
         private var instance: GymDatabase? = null
@@ -222,6 +223,33 @@ abstract class GymDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `exercises` ADD COLUMN `plane` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `exercises` ADD COLUMN `length` TEXT NOT NULL DEFAULT 'MEDIUM'")
+                db.execSQL("ALTER TABLE `exercises` ADD COLUMN `unilateral` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `exercises` ADD COLUMN `resistanceProfile` TEXT NOT NULL DEFAULT 'BELL'")
+                db.execSQL("ALTER TABLE `exercises` ADD COLUMN `technicalLevel` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `exercises` ADD COLUMN `contraindications` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `exercise_prescriptions` ADD COLUMN `stagnantSessions` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `routines` ADD COLUMN `orderSuggestionDismissedAt` INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE `user_preferences` ADD COLUMN `celebrationsEnabled` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `user_preferences` ADD COLUMN `deloadPending` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `user_preferences` ADD COLUMN `missedPromptDismissedEpochDay` INTEGER NOT NULL DEFAULT -1")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `exercise_substitutions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `fromExerciseId` INTEGER NOT NULL,
+                        `toExerciseId` INTEGER NOT NULL,
+                        `atMillis` INTEGER NOT NULL,
+                        `completedSets` INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): GymDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -229,7 +257,7 @@ abstract class GymDatabase : RoomDatabase() {
                     GymDatabase::class.java,
                     "gymapp.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .addCallback(
                         object : Callback() {
                             override fun onOpen(db: SupportSQLiteDatabase) {

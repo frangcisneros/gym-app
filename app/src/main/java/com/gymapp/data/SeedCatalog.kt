@@ -379,7 +379,13 @@ object SeedCatalog {
                                     current.secondaryMuscles != spec.secondaryMuscles ||
                                     current.movementPattern != spec.movementPattern ||
                                     current.alternativeSlugs != spec.alternativeSlugs ||
-                                    current.slot != spec.slot
+                                    current.slot != spec.slot ||
+                                    current.plane != spec.plane ||
+                                    current.length != spec.length ||
+                                    current.unilateral != spec.unilateral ||
+                                    current.resistanceProfile != spec.resistanceProfile ||
+                                    current.technicalLevel != spec.technicalLevel ||
+                                    current.contraindications != spec.contraindications
                                 )
                         ) {
                             dao.updateExerciseMetadataBySlug(
@@ -388,7 +394,13 @@ object SeedCatalog {
                                 secondaryMuscles = spec.secondaryMuscles,
                                 movementPattern = spec.movementPattern,
                                 alternativeSlugs = spec.alternativeSlugs,
-                                slot = spec.slot
+                                slot = spec.slot,
+                                plane = spec.plane,
+                                length = spec.length,
+                                unilateral = spec.unilateral,
+                                resistanceProfile = spec.resistanceProfile,
+                                technicalLevel = spec.technicalLevel,
+                                contraindications = spec.contraindications
                             )
                         }
                     }
@@ -548,6 +560,72 @@ object SeedCatalog {
         "cable_crunch" to MovementSlot.CORE_FLEX
     )
 
+    private data class ExtraMeta(
+        val length: String = "MEDIUM",
+        val unilateral: Boolean = false,
+        val profile: String = "BELL",
+        val level: Int = 1,
+        val contraindications: String = ""
+    )
+
+    /** Plano por slot (WP11b). */
+    private val PLANE_BY_SLOT = mapOf(
+        MovementSlot.PUSH_H to "HORIZONTAL",
+        MovementSlot.PUSH_H_INC to "HORIZONTAL",
+        MovementSlot.PUSH_V to "VERTICAL",
+        MovementSlot.PULL_V to "VERTICAL",
+        MovementSlot.PULL_H to "HORIZONTAL",
+        MovementSlot.SH_EXT to "SAGITTAL",
+        MovementSlot.SH_ABD to "FRONTAL",
+        MovementSlot.SH_HABD to "TRANSVERSE",
+        MovementSlot.ELBOW_FLEX_SUP to "SAGITTAL",
+        MovementSlot.ELBOW_FLEX_NEU to "SAGITTAL",
+        MovementSlot.ELBOW_EXT_OVER to "SAGITTAL",
+        MovementSlot.ELBOW_EXT_PUSH to "SAGITTAL",
+        MovementSlot.KNEE_PUSH to "SAGITTAL",
+        MovementSlot.KNEE_EXT to "SAGITTAL",
+        MovementSlot.HIP_HINGE to "SAGITTAL",
+        MovementSlot.HIP_EXT to "SAGITTAL",
+        MovementSlot.KNEE_FLEX to "SAGITTAL",
+        MovementSlot.PLANTARFLEX to "SAGITTAL",
+        MovementSlot.CORE_EXT to "SAGITTAL",
+        MovementSlot.CORE_FLEX to "SAGITTAL",
+        MovementSlot.CORE_ROT to "TRANSVERSE"
+    )
+
+    /** Longitud del estímulo, unilateralidad, perfil, nivel y contraindicaciones [X] del doc 03. */
+    private val EXTRA_BY_SLUG = mapOf(
+        "deadlift" to ExtraMeta(length = "LONG", level = 3, contraindications = "lower_back"),
+        "romanian_deadlift" to ExtraMeta(length = "LONG", level = 2, contraindications = "lower_back"),
+        "back_squat" to ExtraMeta(length = "LONG", profile = "ASCENDING", level = 3, contraindications = "knee,lower_back"),
+        "bulgarian_split_squat" to ExtraMeta(unilateral = true, level = 3, contraindications = "knee"),
+        "walking_lunge" to ExtraMeta(length = "LONG", unilateral = true, level = 2, contraindications = "knee"),
+        "leg_press" to ExtraMeta(length = "LONG", profile = "ASCENDING"),
+        "lat_pulldown" to ExtraMeta(length = "LONG"),
+        "pull_up" to ExtraMeta(length = "LONG", level = 3, contraindications = "shoulder"),
+        "db_row" to ExtraMeta(unilateral = true),
+        "cable_fly" to ExtraMeta(length = "SHORT", profile = "DESCENDING"),
+        "lateral_raise" to ExtraMeta(length = "SHORT", profile = "DESCENDING"),
+        "face_pull" to ExtraMeta(length = "SHORT", profile = "DESCENDING"),
+        "leg_extension" to ExtraMeta(length = "SHORT", profile = "DESCENDING", contraindications = "knee"),
+        "leg_curl" to ExtraMeta(length = "SHORT", profile = "DESCENDING"),
+        "calf_raise" to ExtraMeta(length = "SHORT"),
+        "skullcrusher" to ExtraMeta(length = "SHORT", level = 2, contraindications = "elbow"),
+        "tricep_pushdown" to ExtraMeta(length = "SHORT"),
+        "cable_crunch" to ExtraMeta(length = "SHORT"),
+        "hanging_leg_raise" to ExtraMeta(length = "SHORT", level = 2, contraindications = "shoulder"),
+        "bench_press" to ExtraMeta(level = 2),
+        "incline_db_press" to ExtraMeta(level = 2),
+        "overhead_press" to ExtraMeta(level = 3, contraindications = "shoulder"),
+        "db_shoulder_press" to ExtraMeta(level = 2, contraindications = "shoulder"),
+        "barbell_row" to ExtraMeta(level = 2, contraindications = "lower_back"),
+        "hip_thrust" to ExtraMeta(level = 2),
+        "chest_dips" to ExtraMeta(level = 2, contraindications = "shoulder"),
+        "hammer_curl" to ExtraMeta(length = "SHORT"),
+        "db_bicep_curl" to ExtraMeta(length = "SHORT"),
+        "barbell_curl" to ExtraMeta(length = "SHORT")
+    )
+
     private fun ex(
         slug: String,
         nameEn: String,
@@ -562,7 +640,10 @@ object SeedCatalog {
         secondaryMuscles: String,
         movementPattern: String,
         alternativeSlugs: String
-    ) = ExerciseEntity(
+    ): ExerciseEntity {
+        val slotEnum = SLOT_BY_SLUG[slug]
+        val extra = EXTRA_BY_SLUG[slug] ?: ExtraMeta()
+        return ExerciseEntity(
         slug = slug,
         nameEn = nameEn,
         nameEs = nameEs,
@@ -577,6 +658,13 @@ object SeedCatalog {
         secondaryMuscles = secondaryMuscles,
         movementPattern = movementPattern,
         alternativeSlugs = alternativeSlugs,
-        slot = SLOT_BY_SLUG[slug]?.name.orEmpty()
-    )
+        slot = slotEnum?.name.orEmpty(),
+        plane = slotEnum?.let { PLANE_BY_SLOT[it] }.orEmpty(),
+        length = extra.length,
+        unilateral = extra.unilateral,
+        resistanceProfile = extra.profile,
+        technicalLevel = extra.level,
+        contraindications = extra.contraindications
+        )
+    }
 }

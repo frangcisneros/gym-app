@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
@@ -47,7 +48,9 @@ import androidx.compose.ui.unit.dp
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.OverrideType
 import com.gymapp.data.UserPreferencesEntity
+import com.gymapp.domain.RecoveryOption
 import com.gymapp.domain.ScheduleStatus
+import com.gymapp.domain.VolumeStatus
 import com.gymapp.domain.WorkoutMath
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -451,6 +454,162 @@ fun MainPanelScreen(
                     )
                 }
             }
+        }
+
+        // Card 5: Volumen semanal por músculo (WP8)
+        if (state.weeklyVolumeAdvice.isNotEmpty()) {
+            item {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (isEs) "Volumen semanal" else "Weekly volume",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (isEs) {
+                                "Series por músculo en los últimos 7 días (directas y sinergistas)"
+                            } else {
+                                "Sets per muscle in the last 7 days (direct and synergist)"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        state.weeklyVolumeAdvice.take(6).forEach { advice ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(advice.muscle, style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    text = WorkoutMath.formatWeight(advice.directSets) + " dir · " +
+                                        WorkoutMath.formatWeight(advice.fractionalSets) + " sin",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (advice.status == VolumeStatus.HIGH) {
+                                        GymColors.DangerRed
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                        state.weeklyVolumeAdvice.firstOrNull { it.status != VolumeStatus.OK }?.let { advice ->
+                            Text(
+                                text = advice.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Card 6: sugerencia de descarga (WP8)
+        if (state.deloadSuggested && !state.preferences.deloadPending) {
+            item {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (isEs) "¿Semana de descarga?" else "Deload week?",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (isEs) {
+                                "Venís de sesiones estancadas o con volumen acumulado. Podés hacer la próxima sesión con la mitad de las series manteniendo la carga."
+                            } else {
+                                "Stalled sessions or accumulated volume. You can run the next session with half the sets keeping the load."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(onClick = { viewModel.setDeloadPending(true) }) {
+                            Text(if (isEs) "Aplicar a la próxima sesión" else "Apply to next session")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    var showMissedOptions by remember { mutableStateOf(false) }
+    if (state.missedPromptVisible) {
+        if (!showMissedOptions) {
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissMissedPrompt() },
+                title = { Text(if (isEs) "Sesión salteada" else "Missed session") },
+                text = {
+                    val names = state.missedRoutineInfos.joinToString(", ") { it.name }
+                    Text(
+                        if (isEs) {
+                            "Te quedó pendiente: $names. ¿No fuiste o te olvidaste de cargarla?"
+                        } else {
+                            "Pending: $names. Didn't go or forgot to log it?"
+                        }
+                    )
+                },
+                confirmButton = {
+                    Button(onClick = { showMissedOptions = true }) {
+                        Text(if (isEs) "No fui" else "Didn't go")
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { viewModel.startMissedRoutine() }) {
+                            Text(if (isEs) "Me olvidé" else "Forgot")
+                        }
+                        TextButton(onClick = { viewModel.markMissedDayAsDone() }) {
+                            Text(if (isEs) "Ya lo hice" else "Did it")
+                        }
+                    }
+                }
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { showMissedOptions = false },
+                title = { Text(if (isEs) "¿Cómo recuperamos la semana?" else "How do we recover the week?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        state.missedDayPlans.forEach { plan ->
+                            val label = when (plan.option) {
+                                RecoveryOption.A_FREQUENCY_2 ->
+                                    if (isEs) "A · Frecuencia 2 (full body de recuperación)" else "A · Frequency 2 (recovery full body)"
+                                RecoveryOption.B_SHORT_FULL_BODY ->
+                                    if (isEs) "B · Full body corto" else "B · Short full body"
+                                RecoveryOption.C_FREQUENCY_1 ->
+                                    if (isEs) "C · Frecuencia 1 con más volumen" else "C · Frequency 1 with more volume"
+                            }
+                            ElevatedCard(
+                                onClick = {
+                                    viewModel.applyRecoveryPlan(plan)
+                                    showMissedOptions = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = label + if (plan.recommended) " ★" else "",
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = plan.costNote,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        TextButton(onClick = {
+                            viewModel.dismissMissedPrompt()
+                            showMissedOptions = false
+                        }) {
+                            Text(if (isEs) "Dejarlo así" else "Leave it")
+                        }
+                    }
+                },
+                confirmButton = {}
+            )
         }
     }
 }

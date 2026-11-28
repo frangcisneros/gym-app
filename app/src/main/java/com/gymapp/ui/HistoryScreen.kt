@@ -46,8 +46,10 @@ import com.gymapp.data.AppLanguage
 import com.gymapp.data.ExerciseEntity
 import com.gymapp.data.SetType
 import com.gymapp.data.WorkoutWithSets
+import com.gymapp.domain.PatternCoverage
 import com.gymapp.domain.SessionComparison
 import com.gymapp.domain.VolumeCalculator
+import com.gymapp.domain.VolumeFunFacts
 import com.gymapp.domain.WorkoutMath
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -72,6 +74,50 @@ fun HistoryScreen(state: GymUiState) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Récords (WP7)
+        if (state.bestPrByExercise.isNotEmpty()) {
+            item {
+                val records = state.bestPrByExercise.entries
+                    .sortedByDescending { it.value }
+                    .mapNotNull { (id, rm) -> state.exerciseMap[id]?.let { it to rm } }
+                    .take(5)
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (isEs) "Récords" else "Records",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        records.forEach { (exercise, rm) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(exercise.displayName(lang), fontSize = 12.sp)
+                                Text(
+                                    text = "1RM " + WorkoutMath.formatWeight(rm) + " kg",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = GymColors.CompletedGreen
+                                )
+                            }
+                        }
+                        if (state.preferences.celebrationsEnabled) {
+                            val totalVolume = state.completedWorkouts.sumOf { WorkoutMath.totalVolumeKg(it.sets) }
+                            VolumeFunFacts.describe(totalVolume, lang)?.let { fact ->
+                                Text(
+                                    text = fact,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = GymColors.CompletedGreen
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (exercisesWithData.isNotEmpty()) {
             item {
                 ElevatedCard(modifier = Modifier.fillMaxWidth()) {

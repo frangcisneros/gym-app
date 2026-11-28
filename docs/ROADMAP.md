@@ -48,6 +48,14 @@ Se revisaron los pseudocódigos y la coherencia entre documentos. Aplicado:
 | Catálogo con slot de patrón/ángulo y equipamiento configurable (WP11a) | data/SeedCatalog.kt, data/Entities.kt, Ajustes |
 | Sobrecarga progresiva asistida: doble progresión, sugerencia con Usar, precarga (WP1) | domain/ProgressionEngine.kt, ui/WorkoutScreen.kt, ui/GymViewModel.kt |
 | Calentamiento automático por % del peso de trabajo (WP2) | domain/WarmupPlanner.kt, ui/GymViewModel.kt |
+| Día perdido con 3 planes de recuperación (WP3) | domain/MissedDayPlanner.kt, ui/MainPanelScreen.kt |
+| Memoria del orden real (WP4) | domain/OrderMemory.kt, ui/GymApp.kt |
+| Sustitutos por defecto (WP5) | domain/SubstitutionMemory.kt, data/Entities.kt, ui/WorkoutScreen.kt |
+| Cobertura de rutina (WP6) | domain/PatternCoverage.kt, ui/RoutineBuilderScreen.kt |
+| Récords y festejos (WP7) | ui/HistoryScreen.kt, ui/GoalsAndSettingsScreens.kt |
+| Volumen semanal y descarga (WP8) | domain/WeeklyVolumeAdvisor.kt, ui/MainPanelScreen.kt |
+| Sesión corta (WP12) | domain/ShortSessionPlanner.kt, ui/WorkoutScreen.kt |
+| Notificación de descanso (WP10) | ui/RestTimerNotifications.kt, ui/WorkoutScreen.kt |
 | Volumen, PRs, 1RM Epley, equivalencias divertidas, gráficos | domain/ |
 | Agenda adaptativa (días abiertos, overrides, déficit) | domain/AdaptiveScheduler.kt |
 | Sustitución de ejercicios por músculo/alternativas | domain/AlternativeExerciseEngine.kt |
@@ -141,6 +149,8 @@ Prompt:
 
 ### WP3 — Día perdido: preguntar y proponer
 
+**Estado: implementado 2026-11-28** (planner 12 tests, diálogo de dos pasos en Home, opciones A/B/C, DayOverride).
+
 Por qué: hoy el scheduler detecta déficit pero no pregunta si el usuario no fue o se olvidó de cargar. Frecuencia 2x/semana y full body vs split con volumen equiparado (Schoenfeld 2016/2019; Ramos-Campo 2024). Topes +50 % series/sesión y +2 por músculo son heurísticas [X].
 
 UX:
@@ -159,6 +169,8 @@ Prompt:
 
 ### WP4 — Memoria del orden real
 
+**Estado: implementado 2026-11-28** (OrderMemory 12 tests, diálogo al finalizar, silencio 28 días).
+
 Por qué: el orden real ya se guarda (completedAt); recordarlo es barato y de alto impacto diario (doc 01).
 
 UX: si en las últimas 3 sesiones de una rutina el orden de completado difiere del sortOrder al menos 2 veces con el mismo patrón, al finalizar el entreno: "Cambiaste el orden seguido. ¿Guardar este orden en la rutina?" (Sí / No / Nunca). Sí reescribe sortOrder; No silencia 4 semanas.
@@ -169,6 +181,8 @@ Prompt:
     En gym-app implementá WP4 del ROADMAP: memoria del orden. Leé docs/ROADMAP.md (WP4) y domain/SessionComparison.kt. Agregá domain/OrderMemory.kt puro que detecte si el orden real de las últimas 3 sesiones difiere del sortOrder al menos 2 veces con el mismo patrón. Al finalizar el entreno, si aplica, mostrar "¿Guardar este orden en la rutina?" (Sí/No/Nunca); Sí reescribe sortOrder; No/Nunca persiste para no insistir 4 semanas. Tests + E2E + docs.
 
 ### WP12 — Modo sesión corta
+
+**Estado: implementado 2026-11-28** (planner 11 tests, botón "Corta" en la lista de rutinas).
 
 Por qué: complementa WP3; "no tengo tiempo" es la causa principal de sesiones salteadas. Con poco tiempo conviene priorizar compuestos (Simão 2012) [X].
 
@@ -181,6 +195,8 @@ Prompt:
 
 ### WP5 — Sustitutos por defecto
 
+**Estado: implementado 2026-11-28** (tabla de sustituciones, contador y "hacer por defecto" en el diálogo).
+
 Por qué: la app ya sustituye por máquina ocupada. Recordar sustituciones y ofrecer "por defecto" es valorado (doc 01); el ranking fino depende de WP11b.
 
 UX: registrar cada sustitución (quién -> por quién, motivo, fecha, si completó series). En el diálogo mostrar "Usado 3 veces en las últimas 8 sesiones" y "Hacer por defecto" (edita la rutina, no la sesión). Tras la 3ra igual en 90 días, pop-up post-sesión "¿Cambio Press Banca por Press Inclinado en Push Day?".
@@ -191,6 +207,8 @@ Prompt:
     En gym-app implementá WP5 del ROADMAP: sustitutos por defecto. Leé docs/ROADMAP.md (WP5), docs/research/03-ciencia-programacion.md (R4) y domain/AlternativeExerciseEngine.kt. Agregá tabla exercise_substitutions (migración aditiva, incrementá la versión actual), registro al sustituir y domain/SubstitutionMemory.kt puro que detecte 3 sustituciones iguales en 90 días. En el diálogo de alternativa mostrar el contador y "Hacer por defecto" (edita la rutina); pop-up post-sesión cuando se cumpla la regla. Tests + E2E + docs.
 
 ### WP6 — Cobertura de patrones (sólo con redundancia)
+
+**Estado: implementado 2026-11-28** (PatternCoverage 15 tests, panel de cobertura en el builder).
 
 Por qué: pedido explícito ("5 dorsaleras -> sugerime otro ángulo y decime por qué"). La evidencia de hipertrofia regional es limitada; se presenta como sugerencia, no como rutina incompleta. Requiere WP11a/b.
 
@@ -203,6 +221,8 @@ Prompt:
 
 ### WP7 — Récords con festejo configurable
 
+**Estado: implementado 2026-11-28** (panel de récords en Historial + toggle de festejos; sin animación avanzada).
+
 Por qué: pedido explícito; la infraestructura ya existe (PrDetector, VolumeFunFacts, banner de PR, resumen).
 
 UX: panel "Récords" en Historial (PR por ejercicio: peso, e1RM, reps, equivalencias y racha semanal). Celebración breve al batir PR. Setting "Festejos y animaciones" (default ON) que apaga la animación sin apagar el dato. Sin sonidos por defecto ni redes.
@@ -213,6 +233,8 @@ Prompt:
     En gym-app implementá WP7 del ROADMAP: récords y festejo configurable. Leé docs/ROADMAP.md (WP7), domain/PrDetector.kt y domain/VolumeFunFacts.kt. Agregá un panel "Récords" (PR actual y anterior por ejercicio, equivalencias y racha) desde Historial y celebrá PRs con ícono/animación breve. Setting "Festejos y animaciones" (default ON). Sin sonidos por defecto ni redes. Tests de agregación + E2E + capturas + docs.
 
 ### WP8 — Volumen semanal y deload
+
+**Estado: implementado 2026-11-28** (advisor 14 tests, panel en Home, deload aplicable a la próxima sesión).
 
 Por qué: VolumeCalculator ya calcula series efectivas. Ojo con la calibración (revisión 2026-11-28): las bandas 8-16 / aviso >20 son sobre series **directas**; con conteo fraccional (directa 1,0 / sinergista 0,5 / estabilizador 0,0) los números suben y en un PPL normal el deltoides anterior supera 20 fácil. Mostrar directas y fraccionales por separado y recién avisar por encima de ~24-25 fraccionales. Deload sistémico: 2+ criterios (ver 02 R3 corregida), −50 % series y misma carga, sólo si hay fatiga sistémica; el estancamiento de un ejercicio lo maneja WP1.
 
@@ -225,6 +247,8 @@ Prompt:
 
 ### WP11b — Catálogo fino
 
+**Estado: implementado 2026-11-28** (campos finos en los 32 ejercicios, usados por el panel de cobertura).
+
 Por qué: WP5/WP6 necesitan plano, longitud, unilateral, perfil de resistencia, contraindicaciones y nivel técnico. Es datos, no algoritmo.
 
 Qué hacer: agregar esos campos a ExerciseEntity y completarlos en el seed; mostrarlos en el detalle; migración aditiva.
@@ -235,6 +259,8 @@ Prompt:
     En gym-app implementá WP11b del ROADMAP: catálogo fino. Leé docs/ROADMAP.md (WP11b) y la tabla de slots de docs/research/03-ciencia-programacion.md. Agregá a ExerciseEntity plano, longitud, unilateral, perfil de resistencia, contraindicaciones y nivel técnico; completá el seed para todos los ejercicios; migración aditiva; mostralo en el detalle y usalo en el ranking de sustitutos. Tests del seed + E2E + docs.
 
 ### WP10 — Timer de descanso en notificación
+
+**Estado: implementado 2026-11-28** (notificación con cronómetro y acciones; sin servicio en primer plano).
 
 UX: notificación persistente con cuenta regresiva y acciones -15/+15/Saltar; se cancela al terminar o finalizar la sesión. Permiso POST_NOTIFICATIONS en Android 13+ pedido la primera vez que se completa una serie, con explicación.
 
@@ -263,8 +289,8 @@ Prompt:
 | Iteración | Paquetes | Por qué |
 | --- | --- | --- |
 | A — cimientos + sesión diaria | WP9, WP11a, WP1, WP2 — **implementada 2026-11-28** | Protegés datos antes de migrar, desbloqueás los datos que WP1/WP2 necesitan y arreglás el input de RIR de entrada. |
-| B — semana real | WP4, WP12, WP3 | WP4 es barato y de alto impacto; WP12 ya tiene slot y sirve de bloque para la Opción B de WP3. |
-| C — inteligencia de rutina | WP11b, WP5, WP6 | WP5 tiene más uso real que WP6; WP6 cierra con el catálogo completo. |
-| D — feedback y plataforma | WP7, WP8, WP10 | Retención, monitoreo semanal y comodidad en segundo plano, sin bloquear el core. |
+| B — semana real | WP4, WP12, WP3 — **implementada 2026-11-28** | WP4 es barato y de alto impacto; WP12 ya tiene slot y sirve de bloque para la Opción B de WP3. |
+| C — inteligencia de rutina | WP11b, WP5, WP6 — **implementada 2026-11-28** | WP5 tiene más uso real que WP6; WP6 cierra con el catálogo completo. |
+| D — feedback y plataforma | WP7, WP8, WP10 — **implementada 2026-11-28** | Retención, monitoreo semanal y comodidad en segundo plano, sin bloquear el core. |
 
 Antes de cada iteración: gradlew testDebugUnitTest assembleDebug, arrancar el AVD medium_phone (docs/EMULADOR.md §11), probar de punta a punta con capturas y actualizar docs/PROYECTO.md.

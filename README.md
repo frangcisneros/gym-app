@@ -21,6 +21,9 @@ Tracker de entrenamientos offline-first para Android inspirado en Hevy, con lice
 - **Calentamiento automático:** rampa 45/70/85 % (compuestos) o 55 % (aislados) al iniciar la sesión, redondeada al escalón real del equipo.
 - **Sobrecarga progresiva asistida:** doble progresión por ejercicio (reps primero; al tope del rango sube peso), sugerencia con `Usar`, precarga de la sesión anterior y config de barra/escalones.
 - **Backup:** exportar/importar toda la base en JSON versionado desde Ajustes.
+- **Semana real:** si te salteás una sesión, la app pregunta si no fuiste o te olvidaste y ofrece 3 planes de recuperación; si repetís un orden distinto avisa y ofrece guardarlo; los reemplazos repetidos se pueden hacer permanentes.
+- **Inteligencia de rutina:** avisos de redundancia/cobertura por patrón y ángulo (con explicación), récords con festejo configurable, volumen semanal por músculo y sugerencia de descarga.
+- **Comodidad:** modo sesión corta (30 min) y notificación de descanso con cronómetro y acciones.
 - **Resumen final:** volumen total y equivalencia divertida ("levantaste el equivalente a ...").
 - **Rest Timer automático:** Arranca al completar una serie de trabajo (no en calentamiento), con botones `-15s`, `+15s` y `Skip`.
 - **Calculadora de discos:** Desglose por lado sobre barra olímpica de 20 kg (`25, 20, 15, 10, 5, 2.5, 1.25 kg`).

@@ -499,6 +499,16 @@ fun SettingsScreen(
                         checked = state.preferences.autoWarmupPercent,
                         onCheckedChange = { viewModel.setAutoWarmupPercent(it) }
                     )
+                    SettingsSwitchRow(
+                        title = if (isEs) "Festejos y animaciones" else "Celebrations and animations",
+                        subtitle = if (isEs) {
+                            "Muestra los récords con iconos y equivalencias divertidas."
+                        } else {
+                            "Shows PRs with icons and fun equivalences."
+                        },
+                        checked = state.preferences.celebrationsEnabled,
+                        onCheckedChange = { viewModel.setCelebrationsEnabled(it) }
+                    )
                 }
             }
         }

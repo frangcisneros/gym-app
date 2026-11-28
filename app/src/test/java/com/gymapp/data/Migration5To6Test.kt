@@ -43,6 +43,5 @@ class Migration5To6Test {
         assertTrue(joined.contains("`incrementDumbbellKg` REAL NOT NULL DEFAULT 2.0"))
         assertTrue(joined.contains("`incrementMachineKg` REAL NOT NULL DEFAULT 5.0"))
         assertTrue(joined.contains("CREATE TABLE IF NOT EXISTS `exercise_prescriptions`"))
-        assertEquals(6, GymDatabase.SCHEMA_VERSION)
     }
 }

@@ -46,8 +46,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gymapp.data.AppLanguage
+import com.gymapp.data.MovementSlot
 import com.gymapp.data.MuscleGroup
+import com.gymapp.domain.CoverageAlertType
+import com.gymapp.domain.ExercisePattern
 import com.gymapp.domain.OrderPreset
+import com.gymapp.domain.PatternCoverage
+import com.gymapp.domain.VolumeCalculator
 import com.gymapp.domain.RoutineDraftItem
 import com.gymapp.domain.RoutineOrderer
 
@@ -195,6 +200,65 @@ fun RoutineBuilderScreen(
                                 selected = selectedPreset == preset,
                                 onClick = { applyOrder(preset) },
                                 label = { Text(if (isEs) preset.labelEs else preset.labelEn) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (draftItems.size >= 2) {
+            item {
+                val patterns = draftItems.mapNotNull { draft ->
+                    val ex = state.exerciseMap[draft.exerciseId] ?: return@mapNotNull null
+                    ExercisePattern(
+                        exerciseId = ex.id,
+                        name = ex.displayName(lang),
+                        slot = ex.slot,
+                        plane = ex.plane,
+                        length = ex.length,
+                        unilateral = ex.unilateral,
+                        primaryMuscles = VolumeCalculator.resolvePrimaryMuscles(ex).map { it.name }.toSet(),
+                        isCompound = ex.isCompound()
+                    )
+                }
+                val alerts = PatternCoverage.analyze(patterns)
+                val coveredSlots = patterns
+                    .mapNotNull { MovementSlot.parse(it.slot)?.label(lang) }
+                    .distinct()
+                if (alerts.isNotEmpty() || coveredSlots.isNotEmpty()) {
+                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = if (isEs) "Cobertura de la rutina" else "Routine coverage",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (coveredSlots.isNotEmpty()) {
+                                Text(
+                                    text = (if (isEs) "Cubre: " else "Covers: ") + coveredSlots.joinToString(", "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            alerts.forEach { alert ->
+                                Text(
+                                    text = (if (alert.type == CoverageAlertType.REDUNDANT) "⚠ " else "+ ") + alert.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                text = if (isEs) {
+                                    "Sugerencias de cobertura por patrón/ángulo; no es obligatorio seguirlas."
+                                } else {
+                                    "Pattern/angle coverage suggestions; not mandatory."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }

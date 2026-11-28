@@ -24,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -190,6 +191,32 @@ fun GymApp(viewModel: GymViewModel) {
         }
     }
 
+    state.orderSuggestion?.let { suggestion ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissOrderSuggestion() },
+            title = { Text(if (isEs) "¿Guardar el orden?" else "Save this order?") },
+            text = {
+                Text(
+                    if (isEs) {
+                        "Cambiaste el orden seguido en esta rutina. ¿Guardar el orden que usaste para la próxima?"
+                    } else {
+                        "You changed the order repeatedly. Save the order you used for next time?"
+                    }
+                )
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.applyOrderSuggestion() }) {
+                    Text(if (isEs) "Guardar orden" else "Save order")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissOrderSuggestion() }) {
+                    Text(if (isEs) "Ahora no" else "Not now")
+                }
+            }
+        )
+    }
+
     state.lastFinishedSummary?.let { (workout, summary) ->
         AlertDialog(
             onDismissRequest = { viewModel.dismissLastFinishedSummary() },
@@ -211,7 +238,7 @@ fun GymApp(viewModel: GymViewModel) {
                         },
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    VolumeFunFacts.describe(summary.totalVolumeKg, lang)?.let { fact ->
+                    if (state.preferences.celebrationsEnabled) VolumeFunFacts.describe(summary.totalVolumeKg, lang)?.let { fact ->
                         Text(
                             text = fact,
                             color = GymColors.CompletedGreen,

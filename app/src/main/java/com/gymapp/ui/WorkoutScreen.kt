@@ -1,5 +1,10 @@
 package com.gymapp.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -65,17 +70,20 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -86,6 +94,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.ExerciseEntity
 import com.gymapp.data.SetType
@@ -94,6 +103,7 @@ import com.gymapp.data.WorkoutSetEntity
 import com.gymapp.domain.AlternativeExerciseEngine
 import com.gymapp.domain.ExerciseComparison
 import com.gymapp.domain.ProgressionTarget
+import com.gymapp.domain.SubstitutionAdvice
 import com.gymapp.domain.VolumeFunFacts
 import com.gymapp.domain.WorkoutMath
 
@@ -205,11 +215,16 @@ private fun IdleWorkoutView(
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = { viewModel.startRoutine(item.routine.id) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (isEs) "Iniciar Rutina" else "Start Routine")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { viewModel.startRoutine(item.routine.id) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isEs) "Iniciar Rutina" else "Start Routine")
+                        }
+                        OutlinedButton(onClick = { viewModel.startShortRoutine(item.routine.id) }) {
+                            Text(if (isEs) "Corta" else "Short")
+                        }
                     }
                 }
             }
@@ -261,6 +276,35 @@ private fun ActiveWorkoutView(
     val focusedSets = groupedSets[focusedId].orEmpty()
     val focusedExercise = focusedId?.let { state.exerciseMap[it] }
     val safeSetIndex = focusedSetIndex.coerceIn(0, focusedSets.lastIndex.coerceAtLeast(0))
+
+    // WP10: notificación de descanso con cronómetro y acciones.
+    val context = LocalContext.current
+    var notificationGranted by remember { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notificationGranted = granted
+    }
+    var notificationAsked by rememberSaveable { mutableStateOf(false) }
+    DisposableEffect(context) {
+        RestTimerBridge.onSkip = { viewModel.skipRestTimer() }
+        RestTimerBridge.onAdjust = { delta -> viewModel.adjustRestTimer(delta) }
+        onDispose {
+            RestTimerBridge.onSkip = null
+            RestTimerBridge.onAdjust = null
+        }
+    }
+    LaunchedEffect(state.restRemainingSeconds > 0, state.restTotalSeconds, notificationGranted) {
+        if (state.restRemainingSeconds > 0) {
+            if (Build.VERSION.SDK_INT >= 33 && !notificationAsked &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationAsked = true
+                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            RestTimerNotifications.show(context, state.restRemainingSeconds, state.restTotalSeconds, isEs)
+        } else {
+            RestTimerNotifications.cancel(context)
+        }
+    }
 
     LaunchedEffect(focusedId) {
         focusedSetIndex = focusedSets.indexOfFirst { !it.isCompleted }
@@ -464,6 +508,12 @@ private fun ActiveWorkoutView(
             onSelect = { alt ->
                 viewModel.replaceExerciseInActiveWorkout(occupied.id, alt.id)
                 replaceTargetExercise = null
+            },
+            adviceFor = { alt -> viewModel.substitutionAdvice(occupied.id, alt.id) },
+            onMakeDefault = { alt ->
+                state.activeWorkout?.routineId?.let { routineId ->
+                    viewModel.makeSubstitutionPermanent(routineId, occupied.id, alt.id)
+                }
             }
         )
     }
@@ -1376,7 +1426,9 @@ private fun AlternativeExerciseDialog(
     alreadyInWorkoutIds: Set<Long>,
     language: AppLanguage,
     onDismiss: () -> Unit,
-    onSelect: (ExerciseEntity) -> Unit
+    onSelect: (ExerciseEntity) -> Unit,
+    adviceFor: (ExerciseEntity) -> SubstitutionAdvice? = { null },
+    onMakeDefault: (ExerciseEntity) -> Unit = {}
 ) {
     val isEs = language == AppLanguage.ES
     var query by remember { mutableStateOf("") }
@@ -1434,6 +1486,23 @@ private fun AlternativeExerciseDialog(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = GymColors.TextSecondary
                                     )
+                                    val advice = adviceFor(cand.exercise)
+                                    if (advice != null && advice.suggestPermanent) {
+                                        TextButton(
+                                            onClick = { onMakeDefault(cand.exercise) },
+                                            contentPadding = PaddingValues(0.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isEs) {
+                                                    "Usado ${advice.count} veces · hacer por defecto"
+                                                } else {
+                                                    "Used ${advice.count}x · make default"
+                                                },
+                                                fontSize = 11.sp,
+                                                color = GymColors.Primary
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -72,22 +72,23 @@ app/src/main/java/com/gymapp/
 
 `GymDao` expone `Flow`s -> `GymViewModel` combina `coreFlow` + `domainFlow` + `transientFlow` -> `GymUiState` -> pantallas Compose. No hay estado de sesión fuera de Room: la sesión activa es un `workout` con `finishedAt = NULL` y sus `workout_sets`.
 
-## 4. Modelo de datos (Room v6)
+## 4. Modelo de datos (Room v7)
 
 | Tabla | Rol |
 | --- | --- |
-| `exercises` | catálogo (ES/EN, músculos primarios/secundarios, GIF, alternativas, **`slot` de patrón/ángulo** desde v6) |
-| `routines` / `routine_exercises` | rutina y su orden (`sortOrder`), series objetivo, descanso, RIR objetivo, **`warmupSets` (calentamientos planificados, no cuentan como efectivas)** |
+| `exercises` | catálogo (ES/EN, músculos, GIF, alternativas, `slot` desde v6; **v7**: `plane`, `length`, `unilateral`, `resistanceProfile`, `technicalLevel`, `contraindications`) |
+| `routines` / `routine_exercises` | rutina y su orden (`sortOrder`), series objetivo, descanso, RIR objetivo, `warmupSets`; **v7**: `routines.orderSuggestionDismissedAt` |
 | `workouts` | sesión; activa si `finishedAt IS NULL` |
 | `workout_sets` | serie: peso, reps, tipo (trabajo/calentamiento/aproximación), fallo, RIR, RM manual, `replacedFromExerciseId`, **`completedAt`** |
-| `exercise_prescriptions` | **v6**: target de la próxima sesión por ejercicio (`weightKg`, `repsMin/Max`, `rirTarget`, `failedFloorLastSession`); es una caché derivada, se puede borrar |
-| `user_preferences` | idioma, onboarding, días de gimnasio, grupo activo, offset de debug, `autoAdvanceOnComplete`, `rememberWarmupSets`, y **v6**: `progressionSuggestionsEnabled`, `autoWarmupPercent`, `barWeightKg`, `incrementBarKg`, `incrementDumbbellKg`, `incrementMachineKg` |
+| `exercise_prescriptions` | **v6**: target de la próxima sesión por ejercicio; **v7**: `stagnantSessions` para el deload |
+| `exercise_substitutions` | **v7**: sustituciones registradas (de → a, fecha, series completadas) para "hacer por defecto" |
+| `user_preferences` | idioma, onboarding, días de gimnasio, grupo activo, offset de debug, `autoAdvanceOnComplete`, `rememberWarmupSets`, **v6**: progresión y equipamiento; **v7**: `celebrationsEnabled`, `deloadPending`, `missedPromptDismissedEpochDay` |
 | `routine_groups` / `routine_group_slots` | split semanal por día |
 | `day_overrides` | descanso manual, gimnasio cerrado, rutina forzada |
 | `session_notes` | notas etiquetadas por día/sesión |
 | `goals` | objetivos por ejercicio o rutina |
 
-Migraciones: `2->3` (enriquecimiento), `3->4` (`completedAt`), `4->5` (`warmupSets` + dos toggles) y `5->6` (`exercises.slot`, seis columnas de progresión/equipo en `user_preferences` y tabla `exercise_prescriptions`).
+Migraciones: `2->3` (enriquecimiento), `3->4` (`completedAt`), `4->5` (`warmupSets` + dos toggles) `5->6` (slot, prefs de progresión/equipo, `exercise_prescriptions`) y `6->7` (metadatos finos del catálogo, `exercise_substitutions`, cierre de sugerencia de orden, `stagnantSessions`, prefs de festejos/descarga/prompt salteadas).
 Nunca editar una migración publicada: agregar una nueva y subir `version`.
 
 ## 5. Funcionalidades actuales
@@ -99,6 +100,14 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **Sobrecarga progresiva asistida (v6)**: doble progresión por ejercicio; la sesión siguiente precarga lo hecho y muestra "Sugerencia: 62,5 kg × 8 · RIR 2" con `Usar`.
 - **Calentamiento automático por % (v6)**: rampa 45/70/85 % (compuestos) o 55 % (aislados) al iniciar la sesión, redondeada al escalón del equipo, si no hay calentamientos recordados.
 - **Backup (v6)**: exportar/importar toda la base en JSON versionado desde Ajustes, con confirmación destructiva.
+- **Día perdido (v7)**: si quedó una sesión pendiente, Home pregunta "no fui / me olvidé / ya lo hice"; si no fuiste ofrece 3 planes de recuperación (frecuencia 2, full body corto o frecuencia 1 con más volumen) con recomendación y costo.
+- **Memoria del orden (v7)**: si cambiaste el orden 2 de las últimas 3 sesiones, al finalizar propone guardarlo en la rutina (con silencio de 4 semanas).
+- **Sustitutos por defecto (v7)**: el diálogo de alternativa recuerda cuántas veces usaste ese reemplazo y permite hacerlo permanente en la rutina.
+- **Cobertura de rutina (v7)**: el builder avisa redundancia por patrón/ángulo y sugiere el slot faltante (sólo cuando hay redundancia real).
+- **Récords y festejos (v7)**: panel de PRs en Historial con equivalencias divertidas; toggle "Festejos y animaciones".
+- **Volumen semanal y descarga (v7)**: tarjeta con series directas/sinergistas por músculo (últimos 7 días) y sugerencia de semana de descarga con 2+ criterios.
+- **Sesión corta (v7)**: botón "Corta" en la lista de rutinas (3-4 compuestos, 2 series, ~30 min).
+- **Notificación de descanso (v7)**: cronómetro con acciones −15/+15/Saltar (permiso POST_NOTIFICATIONS pedido al primer descanso).
 - **Historial**: sesiones expandibles, volumen por músculo, PRs, gráficos por ejercicio con selección múltiple.
 - **Ejercicios**: búsqueda ES/EN, filtro por músculo, GIF, detalle con gráfico de progreso, alta de ejercicios propios.
 - **Rutinas**: creación guiada por músculo y preset de orden, creación/borrado, gráficos de los ejercicios de una rutina.
@@ -121,6 +130,13 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **Progresión (v6)** = `domain/ProgressionEngine.kt` (puro): objetivo cumplido -> +1 rep; tope del rango -> +escalón y vuelve al piso; no cumplió -> mantiene; fallo de piso 2 sesiones seguidas -> −5 %; incremento > 10 % de la carga -> puente de +1 rep; chip "4+" en todas + objetivo cumplido -> +escalón. El RIR declarado sólo restringe si supera `rirTarget + 1`. `exercise_prescriptions` guarda el target vigente y `failedFloorLastSession`.
 - **Calentamiento automático (v6)** = `domain/WarmupPlanner.kt`: compuestos 45 % x8 / 70 % x5 / 85 % x3; aislados 55 % x8; redondeo al escalón, piso = barra vacía (o escalón), dedupe por peso, máximo 3 y sólo para el primer ejercicio de cada `slot`. Se genera al iniciar la rutina y sólo si no hay calentamientos recordados.
 - **Redondeo de carga** = `ProgressionEngine.roundWeight`: barra desde el peso de barra en múltiplos del escalón; el resto en múltiplos del escalón; nunca por debajo del mínimo del equipo.
+- **Orden sugerido (WP4)** = `OrderMemory`: compara el orden real (por `completedAt`) de las últimas 3 sesiones con el `sortOrder`; si ≥2 repiten el mismo patrón distinto, sugiere guardarlo; descartarlo silencia 28 días (`routines.orderSuggestionDismissedAt`).
+- **Día perdido (WP3)** = `MissedDayPlanner` con los `missedSlots` del scheduler: A) recuperación con 2 compuestos por rutina (máx 4, 2 series) si hay ≥2 días y ≥60 min; B) full body corto (3 compuestos, 2 series) si hay ≥1 día; C) frecuencia 1: +1/+2 series por músculo en las próximas sesiones. La decisión marca los días con `DayOverride(SKIPPED_MISSED)` o crea la sesión retroactiva ("ya lo hice") y no vuelve a preguntar ese día (`missedPromptDismissedEpochDay`).
+- **Sustituciones (WP5)** = `SubstitutionMemory`: 3 cambios iguales en 90 días habilitan "hacer por defecto"; aplicarlo reemplaza el ejercicio en la rutina (`replaceRoutineExercise`) conservando el historial de sesiones.
+- **Cobertura (WP6)** = `PatternCoverage`: bucket `slot|plane|length|unilateral`; ≥3 en el mismo bucket = redundancia; el slot faltante sólo se sugiere si ya hay redundancia (nunca como "rutina incompleta").
+- **Volumen semanal (WP8)** = `WeeklyVolumeAdvisor` sobre los últimos 7 días lógicos: bandas sobre series **directas** (LOW <6, OK 6-20, HIGH >20) y aviso aparte si el conteo fraccional supera 24; descarga sistémica sólo con 2+ criterios (fallos de piso, sesiones estancadas, reps cayendo + RIR ≤1, dolor). Aplicarla pone `deloadPending` y la próxima rutina usa la mitad de las series (misma carga).
+- **Sesión corta (WP12)** = `ShortSessionPlanner`: compuestos primero sin repetir slot, 3-5 ejercicios, 2 series si <30 min; `lostWorkingSets` estima lo que se pierde.
+- **Descanso en notificación (WP10)**: notificación con cronómetro y acciones que hablan con el ViewModel por `RestTimerBridge`; el estado real sigue en el ViewModel (si el proceso muere, las acciones no hacen nada).
 
 ## 7. Iteración 2026-11-28 (este cambio)
 
@@ -264,6 +280,7 @@ Verificado en el emulador `gym_default` (visual + ADB) y en Motorola Edge 60 Pro
 | 2026-11-28 (2) | Pills `Serie X de Y` con navegación por nombre, calentamientos como grupo aparte con memoria semana a semana, auto-avance configurable, RIR con flechas desde 10, steppers de series/calentamiento en el builder, DB v5 y migración 4→5. Roadmap con investigación de apps y papers (docs/ROADMAP.md). |
 | 2026-11-28 (3) | Revisión de especificaciones: corregidas R2/R3/R4 de sobrecarga (3 estados, RIR vs objetivo, deload 2+ criterios, guarda de Epley), R1/R2/R3/R5/R6/R7 de programación (unilateral, faltantes sólo con redundancia, tope de la opción C, piso de equipo, deload) y roadmap reordenado (WP9 primero, WP11a/WP11b, RIR con chips, equipo/escalones, versiones de migración sin hardcodear). |
 | 2026-11-28 (4) | Iteración A: backup JSON (WP9), catálogo con slot/equipo (WP11a), sobrecarga progresiva con RIR chips y equipamiento (WP1), calentamiento automático por % (WP2); DB v6 + migración 5→6; E2E en emulador incluyendo export/import real y migración con datos. |
+| 2026-11-28 (5) | Iteraciones B/C/D: día perdido (WP3), memoria de orden (WP4), sustitutos por defecto (WP5), cobertura de rutina (WP6), récords y festejos (WP7), volumen semanal y descarga (WP8), notificación de descanso (WP10), catálogo fino (WP11b), sesión corta (WP12); DB v7 + migración 6→7. |
 
 
 ## 11. Bitácora de la sesión 2026-11-28
@@ -419,3 +436,50 @@ Implementar la Iteración A del roadmap revisado: WP9 (backup), WP11a (catálogo
 ### Notas / límites
 
 - El calentamiento automático se genera **al iniciar la sesión** (no hay pill para insertarlo después) porque las series se ordenan por id; si se quiere editar en caliente existe el pill `Calent.` por serie. Documentado como shortcut.
+
+---
+
+## 14. Iteración 2026-11-28 (Iteraciones B/C/D: semana real, inteligencia de rutina y plataforma)
+
+### Alcance
+
+Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 (sustitutos por defecto), WP6 (cobertura de rutina), WP7 (récords y festejos), WP8 (volumen semanal y descarga), WP10 (notificación de descanso), WP11b (catálogo fino) y WP12 (sesión corta).
+
+### Diseño aplicado
+
+- **Dominios puros** (todos con tests): `MissedDayPlanner` (12), `OrderMemory` (12), `SubstitutionMemory` (9), `PatternCoverage` (15), `WeeklyVolumeAdvisor` (14), `ShortSessionPlanner` (11).
+- **DB v7** (migración aditiva `6->7`): metadatos finos del catálogo (`plane`, `length`, `unilateral`, `resistanceProfile`, `technicalLevel`, `contraindications`), tabla `exercise_substitutions`, `routines.orderSuggestionDismissedAt`, `exercise_prescriptions.stagnantSessions` y prefs `celebrationsEnabled`, `deloadPending`, `missedPromptDismissedEpochDay`.
+- **Home**: panel de volumen semanal por músculo (directas + sinergistas) con avisos; tarjeta de descarga cuando hay 2+ criterios; diálogo de sesión salteada en dos pasos (no fui / me olvidé / ya lo hice → 3 planes de recuperación con recomendación).
+- **Sesión**: botón `Corta` por rutina (3-5 ejercicios compound-first, 2-3 series), notificación de descanso con cronómetro y acciones −15/+15/Saltar (canal `rest_timer`, permiso POST_NOTIFICATIONS pedido al primer descanso).
+- **Fin de sesión**: si el orden real se repitió distinto en 2 de las últimas 3 sesiones, diálogo para guardarlo (silencio 28 días).
+- **Builder**: panel de cobertura por slot (pasivo) + alertas de redundancia cuando ≥3 ejercicios comparten bucket `slot|plane|length|unilateral`.
+- **Historial**: tarjeta `Récords` con el mejor 1RM por ejercicio y equivalencia divertida (respeta el toggle de festejos).
+- **Sustituciones**: el diálogo de alternativa muestra cuántas veces usaste ese reemplazo y permite hacerlo permanente en la rutina.
+
+### Verificación (emulador `medium_phone`, API 35, headless)
+
+- [x] **Migración 6→7 real** sobre la base del emulador (v6 con datos): abrió sin crash, `user_version=7`, metadata fina en 32/32 ejercicios, tabla de sustituciones creada, prescripciones y datos intactos.
+- [x] Home detectó la sesión pendiente (Pull Day) y mostró "¿No fuiste o te olvidaste de cargarla?"; con 0 días abiertos recomendó la opción C (frecuencia 1) y creó un entreno `Recuperación` con 3 compuestos de espalda a 1 serie.
+- [x] Panel de volumen semanal visible en Home ("Pecho 10 dir · 0 sin").
+- [x] `Corta` en Leg Day creó `Leg Day · corta` con 4 compuestos (2-3 series) y prellenado del historial.
+- [x] Notificación de descanso: canal `rest_timer`, permiso pedido al primer descanso, notificación ONGOING con cronómetro visible y acciones −15/+15/Saltar.
+- [x] Historial: tarjeta `Récords` con PRs (Press Banca 84 kg, Sentadilla 80 kg) y equivalencia ("1.5 elefantes").
+- [x] Builder: panel `Cobertura de la rutina` con los slots cubiertos y sin falsos avisos de redundancia.
+- [x] `./gradlew testDebugUnitTest assembleDebug` OK: **187 tests, 0 fallos** (los 73 nuevos de los dominios de B/C/D + migración 6→7).
+
+### Evidencia visual
+
+| Día perdido | Sesión corta | Récords |
+| --- | --- | --- |
+| ![Día perdido](img/dia-perdido.png) | ![Sesión corta](img/sesion-corta.png) | ![Récords](img/records.png) |
+
+| Cobertura de rutina | Notificación de descanso |
+| --- | --- |
+| ![Cobertura](img/cobertura.png) | ![Notificación](img/notificacion-descanso.png) |
+
+### Límites / deuda
+
+- El diálogo de guardar orden y el flujo completo de "hacer por defecto" están cubiertos por tests de dominio y compilación, pero no se recorrieron por UI en el emulador (requieren 2-3 sesiones con orden alterado / 3 sustituciones).
+- `Récords` muestra el PR actual; no guarda el PR anterior (el "anterior" requiere historial por ejercicio y quedó para otra iteración).
+- La descarga sistémica sólo aparece con 2+ criterios reales (fallos de piso registrados + estancamiento), así que con datos normales puede no verse nunca.
+- Con la metadata fina del catálogo, la redundancia real (≥3 en el mismo bucket) es poco frecuente: el panel informativo siempre muestra la cobertura, las alertas sólo cuando corresponde.

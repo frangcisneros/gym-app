@@ -101,7 +101,13 @@ interface GymDao {
             secondaryMuscles = :secondaryMuscles,
             movementPattern = :movementPattern,
             alternativeSlugs = :alternativeSlugs,
-            slot = :slot
+            slot = :slot,
+            plane = :plane,
+            length = :length,
+            unilateral = :unilateral,
+            resistanceProfile = :resistanceProfile,
+            technicalLevel = :technicalLevel,
+            contraindications = :contraindications
         WHERE slug = :slug AND isCustom = 0
         """
     )
@@ -111,7 +117,13 @@ interface GymDao {
         secondaryMuscles: String,
         movementPattern: String,
         alternativeSlugs: String,
-        slot: String
+        slot: String,
+        plane: String,
+        length: String,
+        unilateral: Boolean,
+        resistanceProfile: String,
+        technicalLevel: Int,
+        contraindications: String
     )
 
     @Query("SELECT * FROM routines ORDER BY id ASC")
@@ -130,6 +142,25 @@ interface GymDao {
             insertRoutineExercises(items.map { it.copy(id = 0L, routineId = routineId) })
         }
     }
+
+    // --- Sustituciones (WP5) ---
+
+    @Query("SELECT * FROM exercise_substitutions ORDER BY atMillis DESC")
+    fun observeSubstitutions(): Flow<List<ExerciseSubstitutionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSubstitution(substitution: ExerciseSubstitutionEntity)
+
+    // --- Orden de rutina (WP4) ---
+
+    @Query("UPDATE routines SET orderSuggestionDismissedAt = :dismissedAt WHERE id = :routineId")
+    suspend fun setOrderSuggestionDismissedAt(routineId: Long, dismissedAt: Long?)
+
+    @Query("UPDATE routine_exercises SET sortOrder = :sortOrder WHERE routineId = :routineId AND exerciseId = :exerciseId")
+    suspend fun updateRoutineExerciseSortOrder(routineId: Long, exerciseId: Long, sortOrder: Int)
+
+    @Query("UPDATE routine_exercises SET exerciseId = :newExerciseId WHERE routineId = :routineId AND exerciseId = :oldExerciseId")
+    suspend fun replaceRoutineExercise(routineId: Long, oldExerciseId: Long, newExerciseId: Long)
 
     // --- Progresión (WP1) ---
 

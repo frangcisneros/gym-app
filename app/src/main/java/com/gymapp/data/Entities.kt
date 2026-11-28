@@ -118,7 +118,15 @@ data class ExerciseEntity(
     val movementPattern: String = "COMPOUND",
     val alternativeSlugs: String = "",
     /** Slot de patrón/ángulo (ver MovementSlot); vacío en ejercicios viejos o custom sin configurar. */
-    val slot: String = ""
+    val slot: String = "",
+    // --- Metadatos finos (WP11b): para cobertura, sustitutos y calentamiento ---
+    val plane: String = "",
+    val length: String = "MEDIUM",
+    val unilateral: Boolean = false,
+    val resistanceProfile: String = "BELL",
+    val technicalLevel: Int = 1,
+    /** Contraindicaciones separadas por coma (ej. "shoulder,lower_back"). */
+    val contraindications: String = ""
 ) {
     fun displayName(lang: AppLanguage): String = if (lang == AppLanguage.ES) nameEs else nameEn
     fun secondaryName(lang: AppLanguage): String = if (lang == AppLanguage.ES) nameEn else nameEs
@@ -155,7 +163,9 @@ data class ExerciseEntity(
 data class RoutineEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Última vez que se descartó la sugerencia de guardar el orden real (WP4). */
+    val orderSuggestionDismissedAt: Long? = null
 )
 
 @Entity(
@@ -264,7 +274,19 @@ data class ExercisePrescriptionEntity(
     val rirTarget: Int,
     /** La sesión anterior falló el piso del rango: la próxima baja carga. */
     val failedFloorLastSession: Boolean = false,
+    /** Sesiones seguidas sin progreso en este ejercicio (para el deload sistémico, WP8). */
+    val stagnantSessions: Int = 0,
     val updatedAt: Long = 0L
+)
+
+/** Sustitución registrada en sesión: base para "hacerlo por defecto" (WP5). */
+@Entity(tableName = "exercise_substitutions")
+data class ExerciseSubstitutionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val fromExerciseId: Long,
+    val toExerciseId: Long,
+    val atMillis: Long,
+    val completedSets: Int = 0
 )
 
 data class RoutineWithExercises(
@@ -297,7 +319,13 @@ data class UserPreferencesEntity(
     val barWeightKg: Double = 20.0,
     val incrementBarKg: Double = 2.5,
     val incrementDumbbellKg: Double = 2.0,
-    val incrementMachineKg: Double = 5.0
+    val incrementMachineKg: Double = 5.0,
+    /** Festejos/animaciones de PR (WP7). */
+    val celebrationsEnabled: Boolean = true,
+    /** La próxima sesión se arranca como descarga (−50 % series) (WP8). */
+    val deloadPending: Boolean = false,
+    /** Día lógico en el que se descartó el diálogo de sesión salteada (WP3). */
+    val missedPromptDismissedEpochDay: Long = -1L
 ) {
     fun isGymOpenOn(dayOfWeekIso: Int): Boolean =
         dayOfWeekIso in 1..7 && (openDaysMask and (1 shl (dayOfWeekIso - 1))) != 0

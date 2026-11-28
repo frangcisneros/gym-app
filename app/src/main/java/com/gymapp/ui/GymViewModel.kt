@@ -9,6 +9,7 @@ import com.gymapp.data.DayOverrideEntity
 import com.gymapp.data.BackupRepository
 import com.gymapp.data.ExerciseEntity
 import com.gymapp.data.ExercisePrescriptionEntity
+import com.gymapp.data.ExerciseSubstitutionEntity
 import com.gymapp.data.GoalEntity
 import com.gymapp.data.GoalTargetScope
 import com.gymapp.data.GoalType
@@ -33,7 +34,13 @@ import com.gymapp.domain.AdaptiveScheduler
 import com.gymapp.domain.GoalEvaluator
 import com.gymapp.domain.EquipmentKind
 import com.gymapp.domain.ExerciseComparison
+import com.gymapp.domain.DeloadSignals
 import com.gymapp.domain.GoalProgress
+import com.gymapp.domain.MissedDayPlanner
+import com.gymapp.domain.MissedRoutineInfo
+import com.gymapp.domain.MuscleWeeklyVolume
+import com.gymapp.domain.OrderMemory
+import com.gymapp.domain.OrderSuggestion
 import com.gymapp.domain.ProgressionEngine
 import com.gymapp.domain.ProgressionInput
 import com.gymapp.domain.ProgressionTarget
@@ -41,8 +48,17 @@ import com.gymapp.domain.SetPerformance
 import com.gymapp.domain.WarmupPlanner
 import com.gymapp.domain.PrAchievement
 import com.gymapp.domain.PrDetector
+import com.gymapp.domain.RecoveryPlan
+import com.gymapp.domain.RoutineCandidate
 import com.gymapp.domain.RoutineDraftItem
 import com.gymapp.domain.RoutineOrderer
+import com.gymapp.domain.SessionOrder
+import com.gymapp.domain.ShortSessionPlanner
+import com.gymapp.domain.SubstitutionAdvice
+import com.gymapp.domain.SubstitutionMemory
+import com.gymapp.domain.SubstitutionRecord
+import com.gymapp.domain.VolumeAdvice
+import com.gymapp.domain.WeeklyVolumeAdvisor
 import com.gymapp.domain.ScheduleEvaluation
 import com.gymapp.domain.ScheduleStatus
 import com.gymapp.domain.SessionComparison
@@ -92,7 +108,19 @@ data class GymUiState(
     /** Prescripción vigente por ejercicio (WP1). */
     val prescriptions: Map<Long, ExercisePrescriptionEntity> = emptyMap(),
     /** Sugerencia de progresión para los ejercicios de la sesión activa. */
-    val progressionTargets: Map<Long, ProgressionTarget> = emptyMap()
+    val progressionTargets: Map<Long, ProgressionTarget> = emptyMap(),
+    /** Sustituciones registradas (WP5). */
+    val substitutions: List<ExerciseSubstitutionEntity> = emptyList(),
+    /** Volumen semanal por músculo con avisos (WP8). */
+    val weeklyVolumeAdvice: List<VolumeAdvice> = emptyList(),
+    val deloadSignals: DeloadSignals? = null,
+    val deloadSuggested: Boolean = false,
+    /** Rutinas con sesión perdida esta semana y planes A/B/C (WP3). */
+    val missedRoutineInfos: List<MissedRoutineInfo> = emptyList(),
+    val missedDayPlans: List<RecoveryPlan> = emptyList(),
+    val missedPromptVisible: Boolean = false,
+    /** Sugerencia de guardar el orden real (WP4). */
+    val orderSuggestion: OrderSuggestion? = null
 )
 
 class GymViewModel(
@@ -107,6 +135,7 @@ class GymViewModel(
     private val _restTotalSeconds = MutableStateFlow(defaultRestSeconds)
     private val _recentPrAlert = MutableStateFlow<PrAchievement?>(null)
     private val _lastFinishedSummary = MutableStateFlow<Pair<WorkoutEntity, SessionVolumeSummary>?>(null)
+    private val _orderSuggestion = MutableStateFlow<OrderSuggestion?>(null)
     private var restJob: Job? = null
 
     private val activeWorkoutFlow = dao.observeActiveWorkout()
@@ -142,7 +171,8 @@ class GymViewModel(
         val allSets: List<WorkoutSetEntity>,
         val activeWorkout: WorkoutEntity?,
         val activeSets: List<WorkoutSetEntity>,
-        val prescriptions: List<ExercisePrescriptionEntity>
+        val prescriptions: List<ExercisePrescriptionEntity>,
+        val substitutions: List<ExerciseSubstitutionEntity>
     )
 
     private data class DomainSnapshot(
@@ -161,7 +191,8 @@ class GymViewModel(
         dao.observeAllSets(),
         activeWorkoutFlow,
         activeSetsFlow,
-        dao.observePrescriptions()
+        dao.observePrescriptions(),
+        dao.observeSubstitutions()
     ) { v ->
         @Suppress("UNCHECKED_CAST")
         CoreSnapshot(
@@ -172,7 +203,8 @@ class GymViewModel(
             allSets = v[4] as List<WorkoutSetEntity>,
             activeWorkout = v[5] as WorkoutEntity?,
             activeSets = v[6] as List<WorkoutSetEntity>,
-            prescriptions = v[7] as List<ExercisePrescriptionEntity>
+            prescriptions = v[7] as List<ExercisePrescriptionEntity>,
+            substitutions = v[8] as List<ExerciseSubstitutionEntity>
         )
     }
 
@@ -196,9 +228,10 @@ class GymViewModel(
         _restRemainingSeconds,
         _restTotalSeconds,
         _recentPrAlert,
-        _lastFinishedSummary
-    ) { restRem, restTot, prAlert, finishedSummary ->
-        listOf(restRem, restTot, prAlert, finishedSummary)
+        _lastFinishedSummary,
+        _orderSuggestion
+    ) { restRem, restTot, prAlert, finishedSummary, orderSuggestion ->
+        listOf(restRem, restTot, prAlert, finishedSummary, orderSuggestion)
     }
 
     val uiState: StateFlow<GymUiState> = combine(
@@ -211,6 +244,7 @@ class GymViewModel(
         val prAlert = transient[2] as PrAchievement?
         @Suppress("UNCHECKED_CAST")
         val finishedSummary = transient[3] as Pair<WorkoutEntity, SessionVolumeSummary>?
+        val orderSuggestion = transient[4] as OrderSuggestion?
 
         val prefs = dom.preferences
         val clock = OffsetAppClock(dayOffsetDays = prefs.debugDayOffsetDays, baseClock = baseClock)
@@ -320,6 +354,70 @@ class GymViewModel(
             }.toMap()
         }
 
+        // --- Volumen semanal (WP8) y deload sistémico ---
+        val weekStartEpoch = logicalToday.toEpochDay() - 6
+        val directSetsByMuscle = mutableMapOf<com.gymapp.data.MuscleGroup, Double>()
+        val fractionalSetsByMuscle = mutableMapOf<com.gymapp.data.MuscleGroup, Double>()
+        for (session in completedWorkouts) {
+            if (session.workout.logicalEpochDay < weekStartEpoch) continue
+            for (set in session.sets) {
+                if (!set.isCompleted || !set.isWorkingSet()) continue
+                val exercise = exerciseMap[set.exerciseId] ?: continue
+                for (muscle in VolumeCalculator.resolvePrimaryMuscles(exercise)) {
+                    directSetsByMuscle[muscle] = (directSetsByMuscle[muscle] ?: 0.0) + 1.0
+                }
+                for (muscle in exercise.secondaryMuscleList()) {
+                    fractionalSetsByMuscle[muscle] = (fractionalSetsByMuscle[muscle] ?: 0.0) + 1.0
+                }
+            }
+        }
+        val weeklyVolumeAdvice = (directSetsByMuscle.keys + fractionalSetsByMuscle.keys)
+            .sortedBy { it.name }
+            .map { muscle ->
+                MuscleWeeklyVolume(
+                    muscle = muscle.label(prefs.language),
+                    directSets = directSetsByMuscle[muscle] ?: 0.0,
+                    fractionalSets = fractionalSetsByMuscle[muscle] ?: 0.0
+                )
+            }
+            .let { WeeklyVolumeAdvisor.advise(it) }
+        val deloadSignals = DeloadSignals(
+            consecutiveFloorFailures = core.prescriptions.count { it.failedFloorLastSession },
+            sessionsWithoutProgress = core.prescriptions.maxOfOrNull { it.stagnantSessions } ?: 0,
+            repsDropping = false,
+            rirLow = false,
+            jointPain = false
+        )
+        val deloadSuggested = WeeklyVolumeAdvisor.shouldDeload(deloadSignals)
+
+        // --- Día perdido (WP3) ---
+        val missedRoutineInfos = scheduleEvaluation.missedSlots
+            .map { it.routineId }
+            .distinct()
+            .mapNotNull { routineId ->
+                val routine = routinesWithExercises.firstOrNull { it.routine.id == routineId }
+                    ?: return@mapNotNull null
+                MissedRoutineInfo(
+                    routineId = routineId,
+                    name = routine.routine.name,
+                    compoundExerciseIds = routine.items.mapNotNull { item ->
+                        exerciseMap[item.exerciseId]?.takeIf { it.isCompound() }?.id
+                    },
+                    muscleGroups = routine.exercises
+                        .flatMap { VolumeCalculator.resolvePrimaryMuscles(it) }
+                        .map { it.label(prefs.language) }
+                        .toSet()
+                )
+            }
+        val missedDayPlans = if (missedRoutineInfos.isEmpty()) {
+            emptyList()
+        } else {
+            MissedDayPlanner.plan(missedRoutineInfos, scheduleEvaluation.remainingOpenDaysCount, 60)
+        }
+        val missedPromptVisible = missedRoutineInfos.isNotEmpty() &&
+            core.activeWorkout == null &&
+            prefs.missedPromptDismissedEpochDay != logicalToday.toEpochDay()
+
         GymUiState(
             language = prefs.language,
             preferences = prefs,
@@ -347,7 +445,15 @@ class GymViewModel(
             recentPrAlert = prAlert,
             lastFinishedSummary = finishedSummary,
             prescriptions = prescriptions,
-            progressionTargets = progressionTargets
+            progressionTargets = progressionTargets,
+            substitutions = core.substitutions,
+            weeklyVolumeAdvice = weeklyVolumeAdvice,
+            deloadSignals = deloadSignals,
+            deloadSuggested = deloadSuggested,
+            missedRoutineInfos = missedRoutineInfos,
+            missedDayPlans = missedDayPlans,
+            missedPromptVisible = missedPromptVisible,
+            orderSuggestion = orderSuggestion
         )
     }.stateIn(
         scope = viewModelScope,
@@ -605,6 +711,7 @@ class GymViewModel(
                 )
                 val prevWarmups = prevSets.filter { !it.isWorkingSet() }
                 val prevWorking = prevSets.filter { it.isWorkingSet() }
+                val effectiveWorking = if (prefs.deloadPending) maxOf(1, workingCount / 2) else workingCount
                 val equipment = equipmentKindFor(exercise)
                 val storedTarget = prescriptions[exercise.id]?.let {
                     ProgressionTarget(it.weightKg, it.repsMin, it.repsMax, it.rirTarget)
@@ -668,7 +775,7 @@ class GymViewModel(
                         )
                     )
                 }
-                for (i in 0 until workingCount) {
+                for (i in 0 until effectiveWorking) {
                     // Prellenar con series realmente hechas; si la última sesión tuvo menos,
                     // se repite la última válida (nunca ceros de series que quedaron sin completar).
                     val prev = performed.getOrNull(i) ?: performed.lastOrNull()
@@ -686,6 +793,9 @@ class GymViewModel(
             }
             if (setsToInsert.isNotEmpty()) {
                 dao.insertSets(setsToInsert)
+            }
+            if (prefs.deloadPending) {
+                dao.getPreferencesOnce()?.let { dao.upsertPreferences(it.copy(deloadPending = false)) }
             }
         }
     }
@@ -742,6 +852,14 @@ class GymViewModel(
                 }
                 dao.insertSets(newSets)
             }
+            dao.insertSubstitution(
+                ExerciseSubstitutionEntity(
+                    fromExerciseId = oldExerciseId,
+                    toExerciseId = newExerciseId,
+                    atMillis = currentLogicalClock().nowMillis(),
+                    completedSets = uiState.value.activeSets.count { it.exerciseId == newExerciseId && it.isCompleted }
+                )
+            )
         }
     }
 
@@ -887,8 +1005,40 @@ class GymViewModel(
                 updatePrescriptionsAfterSession(state, finishedAt)
             }
             _lastFinishedSummary.value = workout.copy(finishedAt = finishedAt, notes = notes.trim()) to summary
+            workout.routineId?.let { routineId ->
+                _orderSuggestion.value = buildOrderSuggestion(routineId, state, finishedAt)
+            }
         }
     }
+
+    /** WP4: si las últimas sesiones repitieron un orden distinto, propone guardarlo. */
+    private fun buildOrderSuggestion(routineId: Long, state: GymUiState, nowMillis: Long): OrderSuggestion? {
+        val routine = state.routines.firstOrNull { it.routine.id == routineId } ?: return null
+        val routineOrder = routine.items.sortedBy { it.sortOrder }.map { it.exerciseId }
+        val previous = state.completedWorkouts
+            .filter { it.workout.routineId == routineId && it.workout.id != state.activeWorkout?.id }
+            .map { session ->
+                val order = session.sets.filter { it.completedAt != null }
+                    .groupBy { it.exerciseId }
+                    .entries
+                    .sortedBy { (_, sets) -> sets.minOf { it.completedAt ?: Long.MAX_VALUE } }
+                    .map { it.key }
+                    .filter { it in routineOrder }
+                SessionOrder(session.workout.finishedAt ?: 0L, order)
+            }
+            .filter { it.exerciseIdsInActualOrder.size >= 2 }
+        val current = sessionActualOrder(state.activeSets, routineOrder)
+        val all = if (current.size >= 2) previous + SessionOrder(nowMillis, current) else previous
+        return OrderMemory.suggest(routineId, routineOrder, all, routine.routine.orderSuggestionDismissedAt, nowMillis)
+    }
+
+    private fun sessionActualOrder(sets: List<WorkoutSetEntity>, routineOrder: List<Long>): List<Long> =
+        sets.filter { it.completedAt != null }
+            .groupBy { it.exerciseId }
+            .entries
+            .sortedBy { (_, group) -> group.minOf { it.completedAt ?: Long.MAX_VALUE } }
+            .map { it.key }
+            .filter { it in routineOrder }
 
     /** Doble progresión (WP1): al cerrar la sesión se guarda el target para la próxima vez. */
     private suspend fun updatePrescriptionsAfterSession(state: GymUiState, nowMillis: Long) {
@@ -912,6 +1062,7 @@ class GymViewModel(
             )
             val base = previousTarget ?: ProgressionEngine.suggestion(input) ?: continue
             val next = ProgressionEngine.advance(input.copy(previousTarget = base)) ?: continue
+            val stagnant = if (next == base) (stored?.stagnantSessions ?: 0) + 1 else 0
             dao.upsertPrescription(
                 ExercisePrescriptionEntity(
                 exerciseId = exerciseId,
@@ -920,6 +1071,7 @@ class GymViewModel(
                 repsMax = next.repsMax,
                 rirTarget = next.rirTarget,
                 failedFloorLastSession = working.last().reps < base.repsMin,
+                stagnantSessions = stagnant,
                 updatedAt = nowMillis
             )
             )
@@ -932,6 +1084,172 @@ class GymViewModel(
         viewModelScope.launch {
             dao.deleteWorkout(workout.id)
         }
+    }
+
+    // --- Orden real (WP4) ---
+
+    fun applyOrderSuggestion() {
+        val suggestion = _orderSuggestion.value ?: return
+        viewModelScope.launch {
+            suggestion.suggestedOrder.forEachIndexed { index, exerciseId ->
+                dao.updateRoutineExerciseSortOrder(suggestion.routineId, exerciseId, index)
+            }
+            _orderSuggestion.value = null
+        }
+    }
+
+    fun dismissOrderSuggestion() {
+        val suggestion = _orderSuggestion.value ?: return
+        val now = currentLogicalClock().nowMillis()
+        viewModelScope.launch {
+            dao.setOrderSuggestionDismissedAt(suggestion.routineId, now)
+            _orderSuggestion.value = null
+        }
+    }
+
+    // --- Día perdido (WP3) ---
+
+    fun dismissMissedPrompt() {
+        val today = uiState.value.logicalToday.toEpochDay()
+        updatePreferences { it.copy(missedPromptDismissedEpochDay = today) }
+    }
+
+    private suspend fun skipMissedDays() {
+        for (slot in uiState.value.scheduleEvaluation?.missedSlots.orEmpty()) {
+            dao.upsertDayOverride(DayOverrideEntity(slot.date.toEpochDay(), OverrideType.SKIPPED_MISSED))
+        }
+    }
+
+    fun startMissedRoutine() {
+        val info = uiState.value.missedRoutineInfos.firstOrNull() ?: return
+        viewModelScope.launch { skipMissedDays() }
+        dismissMissedPrompt()
+        startRoutine(info.routineId)
+    }
+
+    /** "Ya lo hice": crea la sesión retroactiva para cada día perdido y limpia el déficit. */
+    fun markMissedDayAsDone() {
+        val state = uiState.value
+        val missed = state.scheduleEvaluation?.missedSlots.orEmpty()
+        if (missed.isEmpty()) return
+        viewModelScope.launch {
+            for (slot in missed) {
+                val routineName = state.routines
+                    .firstOrNull { it.routine.id == slot.routineId }?.routine?.name ?: "Entreno"
+                val dayMillis = slot.date.toEpochDay() * 86_400_000L + 12 * 3_600_000L
+                dao.insertWorkout(
+                    WorkoutEntity(
+                        routineId = slot.routineId,
+                        title = routineName,
+                        startedAt = dayMillis,
+                        finishedAt = dayMillis + 3_600_000L,
+                        logicalEpochDay = slot.date.toEpochDay()
+                    )
+                )
+            }
+            dismissMissedPrompt()
+        }
+    }
+
+    fun applyRecoveryPlan(plan: RecoveryPlan) {
+        viewModelScope.launch {
+            if (uiState.value.activeWorkout != null) return@launch
+            val clock = currentLogicalClock()
+            val isEs = uiState.value.language == AppLanguage.ES
+            val workoutId = dao.insertWorkout(
+                WorkoutEntity(
+                    title = if (isEs) "Recuperación" else "Recovery",
+                    startedAt = clock.nowMillis(),
+                    routineGroupId = uiState.value.preferences.activeRoutineGroupId,
+                    logicalEpochDay = clock.todayEpochDay()
+                )
+            )
+            insertPlanSets(workoutId, plan.exerciseIds.map { it to plan.setsPerExercise })
+            skipMissedDays()
+            dismissMissedPrompt()
+        }
+    }
+
+    // --- Sesión corta (WP12) ---
+
+    fun startShortRoutine(routineId: Long, minutes: Int = 30) {
+        viewModelScope.launch {
+            if (uiState.value.activeWorkout != null) return@launch
+            val routine = uiState.value.routines.firstOrNull { it.routine.id == routineId } ?: return@launch
+            val candidates = routine.items.map { item ->
+                val exercise = uiState.value.exerciseMap[item.exerciseId]
+                RoutineCandidate(
+                    exerciseId = item.exerciseId,
+                    order = item.sortOrder,
+                    isCompound = exercise?.isCompound() == true,
+                    slot = exercise?.slot.orEmpty(),
+                    defaultSets = item.defaultSets
+                )
+            }
+            val plan = ShortSessionPlanner.plan(minutes, candidates)
+            if (plan.exerciseIds.isEmpty()) return@launch
+            val clock = currentLogicalClock()
+            val isEs = uiState.value.language == AppLanguage.ES
+            val workoutId = dao.insertWorkout(
+                WorkoutEntity(
+                    routineId = routineId,
+                    title = routine.routine.name + (if (isEs) " · corta" else " · short"),
+                    startedAt = clock.nowMillis(),
+                    routineGroupId = uiState.value.preferences.activeRoutineGroupId,
+                    logicalEpochDay = clock.todayEpochDay()
+                )
+            )
+            insertPlanSets(workoutId, plan.exerciseIds.map { it to plan.setsPerExercise })
+        }
+    }
+
+    private suspend fun insertPlanSets(workoutId: Long, plan: List<Pair<Long, Int>>) {
+        for ((exerciseId, requestedSets) in plan) {
+            if (uiState.value.exerciseMap[exerciseId] == null) continue
+            val performed = performedWorkingSets(dao.getPreviousWorkoutSets(exerciseId, workoutId))
+            val count = requestedSets.coerceIn(1, 8)
+            var setNumber = 0
+            for (i in 0 until count) {
+                val prev = performed.getOrNull(i) ?: performed.lastOrNull()
+                dao.insertSet(
+                    WorkoutSetEntity(
+                        workoutId = workoutId,
+                        exerciseId = exerciseId,
+                        setNumber = ++setNumber,
+                        weightKg = prev?.weightKg ?: 0.0,
+                        reps = prev?.reps ?: 0
+                    )
+                )
+            }
+        }
+    }
+
+    // --- Sustitutos por defecto (WP5) ---
+
+    fun substitutionAdvice(fromExerciseId: Long, toExerciseId: Long): SubstitutionAdvice? {
+        val history = uiState.value.substitutions.map {
+            SubstitutionRecord(it.fromExerciseId, it.toExerciseId, it.atMillis, it.completedSets)
+        }
+        if (history.none { it.fromExerciseId == fromExerciseId && it.toExerciseId == toExerciseId }) return null
+        return SubstitutionMemory.advise(history, fromExerciseId, toExerciseId, currentLogicalClock().nowMillis())
+    }
+
+    fun makeSubstitutionPermanent(routineId: Long, fromExerciseId: Long, toExerciseId: Long) {
+        viewModelScope.launch {
+            val routine = uiState.value.routines.firstOrNull { it.routine.id == routineId } ?: return@launch
+            if (routine.items.any { it.exerciseId == toExerciseId }) return@launch
+            dao.replaceRoutineExercise(routineId, fromExerciseId, toExerciseId)
+        }
+    }
+
+    // --- Volumen y deload (WP8) / festejos (WP7) ---
+
+    fun setDeloadPending(enabled: Boolean) {
+        updatePreferences { it.copy(deloadPending = enabled) }
+    }
+
+    fun setCelebrationsEnabled(enabled: Boolean) {
+        updatePreferences { it.copy(celebrationsEnabled = enabled) }
     }
 
     // --- Notes, Goals & Custom Exercises ---

@@ -303,7 +303,13 @@ class SeedCatalogTest {
             secondaryMuscles: String,
             movementPattern: String,
             alternativeSlugs: String,
-            slot: String
+            slot: String,
+            plane: String,
+            length: String,
+            unilateral: Boolean,
+            resistanceProfile: String,
+            technicalLevel: Int,
+            contraindications: String
         ) {
             for (i in exercises.indices) {
                 val cur = exercises[i]
@@ -313,11 +319,31 @@ class SeedCatalogTest {
                         secondaryMuscles = secondaryMuscles,
                         movementPattern = movementPattern,
                         alternativeSlugs = alternativeSlugs,
-                        slot = slot
+                        slot = slot,
+                        plane = plane,
+                        length = length,
+                        unilateral = unilateral,
+                        resistanceProfile = resistanceProfile,
+                        technicalLevel = technicalLevel,
+                        contraindications = contraindications
                     )
                 }
             }
         }
+
+        private val substitutionsFlow = MutableStateFlow<List<ExerciseSubstitutionEntity>>(emptyList())
+
+        override fun observeSubstitutions(): Flow<List<ExerciseSubstitutionEntity>> = substitutionsFlow
+
+        override suspend fun insertSubstitution(substitution: ExerciseSubstitutionEntity) {
+            substitutionsFlow.value = substitutionsFlow.value + substitution
+        }
+
+        override suspend fun setOrderSuggestionDismissedAt(routineId: Long, dismissedAt: Long?) {}
+
+        override suspend fun updateRoutineExerciseSortOrder(routineId: Long, exerciseId: Long, sortOrder: Int) {}
+
+        override suspend fun replaceRoutineExercise(routineId: Long, oldExerciseId: Long, newExerciseId: Long) {}
 
         override suspend fun getAllRoutinesOnce(): List<RoutineEntity> = routines.toList()
         override suspend fun updateRoutineName(routineId: Long, name: String) {}
