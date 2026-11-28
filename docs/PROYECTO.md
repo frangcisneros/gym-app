@@ -255,6 +255,7 @@ Verificado en el emulador `gym_default` (visual + ADB) y en Motorola Edge 60 Pro
 | --- | --- |
 | 2026-11-28 | Documento creado. Rediseño de sesión activa, orden real, comparación con sesión anterior, equivalencia de volumen y gráficos reutilizables. |
 | 2026-11-28 (2) | Pills `Serie X de Y` con navegación por nombre, calentamientos como grupo aparte con memoria semana a semana, auto-avance configurable, RIR con flechas desde 10, steppers de series/calentamiento en el builder, DB v5 y migración 4→5. Roadmap con investigación de apps y papers (docs/ROADMAP.md). |
+| 2026-11-28 (3) | Revisión de especificaciones: corregidas R2/R3/R4 de sobrecarga (3 estados, RIR vs objetivo, deload 2+ criterios, guarda de Epley), R1/R2/R3/R5/R6/R7 de programación (unilateral, faltantes sólo con redundancia, tope de la opción C, piso de equipo, deload) y roadmap reordenado (WP9 primero, WP11a/WP11b, RIR con chips, equipo/escalones, versiones de migración sin hardcodear). |
 
 
 ## 11. Bitácora de la sesión 2026-11-28

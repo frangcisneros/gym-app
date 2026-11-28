@@ -4,6 +4,8 @@
 
 **Etiquetas:** [MA] meta-análisis/RS · [ECA] ensayo aleatorizado · [OBS] observacional/mecanicista · [X] extrapolación razonada (no medida directamente) · [SV] sin verificar / sin respaldo directo.
 
+> **Revisión 2026-11-28 (post-review):** corregidas R1 (`unilateral` fuera del hardcode, buckets unilaterales ≠ bilaterales), R2 (el slot faltante sólo alerta si hay redundancia; dorsal ya no exige SH_EXT y gemelo no exige sentado), R3 (la alerta FALTANTE ahora trae el grupo en `ejercicios`), R5 (la opción C ya no anula su propio tope de sesión), R6 (piso de peso del equipo y deduplicación de rampas) y R7 (deload con 2+ criterios, misma carga).
+
 ---
 
 ## Resumen ejecutivo
@@ -237,9 +239,9 @@ data class Fingerprint(
 )
 
 fun bucket(e: ExerciseEntity): Bucket =
-    Bucket(e.slot, e.plano, e.longitud, unilateral = false, perfil = CAMPANA)
-// Dos ejercicios son redundantes si bucket(a) == bucket(b)
-// y comparten al menos un músculo primario.
+    Bucket(e.slot, e.plano, e.longitud, unilateral = e.unilateral, perfil = e.perfil)
+// Dos ejercicios son redundantes si bucket(a) == bucket(b) y comparten al menos un músculo
+// primario. Unilateral y bilateral NO son redundantes entre sí: van a buckets distintos.
 ```
 
 ### R2. Detección de redundancia
@@ -257,25 +259,33 @@ fun detectarRedundancia(rutina: Routine): List<Alerta> {
                           "probable redundancia (no agrega cobertura)"
             )
         }
+        // El slot faltante NO es "rutina incompleta": sólo se sugiere cuando hay redundancia
+        // real (>=2 ejercicios en el mismo bucket); cambiar uno mejora cobertura sin sumar volumen.
+        // Sin redundancia, el faltante queda como dato del panel informativo, sin alerta.
+        val hayRedundancia = porBucket.any { it.value.size >= 2 }
         val cubiertos = porBucket.keys.map { it.slot }.toSet()
         val faltantes = SLOTS_ESPERADOS[m].orEmpty() - cubiertos
-        if (faltantes.isNotEmpty() && ejercicios.size >= 2) alertas += Alerta(
+        if (faltantes.isNotEmpty() && hayRedundancia) alertas += Alerta(
             tipo = FALTANTE, musculo = m, slotsFaltantes = faltantes,
-            mensaje = "Falta cobertura para ${m.labelEs}: " +
+            ejercicios = porBucket.values.first { it.size >= 2 },
+            mensaje = "Cubrís ${m.labelEs} con poco ángulo: " +
                       faltantes.joinToString { it.labelEs }
         )
     }
     return alertas
 }
-// SLOTS_ESPERADOS (guía de cobertura [X], no requisito):
-// pectoral = {PUSH_H, PUSH_H_INC}; dorsal = {PULL_V, PULL_H, SH_EXT};
+// SLOTS_ESPERADOS = guía informativa [X], no requisito de rutina completa:
+// pectoral = {PUSH_H, PUSH_H_INC}; dorsal = {PULL_V, PULL_H};   // SH_EXT es opcional: el tirón
+// vertical ya entrena extensión/aducción de hombro; no alertar por su ausencia.
 // hombro = {PUSH_V, SH_ABD, SH_HABD}; bíceps = {ELBOW_FLEX_SUP, ELBOW_FLEX_NEU};
 // tríceps = {ELBOW_EXT_OVER, ELBOW_EXT_PUSH}; cuádriceps = {KNEE_PUSH, KNEE_EXT};
 // isquios = {HIP_HINGE, KNEE_FLEX}; glúteo = {HIP_HINGE, HIP_EXT};
-// gemelo = {PLANTARFLEX, PLANTARFLEX_SEAT}; core = {CORE_EXT, CORE_FLEX, CORE_ROT}.
+// gemelo = {PLANTARFLEX} (no exigir PLANTARFLEX_SEAT: el gemelo de pie hipertrofia
+// gastrocnemio y también sóleo de forma comparable, Kassiano 2023);
+// core = {CORE_EXT, CORE_FLEX}.
 ```
 
-**Heurística de severidad:** ≥3 en el mismo bucket → alerta; 2 en el mismo bucket y ningún otro slot cubierto → sugerencia suave; redundancia de aislados idénticos (p. ej. 2 curl de bíceps iguales) → reemplazar por slot faltante. No alertar cuando es compuesto + aislado del mismo patrón y el usuario busca énfasis (p. ej. press + cruces) [X].
+**Heurística de severidad:** ≥3 en el mismo bucket → alerta; 2 en el mismo bucket + faltantes → sugerencia suave (sólo si cambiar uno no baja el volumen); redundancia de aislados idénticos (2 curls iguales) → reemplazar por slot faltante. **Sin redundancia no hay alerta de "faltante"**: como máximo un panel informativo pasivo. No alertar compuesto + aislado del mismo patrón cuando el usuario busca énfasis (press + cruces) [X].
 
 ### R3. Sugerir el ejercicio faltante
 
@@ -299,6 +309,7 @@ fun sugerirFaltante(alertas: List<Alerta>, catalogo: List<ExerciseEntity>,
                       { -frecuenciaUso(usuario, it) })
         )
         if (mejor != null) out += Sugerencia(
+            // R2 ahora también llena alerta.ejercicios en FALTANTE (con el grupo redundante).
             reemplazaA = a.ejercicios.filter { esAislado(it) }.firstOrNull()
                          ?: a.ejercicios.lastOrNull(),
             propuesto = mejor,
@@ -391,8 +402,11 @@ fun planDiaPerdido(sem: ScheduleEvaluation, grupo: RoutineGroupWithSlots,
 
     val opcionC = if (dias.size <= 1 || sem.deficitSessionsCount > 0 ||
                       afectados.all { (yaEstaSemana[it] ?: 0.0) >= 10.0 })
+        // C no reasigna sesiones: agrega +1/+2 series por músculo afectado a las próximas
+        // sesiones de ese mismo músculo. El tope de sesión NO puede ser 0 o no agrega nada.
         Opcion(C, emptyList(),
-               seriesExtra = repartir(afectados, topePorSesion = 0.0, topePorMusculo = 2),
+               seriesExtra = repartir(afectados, topePorSesion = 0.25, topePorMusculo = 2,
+                                      destino = PROXIMAS_SESIONES_DEL_MUSCULO),
                requiereTiempoMin = 0,
                supuestos = listOf("1 exposición/semana alcanza con volumen equiparado",
                                   "solo priorizar A/B si el objetivo es fuerza"))
@@ -400,7 +414,8 @@ fun planDiaPerdido(sem: ScheduleEvaluation, grupo: RoutineGroupWithSlots,
 
     return listOfNotNull(opcionA, opcionB, opcionC).sortedBy { it.tipo.ordinal }
 }
-// repartir(): mueve como máximo +50% de series de la sesión y +2 series por músculo;
+// repartir(): mueve como máximo +50% de series de la sesión (C usa 25%) y +2 series por músculo;
+// en A/B el destino son las sesiones abiertas, en C las próximas sesiones de ese músculo;
 // nunca programa el mismo músculo en dos fechas con <48 h de separación;
 // si no entra, descarta accesorios antes que compuestos.
 ```
@@ -418,15 +433,19 @@ fun seriesDeCalentamiento(pesoObjetivoKg: Double, ejercicio: ExerciseEntity,
     val out = mutableListOf<SerieCalentamiento>()
     if (esPrimerEjercicio && prefs.calentamientoGeneral)
         out += SerieCalentamiento(pesoKg = 0.0, reps = 0, tipo = GENERAL)   // 5-10 min cardio/movilidad
-    if (esCompuesto(ejercicio)) {
-        out += SerieCalentamiento(p * 0.45, reps = 8, rirMin = 4)
-        if (p >= 40) out += SerieCalentamiento(p * 0.70, reps = 5, rirMin = 4)
-        if (p >= 20) out += SerieCalentamiento(p * 0.85, reps = 3, rirMin = 4)
-    } else {
-        out += SerieCalentamiento(p * 0.55, reps = 8, rirMin = 4)
+    val piso = pesoMinimoDelEquipo(ejercicio)      // barra vacía o la mancuerna más liviana
+    val inc  = incrementoMinimo(equipamiento(ejercicio))
+    val rampa = if (esCompuesto(ejercicio)) listOf(0.45 to 8, 0.70 to 5, 0.85 to 3)
+                else                        listOf(0.55 to 8)
+    for ((pct, reps) in rampa) {
+        val kg = redondear(p * pct, inc)
+        if (kg >= piso && out.none { it.tipo == LEVANTAMIENTO && it.pesoKg == kg })
+            out += SerieCalentamiento(kg, reps = reps, rirMin = 4)
     }
-    return out.take(4)     // máximo 4 series de rampa; redondear a incrementos reales
+    return out.take(4)     // máximo 4 series; deduplicadas por peso y nunca bajo el piso del equipo
 }
+// Ejemplo con 30 kg en banca: piso = 20 kg (barra); 45% = 13,5 -> se omite; 70% = 21 -> entra;
+// 85% = 25,5 -> entra. Nunca inventar un peso que no existe en el equipo.
 // No contar como volumen de trabajo (SetType.WARMUP/FEEDER ya se excluyen en VolumeCalculator).
 ```
 
@@ -434,10 +453,12 @@ fun seriesDeCalentamiento(pesoObjetivoKg: Double, ejercicio: ExerciseEntity,
 
 ```
 fun deloadPorRendimiento(historial: List<WorkoutWithSets>): Deload? =
-    if (criteriosEstancamiento(historial))     // ver 02 §6: 2 fallos, 3 sin PR, RIR<=1 con reps cayendo, dolor
+    if (criteriosEstancamiento(historial) >= 2)   // 2+ criterios, igual que 02 R3
         Deload(dias = 7, factorSeries = 0.5, factorCarga = 1.0, rirObjetivo = 3,
                mantenerFrecuencia = true, mantenerEjercicios = true)
     else null
+// Un criterio aislado NO alcanza ("3 sesiones sin PR" en un accesorio es normal).
+// Estancamiento local de UN ejercicio no es deload global: lo maneja 02 R2 (-5% tras 2 fallos).
 // No abstinencia completa salvo viaje/lesión (Coleman 2024 pierde fuerza).
 // Máximo 1 deload cada 4 semanas; el calendario fijo no está respaldado [SV].
 ```

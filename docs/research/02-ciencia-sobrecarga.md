@@ -4,6 +4,8 @@
 
 **Etiquetas usadas:** [MA] meta-análisis o RS · [ECA] ensayo controlado aleatorizado · [OBS] observacional/mecanicista · [X] extrapolación razonada, no medida directamente · [SV] sin verificar / sin respaldo directo.
 
+> **Revisión 2026-11-28 (post-review):** corregidas R2 (doble progresión en 3 estados, RIR contra `targetRir` y fallo de piso recién a las 2 sesiones), R3 (deload sistémico con 2+ criterios; el estancamiento local lo resuelve R2) y R4 (guarda de Epley para 1 rep al fallo). §2: se verificó que **no hay un MA que cuantifique sesgo direccional de RIR**; se citan Halperin & Emanuel 2020 y Holmes 2026.
+
 ---
 
 ## Resumen ejecutivo
@@ -50,7 +52,7 @@
 
 **Confirmación reciente.** En sentadilla Smith al 70% 1RM (RIR1 y RIR3), con velocidad media propulsiva como criterio objetivo, no hubo diferencias de precisión entre ≥18 meses y <18 meses de experiencia ([Droguett et al., 2025](https://pubmed.ncbi.nlm.nih.gov/42211811/)). En máquinas (press de pecho, extensión de rodilla), RIR y RPE de Borg tuvieron precisión equivalente y el nivel de entrenamiento no cambió la diferencia ([Holmes et al., 2026](https://pubmed.ncbi.nlm.nih.gov/43034269/)).
 
-**Error típico y magnitud.** El error absoluto medio puede reducirse hasta ~2.3 reps entre la sesión 1 y la 6 de familiarización, sin diferencias por edad: la estimación de RIR es una **habilidad entrenable** ([Wiedenmann et al., 2026](https://pubmed.ncbi.nlm.nih.gov/42632893/)). Es decir, en las primeras sesiones el RIR declarado puede desviarse 1–3 reps [X]; el sesgo se corrige con práctica y anclajes. No se confirmó dirección sistemática del sesgo (sobre- vs subestimación) en principiantes [SV].
+**Error típico y magnitud.** El error absoluto medio puede reducirse hasta ~2.3 reps entre la sesión 1 y la 6 de familiarización, sin diferencias por edad: la estimación de RIR es una **habilidad entrenable** ([Wiedenmann et al., 2026](https://pubmed.ncbi.nlm.nih.gov/42632893/)). Es decir, en las primeras sesiones el RIR declarado puede desviarse 1–3 reps [X]; el sesgo se corrige con práctica y anclajes. No se confirmó dirección sistemática del sesgo (sobre- vs subestimación) en principiantes [SV]. **Verificación 2026-11-28:** se buscó el meta-análisis que suele citarse sobre subestimación de reps en reserva y no se localizó; el trabajo de Halperin es una revisión metodológica de validez del RPE ([Halperin & Emanuel, 2020](https://pubmed.ncbi.nlm.nih.gov/31745731/)), no un MA de sesgo direccional. Holmes 2026 no halla diferencia de precisión entre RIR y RPE y Wiedenmann 2026 mide entrenabilidad. La dirección del error individual sigue sin cuantificarse [SV], así que la app no puede asumir "el usuario frena antes": debe calibrar con reps logradas y algún AMRAP ocasional.
 
 **Mitigación recomendada.**
 - **Fallo sí/no + RIR opcional**: preguntar solo "¿cuántas reps más podrías hacer?" con chips 0 / 1 / 2 / 3 / 4+ / **no sé**. Si elige "no sé", no bloquear: la app progresa con la regla de reps y usa RIR solo cuando existe.
@@ -247,56 +249,72 @@ fun alCerrarEjercicio(sesion, ejercicio):
     reps = series.map(s -> s.reps)
     rirs = series.map(s -> s.rir)                // null si el usuario no respondió
 
-    cumplioTodas = reps.all(r -> r >= p.repsObj)
-    falloPiso    = reps.last() < p.rango.min
-    inc          = incrementoMinimo(equipamiento(ejercicio))
-    saltoGrande  = inc > 0.10 * p.carga          // incremento > 10% de la carga
+    // Señal de esfuerzo: progresar sólo si el RIR declarado no supera el objetivo + 1.
+    // Sin RIR declarado manda la reps lograda. Declarar "muy lejos del fallo" NO habilita subir peso.
+    // Sólo restringen las series con RIR declarado (null = "no sé", se ignora).
+    rirOk = rirs.filter { it != null }.all { it <= p.targetRir + 1 }
 
-    if (cumplioTodas):
+    // Tres estados (esto es doble progresión, no progresión lineal):
+    //   1) todas las series en el tope del rango -> subir peso y volver al piso
+    //   2) todas las series >= reps objetivo      -> +1 rep con el mismo peso
+    //   3) no cumplió el objetivo                 -> mantener
+    cumplioTope   = reps.all { it >= p.rango.max } && rirOk
+    cumplioObj    = reps.all { it >= p.repsObj } && rirOk
+    falloPiso     = reps.last() < p.rango.min
+    falloPisoPrev = sesionAnterior(ejercicio)?.falloPiso == true
+    inc           = incrementoMinimo(equipamiento(ejercicio))
+    saltoGrande   = inc > 0.10 * p.carga         // incremento > 10% de la carga
+
+    if (falloPiso && falloPisoPrev):
+        // Estancamiento LOCAL del ejercicio: 2 sesiones seguidas bajo el piso -> -5% sólo acá
+        proxima = p.con(carga = redondear(p.carga * 0.95), repsObj = p.repsObj)
+    else if (cumplioTope):
         if (saltoGrande):
             proxima = p.con(repsObj = min(p.repsObj + 1, p.rango.max + 2))  // puente: rango extendido
         else:
             proxima = p.con(carga = p.carga + inc,
-                            repsObj = p.rango.min)            // +2.5 kg y volver a 8
+                            repsObj = p.rango.min)            // +2.5 kg y volver al piso del rango
             registrarProgresion(ejercicio)
-    else if (falloPiso || (reps.last() < p.repsObj && rirs.last() == 0)):
-        proxima = p.con(carga = redondear(p.carga * 0.95),  // -5%
-                        repsObj = p.repsObj)
+    else if (cumplioObj):
+        proxima = p.con(repsObj = min(p.repsObj + 1, p.rango.max))   // reps primero, mismo peso
     else:
-        proxima = p.con(repsObj = min(p.repsObj + 1, p.rango.max))   // reps-first
+        proxima = p                                                   // no progresó: mantener
 
-    // Ajuste fino por RIR declarado
-    if (proxima.carga == p.carga
-        && rirs.isNotEmpty()
-        && rirs.all(r -> r != null && r >= 4)):
-        proxima = proxima.con(carga = p.carga + inc)         // demasiado liviano
-        proxima.repsObj = p.rango.min
+    // Señal explícita del chip "4+" (no un default): si TODAS las series se declararon 4+ y se
+    // cumplió el objetivo, el peso quedó liviano -> subir un escalón.
+    if (proxima == p && reps.all { it >= p.repsObj } && rirs.isNotEmpty() && rirs.all { it != null && it >= 4 }):
+        proxima = p.con(carga = p.carga + inc, repsObj = p.rango.min)
     return proxima
 ```
 
 ### R3. Detección de deload
 
 ```
-fun sugerirDeload(historial, ejercicio):
-    fallos = sesionesConsecutivasConMismaCargaBajoObjetivo(ejercicio)   // reps < rango.min
-    sinPR  = sesionesDesdeUltimaProgresion(ejercicio)
-    bajando = tendenciaReps(ultimas 2 sesiones) == DESCENDENTE
-    rirBajo = rirPromedio(ultimas 2 sesiones) != null && rirPromedio <= 1
+fun sugerirDeloadSistemico(historial, ejercicio):
+    fallos   = sesionesConsecutivasConMismaCargaBajoObjetivo(ejercicio)   // reps < rango.min
+    sinPR    = sesionesDesdeUltimaProgresion(ejercicio)
+    bajando  = tendenciaReps(ultimas 2 sesiones) == DESCENDENTE
+    rirBajo  = rirPromedio(ultimas 2 sesiones) != null && rirPromedio <= 1
+    dolor    = dolorArticular(14d)
 
-    disparadores = [fallos >= 2, sinPR >= 3, (bajando && rirBajo), dolorArticular(14d)]
+    criterios = [fallos >= 2, sinPR >= 3, (bajando && rirBajo), dolor].count { it }
 
-    if (disparadores.any()):
+    // Un solo criterio no justifica descarga: "3 sesiones sin PR" en un accesorio es normal.
+    if (criterios >= 2):
         return Deload(dias = 7,
                       seriesFactor = 0.5,       // -50% de series
-                      cargaFactor  = 0.95,      // -5% de carga
+                      cargaFactor  = 1.0,       // misma carga: bajar intensidad no aporta
                       rirObj       = 3)
+    // El estancamiento local de UN ejercicio no es deload: lo resuelve R2 (-5% tras 2 sesiones).
     return null
 ```
 
 ### R4. Estimación de e1RM y carga objetivo
 
 ```
-fun e1RM(peso, reps, rir) = peso * (1 + (reps + rir) / 30)      // Epley extendido
+fun e1RM(peso, reps, rir) =
+    if (reps + rir <= 1) peso                                  // guarda: 1 rep al fallo = el peso
+    else peso * (1 + (reps + rir) / 30)                        // Epley extendido
 
 fun cargaObjetivo(repsObj, rirObj, e1rm) = e1rm / (1 + (repsObj + rirObj) / 30)
 
