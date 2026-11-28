@@ -4,6 +4,8 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -110,6 +112,7 @@ fun ExerciseDetailDialog(
     exercise: ExerciseEntity,
     language: AppLanguage,
     bestPr: Double?,
+    progress: List<ProgressPoint> = emptyList(),
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -131,7 +134,9 @@ fun ExerciseDetailDialog(
         },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 ExerciseGifThumb(gifAsset = exercise.gifAsset, size = 210.dp, animate = true)
@@ -155,6 +160,14 @@ fun ExerciseDetailDialog(
                             fontSize = 13.sp
                         )
                     }
+                }
+                if (progress.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ExerciseProgressChart(
+                        points = progress,
+                        isEs = language == AppLanguage.ES,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 val instr = exercise.displayInstructions(language)
                 if (instr.isNotBlank()) {

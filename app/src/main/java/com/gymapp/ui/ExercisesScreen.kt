@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.sp
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.ExerciseEntity
 import com.gymapp.domain.WorkoutMath
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 private data class MuscleFilter(val key: String, val labelEs: String, val labelEn: String)
 
@@ -69,6 +71,7 @@ fun ExercisesScreen(state: GymUiState, viewModel: GymViewModel) {
     var selectedExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
     val lang = state.language
     val isEs = lang == AppLanguage.ES
+    val chartDateFormat = remember { SimpleDateFormat("d/M", Locale.getDefault()) }
 
     val filtered = remember(state.exercises, search, selectedMuscleKey) {
         state.exercises.filter { ex ->
@@ -151,8 +154,18 @@ fun ExercisesScreen(state: GymUiState, viewModel: GymViewModel) {
                                 color = GymColors.TextSecondary,
                                 fontSize = 12.sp
                             )
+                            val primaryText = ex.primaryMuscleList().joinToString(", ") { it.label(lang) }
+                            val secondaryText = ex.secondaryMuscleList().joinToString(", ") { it.label(lang) }
+                            val musclesSummary = buildString {
+                                append(primaryText.ifEmpty { ex.displayMuscle(lang) })
+                                if (secondaryText.isNotEmpty()) {
+                                    append(" (+ ")
+                                    append(secondaryText)
+                                    append(")")
+                                }
+                            }
                             Text(
-                                text = "${ex.displayMuscle(lang)} • ${ex.displayEquipment(lang)}" +
+                                text = "$musclesSummary • ${ex.displayEquipment(lang)}" +
                                     if (ex.isCustom) (if (isEs) " • Propio" else " • Custom") else "",
                                 color = GymColors.Primary,
                                 fontSize = 11.sp,
@@ -192,6 +205,7 @@ fun ExercisesScreen(state: GymUiState, viewModel: GymViewModel) {
             exercise = ex,
             language = lang,
             bestPr = state.bestPrByExercise[ex.id],
+            progress = progressPointsFor(state.completedWorkouts, ex.id, chartDateFormat),
             onDismiss = { selectedExercise = null }
         )
     }

@@ -3,11 +3,20 @@ package com.gymapp.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,17 +35,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -44,6 +65,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,23 +76,34 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.ExerciseEntity
+import com.gymapp.data.SetType
 import com.gymapp.data.WorkoutEntity
 import com.gymapp.data.WorkoutSetEntity
+import com.gymapp.domain.AlternativeExerciseEngine
+import com.gymapp.domain.ExerciseComparison
+import com.gymapp.domain.VolumeFunFacts
 import com.gymapp.domain.WorkoutMath
 
 @Composable
-fun WorkoutScreen(state: GymUiState, elapsedSeconds: Long, viewModel: GymViewModel) {
+fun WorkoutScreen(
+    state: GymUiState,
+    elapsedSeconds: Long,
+    viewModel: GymViewModel,
+    onOpenRoutineBuilder: () -> Unit = {}
+) {
     val active = state.activeWorkout
     if (active == null) {
-        IdleWorkoutView(state = state, viewModel = viewModel)
+        IdleWorkoutView(state = state, viewModel = viewModel, onOpenRoutineBuilder = onOpenRoutineBuilder)
     } else {
         ActiveWorkoutView(
             workout = active,
@@ -82,10 +115,14 @@ fun WorkoutScreen(state: GymUiState, elapsedSeconds: Long, viewModel: GymViewMod
 }
 
 @Composable
-private fun IdleWorkoutView(state: GymUiState, viewModel: GymViewModel) {
-    var showCreateRoutine by remember { mutableStateOf(false) }
+private fun IdleWorkoutView(
+    state: GymUiState,
+    viewModel: GymViewModel,
+    onOpenRoutineBuilder: () -> Unit
+) {
     val lang = state.language
     val isEs = lang == AppLanguage.ES
+    var chartsRoutineId by remember { mutableStateOf<Long?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -93,27 +130,12 @@ private fun IdleWorkoutView(state: GymUiState, viewModel: GymViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isEs) "Entreno" else "Workout",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = GymColors.TextPrimary
-                )
-                LanguagePill(language = lang, onClick = { viewModel.toggleLanguage() })
-            }
-            Spacer(modifier = Modifier.height(12.dp))
             Button(
                 onClick = { viewModel.startEmptyWorkout() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = GymColors.Primary)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(Icons.Default.PlayArrow, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -125,7 +147,6 @@ private fun IdleWorkoutView(state: GymUiState, viewModel: GymViewModel) {
         }
 
         item {
-            Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -134,10 +155,9 @@ private fun IdleWorkoutView(state: GymUiState, viewModel: GymViewModel) {
                 Text(
                     text = if (isEs) "Rutinas" else "Routines",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = GymColors.TextPrimary
+                    fontWeight = FontWeight.SemiBold
                 )
-                TextButton(onClick = { showCreateRoutine = true }) {
+                TextButton(onClick = onOpenRoutineBuilder) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(if (isEs) "Nueva Rutina" else "New Routine")
@@ -145,86 +165,61 @@ private fun IdleWorkoutView(state: GymUiState, viewModel: GymViewModel) {
             }
         }
 
-        if (state.routines.isEmpty()) {
-            item {
-                Text(
-                    text = if (isEs) "Sin rutinas todavía. Tocá Nueva Rutina para armar una." else "No routines yet. Tap New Routine to build one.",
-                    color = GymColors.TextSecondary,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        } else {
-            items(state.routines, key = { it.routine.id }) { item ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = GymColors.Surface),
-                    border = BorderStroke(1.dp, GymColors.Border),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.routine.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = GymColors.TextPrimary
-                                )
-                                Text(
-                                    text = if (isEs) "${item.exercises.size} ejercicios" else "${item.exercises.size} exercises",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = GymColors.TextSecondary
-                                )
-                            }
-                            IconButton(onClick = { viewModel.deleteRoutine(item.routine.id) }) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = "Delete routine",
-                                    tint = GymColors.TextSecondary
-                                )
-                            }
-                        }
-                        if (item.exercises.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(6.dp))
+        items(state.routines, key = { it.routine.id }) { item ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = GymColors.Surface),
+                border = BorderStroke(1.dp, GymColors.Border),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = item.exercises.joinToString(", ") { it.displayName(lang) },
+                                text = item.routine.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (isEs) "${item.exercises.size} ejercicios" else "${item.exercises.size} exercises",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = GymColors.TextSecondary,
-                                maxLines = 2
+                                color = GymColors.TextSecondary
                             )
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Button(
-                            onClick = { viewModel.startRoutine(item.routine.id) },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = GymColors.SurfaceVariant)
-                        ) {
-                            Text(
-                                if (isEs) "Iniciar Rutina" else "Start Routine",
-                                color = GymColors.Primary,
-                                fontWeight = FontWeight.SemiBold
+                        IconButton(onClick = { chartsRoutineId = item.routine.id }) {
+                            Icon(
+                                Icons.Default.ShowChart,
+                                contentDescription = if (isEs) "Gráficos de la rutina" else "Routine charts",
+                                tint = GymColors.TextSecondary
                             )
                         }
+                        IconButton(onClick = { viewModel.deleteRoutine(item.routine.id) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete routine", tint = GymColors.TextSecondary)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = { viewModel.startRoutine(item.routine.id) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (isEs) "Iniciar Rutina" else "Start Routine")
                     }
                 }
             }
         }
     }
 
-    if (showCreateRoutine) {
-        CreateRoutineDialog(
-            exercises = state.exercises,
+    state.routines.firstOrNull { it.routine.id == chartsRoutineId }?.let { routine ->
+        ExerciseChartsDialog(
+            title = routine.routine.name,
+            exercises = routine.exercises,
+            workouts = state.completedWorkouts,
             language = lang,
-            onDismiss = { showCreateRoutine = false },
-            onSave = { name, ids ->
-                viewModel.createRoutine(name, ids)
-                showCreateRoutine = false
-            }
+            onDismiss = { chartsRoutineId = null }
         )
     }
 }
@@ -239,27 +234,45 @@ private fun ActiveWorkoutView(
     var showAddExercise by remember { mutableStateOf(false) }
     var plateTargetKg by remember { mutableStateOf<Double?>(null) }
     var showFinishDialog by remember { mutableStateOf(false) }
+    var showNoteDialog by remember { mutableStateOf(false) }
     var detailExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
+    var replaceTargetExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
+    var rmEditSet by remember { mutableStateOf<WorkoutSetEntity?>(null) }
+    var focusedExerciseId by remember(workout.id) { mutableStateOf<Long?>(null) }
+    var focusedSetIndex by remember(workout.id) { mutableStateOf(0) }
 
     val lang = state.language
     val isEs = lang == AppLanguage.ES
-    val completedSetsCount = state.activeSets.count { it.isCompleted }
-    val setsLabel = if (isEs) {
-        if (completedSetsCount == 1) "1 serie" else "$completedSetsCount series"
-    } else {
-        if (completedSetsCount == 1) "1 set" else "$completedSetsCount sets"
-    }
-    val volumeKg = WorkoutMath.totalVolumeKg(state.activeSets)
+    val sessionVol = state.activeSessionVolume
     val groupedSets = remember(state.activeSets) {
         state.activeSets.groupBy { it.exerciseId }
     }
+    val orderedIds = remember(state.sessionOrder, groupedSets) {
+        state.sessionOrder.filter { groupedSets.containsKey(it) } +
+            groupedSets.keys.filterNot { it in state.sessionOrder }
+    }
+    val currentExerciseId = orderedIds.firstOrNull { exerciseId ->
+        groupedSets[exerciseId].orEmpty().any { !it.isCompleted }
+    } ?: orderedIds.lastOrNull()
+    val focusedId = focusedExerciseId?.takeIf { groupedSets.containsKey(it) } ?: currentExerciseId
+    val focusedSets = groupedSets[focusedId].orEmpty()
+    val focusedExercise = focusedId?.let { state.exerciseMap[it] }
+    val safeSetIndex = focusedSetIndex.coerceIn(0, focusedSets.lastIndex.coerceAtLeast(0))
+
+    LaunchedEffect(focusedId) {
+        focusedSetIndex = focusedSets.indexOfFirst { !it.isCompleted }
+            .takeIf { it >= 0 }
+            ?: focusedSets.lastIndex.coerceAtLeast(0)
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // Header: sesión, volumen acumulado y PR en vivo
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(GymColors.Surface)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -268,16 +281,14 @@ private fun ActiveWorkoutView(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = workout.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = GymColors.TextPrimary
+                        text = "${WorkoutMath.formatDuration(elapsedSeconds)} • ${sessionVol.workingSetsCount} series • ${WorkoutMath.formatWeight(sessionVol.totalVolumeKg)} kg",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = GymColors.Primary
                     )
-                    Text(
-                        text = "${WorkoutMath.formatDuration(elapsedSeconds)}  •  $setsLabel  •  ${WorkoutMath.formatWeight(volumeKg)} kg",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = GymColors.TextSecondary
-                    )
+                }
+                IconButton(onClick = { showNoteDialog = true }) {
+                    Icon(Icons.Default.EditNote, contentDescription = if (isEs) "Nota" else "Note")
                 }
                 TextButton(onClick = { viewModel.discardWorkout() }) {
                     Text(if (isEs) "Descartar" else "Discard", color = GymColors.DangerRed)
@@ -285,71 +296,146 @@ private fun ActiveWorkoutView(
                 Button(
                     onClick = { showFinishDialog = true },
                     colors = ButtonDefaults.buttonColors(containerColor = GymColors.CompletedGreen),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(if (isEs) "Finalizar" else "Finish", fontWeight = FontWeight.Bold)
                 }
             }
 
-            if (state.restRemainingSeconds > 0) {
-                Spacer(modifier = Modifier.height(10.dp))
-                RestTimerBanner(
-                    isEs = isEs,
-                    remaining = state.restRemainingSeconds,
-                    total = state.restTotalSeconds,
-                    onAdjust = { viewModel.adjustRestTimer(it) },
-                    onSkip = { viewModel.skipRestTimer() }
-                )
+            // Continuous muscle volume chips
+            if (sessionVol.byMuscle.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(sessionVol.byMuscle.values.sortedByDescending { it.effectiveSets }) { m ->
+                        AssistChip(
+                            onClick = {},
+                            label = {
+                                Text(
+                                    "${m.muscle.label(lang)}: ${WorkoutMath.formatWeight(m.effectiveSets)}s",
+                                    fontSize = 11.sp
+                                )
+                            }
+                        )
+                    }
+                }
             }
+
+            // PR Achievement Banner
+            state.recentPrAlert?.let { pr ->
+                val exName = state.exerciseMap[pr.exerciseId]?.displayName(lang) ?: ""
+                ElevatedCard(
+                    onClick = { viewModel.dismissPrAlert() },
+                    colors = CardDefaults.elevatedCardColors(containerColor = GymColors.CompletedGreen.copy(alpha = 0.2f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = GymColors.WarmupAmber)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isEs) {
+                                "¡Nuevo Récord en $exName! ${WorkoutMath.formatWeight(pr.newWeightKg)} kg (1RM ${WorkoutMath.formatWeight(pr.newE1rmKg)} kg)"
+                            } else {
+                                "New PR in $exName! ${WorkoutMath.formatWeight(pr.newWeightKg)} kg"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = GymColors.TextPrimary
+                        )
+                    }
+                }
+            }
+
         }
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            groupedSets.forEach { (exerciseId, sets) ->
-                val exercise = state.exerciseMap[exerciseId]
-                val prevSets = state.previousSetsByExercise[exerciseId].orEmpty()
-                item(key = "ex_$exerciseId") {
-                    ExerciseLogCard(
-                        isEs = isEs,
-                        exerciseName = exercise?.displayName(lang) ?: "#$exerciseId",
-                        muscleGroup = exercise?.displayMuscle(lang) ?: "",
-                        gifAsset = exercise?.gifAsset ?: "",
-                        sets = sets,
-                        prevSets = prevSets,
-                        onOpenDetail = { exercise?.let { detailExercise = it } },
-                        onOpenPlateCalc = {
-                            val defaultKg = sets.lastOrNull { it.weightKg > 0.0 }?.weightKg ?: 60.0
-                            plateTargetKg = defaultKg
-                        },
-                        onAddSet = { viewModel.addSet(exerciseId) },
-                        onUpdateSet = { viewModel.updateSet(it) },
-                        onToggleCompleted = { viewModel.toggleSetCompleted(it) },
-                        onToggleWarmup = { viewModel.toggleSetWarmup(it) },
-                        onDeleteSet = { viewModel.deleteSet(it) }
-                    )
-                }
-            }
+            if (focusedId != null && focusedExercise != null) {
+                FocusedExerciseCard(
+                    lang = lang,
+                    exercise = focusedExercise,
+                    exerciseId = focusedId,
+                    sets = focusedSets,
+                    setIndex = safeSetIndex,
+                    prevSessionSets = state.previousSetsByExercise[focusedId].orEmpty(),
+                    comparison = state.sessionComparisonByExercise[focusedId],
+                    exerciseMap = state.exerciseMap,
+                    restRemaining = state.restRemainingSeconds,
+                    restTotal = state.restTotalSeconds,
+                    onAdjustRest = { viewModel.adjustRestTimer(it) },
+                    onSkipRest = { viewModel.skipRestTimer() },
+                    onOpenDetail = { detailExercise = focusedExercise },
+                    onOpenAlternative = { replaceTargetExercise = focusedExercise },
+                    onOpenPlateCalc = {
+                        val defaultKg = focusedSets.lastOrNull { it.weightKg > 0.0 }?.weightKg ?: 60.0
+                        plateTargetKg = defaultKg
+                    },
+                    onPreviousSet = { focusedSetIndex = (safeSetIndex - 1).coerceAtLeast(0) },
+                    onNextSet = {
+                        if (safeSetIndex < focusedSets.lastIndex) {
+                            focusedSetIndex = safeSetIndex + 1
+                        } else {
+                            viewModel.addSet(focusedId)
+                            focusedSetIndex = focusedSets.size
+                        }
+                    },
+                    onToggleCompleted = { set ->
+                        val wasCompleted = set.isCompleted
+                        viewModel.toggleSetCompleted(set)
+                        val remaining = focusedSets.count { !it.isCompleted && it.id != set.id }
+                        if (!wasCompleted) {
+                            if (safeSetIndex < focusedSets.lastIndex) {
+                                focusedSetIndex = safeSetIndex + 1
+                            }
+                            if (remaining == 0) {
+                                focusedExerciseId = null
+                            }
+                        }
+                    },
+                    onUpdateSet = { viewModel.updateSet(it) },
+                    onCycleSetType = { viewModel.cycleSetType(it) },
+                    onToggleFailure = { viewModel.toggleSetFailure(it) },
+                    onCycleRir = { s ->
+                        val nextRir = when (s.rir) {
+                            null -> 2
+                            0 -> null
+                            else -> s.rir - 1
+                        }
+                        viewModel.updateSetRir(s, nextRir)
+                    },
+                    onEditRm = { rmEditSet = it },
+                    onDeleteSet = { viewModel.deleteSet(it) }
+                )
 
-            item {
-                OutlinedButton(
-                    onClick = { showAddExercise = true },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    border = BorderStroke(1.dp, GymColors.Primary),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = GymColors.Primary)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        if (isEs) "Agregar Ejercicio" else "Add Exercise",
-                        color = GymColors.Primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                ExerciseCarousel(
+                    lang = lang,
+                    orderedIds = orderedIds,
+                    groupedSets = groupedSets,
+                    exerciseMap = state.exerciseMap,
+                    focusedId = focusedId,
+                    currentExerciseId = currentExerciseId,
+                    warningByExercise = state.sessionComparisonByExercise.mapValues { it.value.hasWarning },
+                    workoutStartedAt = workout.startedAt,
+                    elapsedSeconds = elapsedSeconds,
+                    onFocus = { focusedExerciseId = it },
+                    onAddExercise = { showAddExercise = true }
+                )
+            } else {
+                Text(
+                    text = if (isEs) {
+                        "Agregá un ejercicio para empezar a registrar series."
+                    } else {
+                        "Add an exercise to start logging sets."
+                    },
+                    color = GymColors.TextSecondary,
+                    style = MaterialTheme.typography.bodyMedium
+                )
             }
         }
     }
@@ -362,6 +448,20 @@ private fun ActiveWorkoutView(
             onSelect = { exercise ->
                 viewModel.addExerciseToActiveWorkout(exercise.id)
                 showAddExercise = false
+            }
+        )
+    }
+
+    replaceTargetExercise?.let { occupied ->
+        AlternativeExerciseDialog(
+            occupied = occupied,
+            allExercises = state.exercises,
+            alreadyInWorkoutIds = groupedSets.keys,
+            language = lang,
+            onDismiss = { replaceTargetExercise = null },
+            onSelect = { alt ->
+                viewModel.replaceExerciseInActiveWorkout(occupied.id, alt.id)
+                replaceTargetExercise = null
             }
         )
     }
@@ -383,11 +483,39 @@ private fun ActiveWorkoutView(
         )
     }
 
+    rmEditSet?.let { targetSet ->
+        ManualRmDialog(
+            isEs = isEs,
+            currentRm = targetSet.manualRmKg ?: WorkoutMath.effectiveRmKg(targetSet),
+            onDismiss = { rmEditSet = null },
+            onSave = { rmKg ->
+                viewModel.updateSetManualRm(targetSet, rmKg)
+                rmEditSet = null
+            }
+        )
+    }
+
+    if (showNoteDialog) {
+        QuickWorkoutNoteDialog(
+            isEs = isEs,
+            onDismiss = { showNoteDialog = false },
+            onSave = { tags, text ->
+                viewModel.saveSessionNote(
+                    workoutId = workout.id,
+                    logicalEpochDay = workout.logicalEpochDay,
+                    tags = tags,
+                    customText = text
+                )
+                showNoteDialog = false
+            }
+        )
+    }
+
     if (showFinishDialog) {
         FinishWorkoutDialog(
             isEs = isEs,
-            completedSets = completedSetsCount,
-            volumeKg = volumeKg,
+            completedSets = sessionVol.workingSetsCount,
+            volumeKg = sessionVol.totalVolumeKg,
             elapsedSeconds = elapsedSeconds,
             onDismiss = { showFinishDialog = false },
             onConfirm = { notes ->
@@ -399,275 +527,663 @@ private fun ActiveWorkoutView(
 }
 
 @Composable
-private fun RestTimerBanner(
-    isEs: Boolean,
-    remaining: Int,
-    total: Int,
-    onAdjust: (Int) -> Unit,
-    onSkip: () -> Unit
-) {
-    val progress = if (total > 0) remaining.toFloat() / total.toFloat() else 0f
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(GymColors.SurfaceVariant)
-            .padding(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Timer, contentDescription = null, tint = GymColors.Primary, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "${if (isEs) "Descanso" else "Rest"} ${WorkoutMath.formatDuration(remaining.toLong())}",
-                    color = GymColors.TextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { onAdjust(-15) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text("-15s", color = GymColors.TextPrimary)
-                }
-                TextButton(onClick = { onAdjust(15) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text("+15s", color = GymColors.TextPrimary)
-                }
-                TextButton(onClick = onSkip, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(if (isEs) "Saltar" else "Skip", color = GymColors.Primary, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth(),
-            color = GymColors.Primary,
-            trackColor = GymColors.Border
-        )
-    }
-}
-
-@Composable
-private fun ExerciseLogCard(
-    isEs: Boolean,
-    exerciseName: String,
-    muscleGroup: String,
-    gifAsset: String,
+@OptIn(ExperimentalLayoutApi::class)
+private fun FocusedExerciseCard(
+    lang: AppLanguage,
+    exercise: ExerciseEntity?,
+    exerciseId: Long,
     sets: List<WorkoutSetEntity>,
-    prevSets: List<WorkoutSetEntity>,
+    setIndex: Int,
+    prevSessionSets: List<WorkoutSetEntity>,
+    comparison: ExerciseComparison?,
+    exerciseMap: Map<Long, ExerciseEntity>,
+    restRemaining: Int,
+    restTotal: Int,
+    onAdjustRest: (Int) -> Unit,
+    onSkipRest: () -> Unit,
     onOpenDetail: () -> Unit,
+    onOpenAlternative: () -> Unit,
     onOpenPlateCalc: () -> Unit,
-    onAddSet: () -> Unit,
-    onUpdateSet: (WorkoutSetEntity) -> Unit,
+    onPreviousSet: () -> Unit,
+    onNextSet: () -> Unit,
     onToggleCompleted: (WorkoutSetEntity) -> Unit,
-    onToggleWarmup: (WorkoutSetEntity) -> Unit,
+    onUpdateSet: (WorkoutSetEntity) -> Unit,
+    onCycleSetType: (WorkoutSetEntity) -> Unit,
+    onToggleFailure: (WorkoutSetEntity) -> Unit,
+    onCycleRir: (WorkoutSetEntity) -> Unit,
+    onEditRm: (WorkoutSetEntity) -> Unit,
     onDeleteSet: (Long) -> Unit
 ) {
+    val isEs = lang == AppLanguage.ES
+    val safeIndex = setIndex.coerceIn(0, sets.lastIndex.coerceAtLeast(0))
+    val currentSet = sets.getOrNull(safeIndex)
+    val totalWorking = sets.count { it.isWorkingSet() }
+    val workingNumber = sets.take(safeIndex + 1).count { it.isWorkingSet() }
+    val setType = currentSet?.effectiveSetType() ?: SetType.WORKING
+    val setLabel = when (setType) {
+        SetType.WARMUP -> if (isEs) "CALENT." else "WARMUP"
+        SetType.FEEDER -> if (isEs) "APROX." else "FEEDER"
+        SetType.WORKING -> if (isEs) "SERIE $workingNumber" else "SET $workingNumber"
+    }
+    val totalLabel = if (setType == SetType.WORKING && totalWorking > 0) {
+        if (isEs) "de $totalWorking" else "of $totalWorking"
+    } else {
+        ""
+    }
+
+    var kgText by remember(currentSet?.id ?: -1L) {
+        mutableStateOf(currentSet?.takeIf { it.weightKg > 0.0 }?.let { WorkoutMath.formatWeight(it.weightKg) } ?: "")
+    }
+    var repsText by remember(currentSet?.id ?: -1L) {
+        mutableStateOf(currentSet?.reps?.takeIf { it > 0 }?.toString() ?: "")
+    }
+
+    val prevInSession = sets.take(safeIndex).lastOrNull { it.weightKg > 0.0 || it.reps > 0 }
+    val prevSession = prevSessionSets.getOrNull(safeIndex)
+    val prevInWeight = prevInSession?.takeIf { it.weightKg > 0.0 }?.let { WorkoutMath.formatWeight(it.weightKg) } ?: "-"
+    val prevInReps = prevInSession?.takeIf { it.reps > 0 }?.reps?.toString() ?: "-"
+    val prevSessionWeight = prevSession?.takeIf { it.weightKg > 0.0 }?.let { WorkoutMath.formatWeight(it.weightKg) } ?: "-"
+    val prevSessionReps = prevSession?.takeIf { it.reps > 0 }?.reps?.toString() ?: "-"
+
     Card(
         colors = CardDefaults.cardColors(containerColor = GymColors.Surface),
-        border = BorderStroke(1.dp, GymColors.Border),
-        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(2.dp, GymColors.Primary),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = exercise?.displayName(lang) ?: "#$exerciseId",
                     modifier = Modifier
                         .weight(1f)
                         .clickable { onOpenDetail() },
-                    verticalAlignment = Alignment.CenterVertically
+                    color = GymColors.Primary,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                IconButton(onClick = onOpenAlternative, modifier = Modifier.size(42.dp)) {
+                    Icon(
+                        Icons.Default.SwapHoriz,
+                        contentDescription = if (isEs) "Alternativa" else "Alternative",
+                        tint = GymColors.TextSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                IconButton(onClick = onOpenPlateCalc, modifier = Modifier.size(42.dp)) {
+                    Icon(
+                        Icons.Default.Calculate,
+                        contentDescription = "Discos",
+                        tint = GymColors.TextSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                ExerciseGifThumb(gifAsset = exercise?.gifAsset ?: "", size = 42.dp)
+            }
+
+            ExerciseComparisonBanner(comparison = comparison, exerciseMap = exerciseMap, isEs = isEs)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(23.dp))
+                        .background(GymColors.SurfaceVariant)
+                        .clickable { currentSet?.let(onCycleSetType) }
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    ExerciseGifThumb(gifAsset = gifAsset, size = 38.dp)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = exerciseName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = GymColors.Primary
+                            text = setLabel,
+                            color = GymColors.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
                         )
-                        if (muscleGroup.isNotEmpty()) {
-                            Text(
-                                text = muscleGroup,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = GymColors.TextSecondary
-                            )
+                        if (totalLabel.isNotEmpty()) {
+                            Text(totalLabel, color = GymColors.TextSecondary, fontSize = 11.sp)
                         }
                     }
                 }
-                IconButton(onClick = onOpenPlateCalc) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (currentSet?.isCompleted == true) GymColors.CompletedGreen else GymColors.SurfaceVariant
+                        )
+                        .clickable { currentSet?.let(onToggleCompleted) },
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
-                        Icons.Default.Calculate,
-                        contentDescription = "Plate calculator",
-                        tint = GymColors.TextSecondary
+                        Icons.Default.Check,
+                        contentDescription = if (isEs) "Completar serie" else "Complete set",
+                        tint = Color.White,
+                        modifier = Modifier.size(23.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(25.dp))
+                    .background(GymColors.SurfaceVariant)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("SET", Modifier.width(32.dp), color = GymColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Text(if (isEs) "ANT" else "PREV", Modifier.weight(1f), color = GymColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Text("KG", Modifier.width(64.dp), color = GymColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("REPS", Modifier.width(52.dp), color = GymColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Spacer(modifier = Modifier.width(64.dp))
-            }
-
-            var workingSetCounter = 0
-            sets.forEachIndexed { index, set ->
-                val label = if (set.isWarmup) "W" else (++workingSetCounter).toString()
-                val prev = prevSets.getOrNull(index)
-                val prevText = if (prev != null && (prev.weightKg > 0 || prev.reps > 0)) {
-                    "${WorkoutMath.formatWeight(prev.weightKg)}×${prev.reps}"
-                } else {
-                    "-"
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (isEs) "DESCANSO" else "REST",
+                        color = GymColors.TextSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = WorkoutMath.formatDuration(restRemaining.toLong()),
+                        color = if (restRemaining > 0) GymColors.Primary else GymColors.TextSecondary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
-                SetRow(
-                    set = set,
-                    label = label,
-                    prevText = prevText,
-                    onUpdateSet = onUpdateSet,
-                    onToggleCompleted = { onToggleCompleted(set) },
-                    onToggleWarmup = { onToggleWarmup(set) },
-                    onDeleteSet = { onDeleteSet(set.id) }
-                )
-                Spacer(modifier = Modifier.height(6.dp))
+                if (restRemaining > 0) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MiniTimerButton("-15", width = 38.dp) { onAdjustRest(-15) }
+                        MiniTimerButton("+15", width = 38.dp) { onAdjustRest(15) }
+                        MiniTimerButton(
+                            if (isEs) "Saltar" else "Skip",
+                            width = 52.dp,
+                            highlighted = true,
+                            onClick = onSkipRest
+                        )
+                    }
+                }
             }
 
-            TextButton(
-                onClick = onAddSet,
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(if (isEs) "Agregar Serie" else "Add Set")
+                BigNumberPill(
+                    label = if (isEs) "PESO" else "WEIGHT",
+                    value = kgText,
+                    placeholder = "kg",
+                    keyboardType = KeyboardType.Decimal,
+                    modifier = Modifier.weight(1f),
+                    onValueChange = { raw ->
+                        kgText = raw
+                        val parsed = raw.replace(',', '.').toDoubleOrNull() ?: 0.0
+                        currentSet?.let { onUpdateSet(it.copy(weightKg = parsed)) }
+                    }
+                )
+                BigNumberPill(
+                    label = "REPS",
+                    value = repsText,
+                    placeholder = "reps",
+                    keyboardType = KeyboardType.Number,
+                    modifier = Modifier.weight(1f),
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }
+                        repsText = digits
+                        currentSet?.let { onUpdateSet(it.copy(reps = digits.toIntOrNull() ?: 0)) }
+                    }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    PreviousLine(label = if (isEs) "serie ant:" else "prev set:", value = prevInWeight)
+                    PreviousLine(label = if (isEs) "sesión ant:" else "last session:", value = prevSessionWeight)
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    PreviousLine(label = if (isEs) "serie ant:" else "prev set:", value = prevInReps)
+                    PreviousLine(label = if (isEs) "sesión ant:" else "last session:", value = prevSessionReps)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                NavPill(
+                    label = "x-1",
+                    left = true,
+                    enabled = safeIndex > 0,
+                    modifier = Modifier.weight(1f),
+                    onClick = onPreviousSet
+                )
+                NavPill(
+                    label = "x+1",
+                    left = false,
+                    enabled = true,
+                    modifier = Modifier.weight(1f),
+                    onClick = onNextSet
+                )
+            }
+
+            if (currentSet != null) {
+                val rm = WorkoutMath.effectiveRmKg(currentSet)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ExtraPill(
+                        text = if (currentSet.reachedFailure) (if (isEs) "Fallo ✓" else "Fail ✓") else (if (isEs) "Fallo" else "Fail"),
+                        active = currentSet.reachedFailure,
+                        activeColor = GymColors.DangerRed,
+                        onClick = { onToggleFailure(currentSet) }
+                    )
+                    ExtraPill(
+                        text = currentSet.rir?.let { "RIR $it" } ?: "RIR -",
+                        active = currentSet.rir != null,
+                        activeColor = GymColors.Primary,
+                        onClick = { onCycleRir(currentSet) }
+                    )
+                    ExtraPill(
+                        text = if (rm > 0.0) "RM ${WorkoutMath.formatWeight(rm)}" else "RM -",
+                        active = currentSet.manualRmKg != null,
+                        activeColor = GymColors.WarmupAmber,
+                        onClick = { onEditRm(currentSet) }
+                    )
+                    ExtraPill(
+                        text = if (isEs) "Borrar" else "Delete",
+                        active = false,
+                        activeColor = GymColors.TextSecondary,
+                        onClick = { onDeleteSet(currentSet.id) }
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SetRow(
-    set: WorkoutSetEntity,
+private fun BigNumberPill(
     label: String,
-    prevText: String,
-    onUpdateSet: (WorkoutSetEntity) -> Unit,
-    onToggleCompleted: () -> Unit,
-    onToggleWarmup: () -> Unit,
-    onDeleteSet: () -> Unit
+    value: String,
+    placeholder: String,
+    keyboardType: KeyboardType,
+    modifier: Modifier = Modifier,
+    onValueChange: (String) -> Unit
 ) {
-    var kgText by remember(set.id) {
-        mutableStateOf(if (set.weightKg == 0.0) "" else WorkoutMath.formatWeight(set.weightKg))
-    }
-    var repsText by remember(set.id) {
-        mutableStateOf(if (set.reps == 0) "" else set.reps.toString())
-    }
-
-    val rowBg = if (set.isCompleted) GymColors.CompletedGreen.copy(alpha = 0.16f) else Color.Transparent
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(rowBg)
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier = modifier
+            .height(68.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(GymColors.SurfaceVariant)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (set.isWarmup) GymColors.WarmupAmber.copy(alpha = 0.25f) else GymColors.SurfaceVariant)
-                .clickable { onToggleWarmup() },
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                color = if (set.isWarmup) GymColors.WarmupAmber else GymColors.TextPrimary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
-            )
-        }
-
         Text(
-            text = prevText,
-            modifier = Modifier.weight(1f),
+            text = label,
             color = GymColors.TextSecondary,
-            fontSize = 12.sp,
-            textAlign = TextAlign.Center
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold
         )
-
-        CompactNumberInput(
-            value = kgText,
-            placeholder = "0",
-            keyboardType = KeyboardType.Decimal,
-            modifier = Modifier.width(64.dp),
-            onValueChange = { raw ->
-                kgText = raw
-                val parsed = raw.replace(',', '.').toDoubleOrNull() ?: 0.0
-                onUpdateSet(set.copy(weightKg = parsed))
-            }
-        )
-
-        Spacer(modifier = Modifier.width(4.dp))
-
-        CompactNumberInput(
-            value = repsText,
-            placeholder = "0",
-            keyboardType = KeyboardType.Number,
-            modifier = Modifier.width(52.dp),
-            onValueChange = { raw ->
-                val digitsOnly = raw.filter { it.isDigit() }
-                repsText = digitsOnly
-                val parsed = digitsOnly.toIntOrNull() ?: 0
-                onUpdateSet(set.copy(reps = parsed))
-            }
-        )
-
-        Spacer(modifier = Modifier.width(4.dp))
-
         Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (set.isCompleted) GymColors.CompletedGreen else GymColors.SurfaceVariant)
-                .clickable { onToggleCompleted() },
+            modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                Icons.Default.Check,
-                contentDescription = "Complete set",
-                tint = Color.White,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-
-        IconButton(
-            onClick = onDeleteSet,
-            modifier = Modifier.size(28.dp)
-        ) {
-            Icon(
-                Icons.Default.Close,
-                contentDescription = "Remove set",
-                tint = GymColors.TextSecondary,
-                modifier = Modifier.size(16.dp)
+            if (value.isEmpty()) {
+                Text(placeholder, color = GymColors.TextSecondary, fontSize = 18.sp)
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                textStyle = TextStyle(
+                    color = GymColors.TextPrimary,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                ),
+                cursorBrush = SolidColor(GymColors.Primary),
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
 }
+
+@Composable
+private fun PreviousLine(label: String, value: String) {
+    Text(
+        text = "$label $value",
+        color = GymColors.TextSecondary,
+        fontSize = 11.sp
+    )
+}
+
+@Composable
+private fun RowScope.ExtraPill(
+    text: String,
+    active: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .height(42.dp)
+            .clip(RoundedCornerShape(21.dp))
+            .background(if (active) activeColor.copy(alpha = 0.18f) else GymColors.SurfaceVariant)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (active) activeColor else GymColors.TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun MiniTimerButton(
+    text: String,
+    width: androidx.compose.ui.unit.Dp,
+    highlighted: Boolean = false,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .padding(top = 3.dp)
+            .width(width)
+            .height(32.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (highlighted) GymColors.Primary.copy(alpha = 0.25f) else GymColors.Surface)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (highlighted) GymColors.Primary else GymColors.TextPrimary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun NavPill(
+    label: String,
+    left: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(23.dp))
+            .background(GymColors.SurfaceVariant)
+            .clickable(enabled = enabled) { onClick() },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (left) {
+            Icon(
+                Icons.Default.ChevronLeft,
+                contentDescription = null,
+                tint = if (enabled) GymColors.Primary else GymColors.Border,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+        Text(
+            text = label,
+            color = if (enabled) GymColors.Primary else GymColors.Border,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
+        )
+        if (!left) {
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = if (enabled) GymColors.Primary else GymColors.Border,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExerciseComparisonBanner(
+    comparison: ExerciseComparison?,
+    exerciseMap: Map<Long, ExerciseEntity>,
+    isEs: Boolean
+) {
+    if (comparison == null || !comparison.hasWarning) return
+    val lang = if (isEs) AppLanguage.ES else AppLanguage.EN
+    val messages = buildList {
+        comparison.substitutedFromExerciseId?.let { id ->
+            val name = exerciseMap[id]?.displayName(lang) ?: "#$id"
+            add(if (isEs) "Reemplaza a $name" else "Replaces $name")
+        }
+        comparison.substitutedByExerciseId?.let { id ->
+            val name = exerciseMap[id]?.displayName(lang) ?: "#$id"
+            add(if (isEs) "La última vez se hizo $name" else "Last time: $name")
+        }
+        if (comparison.lastSessionOrder == null && comparison.substitutedByExerciseId == null) {
+            add(if (isEs) "No estaba en la sesión anterior" else "Not in the last session")
+        }
+        if (comparison.differentOrder && comparison.lastSessionOrder != null) {
+            add(
+                if (isEs) "Distinto orden (antes #${comparison.lastSessionOrder})"
+                else "Different order (was #${comparison.lastSessionOrder})"
+            )
+        }
+    }
+    if (messages.isEmpty()) return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(GymColors.WarmupAmber.copy(alpha = 0.15f))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Default.Warning,
+            contentDescription = null,
+            tint = GymColors.WarmupAmber,
+            modifier = Modifier.size(12.dp)
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = messages.joinToString(" · "),
+            color = GymColors.WarmupAmber,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun ExerciseCarousel(
+    lang: AppLanguage,
+    orderedIds: List<Long>,
+    groupedSets: Map<Long, List<WorkoutSetEntity>>,
+    exerciseMap: Map<Long, ExerciseEntity>,
+    focusedId: Long?,
+    currentExerciseId: Long?,
+    warningByExercise: Map<Long, Boolean>,
+    workoutStartedAt: Long,
+    elapsedSeconds: Long,
+    onFocus: (Long) -> Unit,
+    onAddExercise: () -> Unit
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
+        val cardWidth = 112.dp
+        val addWidth = 72.dp
+        val gap = 8.dp
+        val sidePadding = ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)
+        val scrollState = rememberScrollState()
+
+        LaunchedEffect(focusedId, orderedIds) {
+            val index = orderedIds.indexOf(focusedId)
+            if (index >= 0) {
+                val target = with(density) { ((cardWidth + gap) * index).roundToPx() }
+                scrollState.animateScrollTo(target)
+            }
+        }
+
+        fun elapsedFor(exerciseId: Long): Long {
+            val boundary = orderedIds
+                .takeWhile { it != exerciseId }
+                .flatMap { groupedSets[it].orEmpty() }
+                .mapNotNull { it.completedAt }
+                .maxOrNull() ?: workoutStartedAt
+            val now = workoutStartedAt + elapsedSeconds * 1000
+            return ((now - boundary) / 1000).coerceAtLeast(0)
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(scrollState)
+                .padding(horizontal = sidePadding),
+            horizontalArrangement = Arrangement.spacedBy(gap)
+        ) {
+            orderedIds.forEach { exerciseId ->
+                val exercise = exerciseMap[exerciseId]
+                val sets = groupedSets[exerciseId].orEmpty()
+                val done = sets.count { it.isCompleted }
+                val isFocused = exerciseId == focusedId
+                val isCurrent = exerciseId == currentExerciseId
+                val isCompleted = sets.isNotEmpty() && done == sets.size
+                val hasWarning = warningByExercise[exerciseId] == true
+                Card(
+                    modifier = Modifier
+                        .width(cardWidth)
+                        .height(120.dp)
+                        .clickable { onFocus(exerciseId) },
+                    colors = CardDefaults.cardColors(
+                        containerColor = when {
+                            isFocused -> GymColors.Primary.copy(alpha = 0.18f)
+                            isCompleted -> GymColors.CompletedGreen.copy(alpha = 0.12f)
+                            else -> GymColors.Surface
+                        }
+                    ),
+                    border = BorderStroke(
+                        if (isFocused) 2.dp else 1.dp,
+                        if (isFocused) GymColors.Primary else GymColors.Border
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ExerciseGifThumb(gifAsset = exercise?.gifAsset ?: "", size = 28.dp)
+                            when {
+                                isCompleted -> Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = GymColors.CompletedGreen,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                hasWarning -> Icon(
+                                    Icons.Default.Warning,
+                                    contentDescription = null,
+                                    tint = GymColors.WarmupAmber,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = exercise?.displayName(lang) ?: "#$exerciseId",
+                            color = if (isFocused) GymColors.Primary else GymColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (isCurrent && !isCompleted) {
+                            Text(
+                                text = (if (lang == AppLanguage.ES) "tiempo " else "time ") +
+                                    WorkoutMath.formatDuration(elapsedFor(exerciseId)),
+                                color = GymColors.FeederTeal,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        } else {
+                            Text(
+                                text = "$done/${sets.size}",
+                                color = GymColors.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier
+                    .width(addWidth)
+                    .height(120.dp)
+                    .clickable { onAddExercise() },
+                colors = CardDefaults.cardColors(containerColor = GymColors.Surface),
+                border = BorderStroke(1.dp, GymColors.Primary),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = if (lang == AppLanguage.ES) "Agregar ejercicio" else "Add exercise",
+                        tint = GymColors.Primary,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
 
 @Composable
 private fun CompactNumberInput(
@@ -686,12 +1202,7 @@ private fun CompactNumberInput(
         contentAlignment = Alignment.Center
     ) {
         if (value.isEmpty()) {
-            Text(
-                text = placeholder,
-                color = GymColors.TextSecondary,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center
-            )
+            Text(text = placeholder, color = GymColors.TextSecondary, fontSize = 12.sp, textAlign = TextAlign.Center)
         }
         BasicTextField(
             value = value,
@@ -708,6 +1219,198 @@ private fun CompactNumberInput(
             modifier = Modifier.fillMaxWidth()
         )
     }
+}
+
+@Composable
+private fun AlternativeExerciseDialog(
+    occupied: ExerciseEntity,
+    allExercises: List<ExerciseEntity>,
+    alreadyInWorkoutIds: Set<Long>,
+    language: AppLanguage,
+    onDismiss: () -> Unit,
+    onSelect: (ExerciseEntity) -> Unit
+) {
+    val isEs = language == AppLanguage.ES
+    var query by remember { mutableStateOf("") }
+    val options = remember(occupied, allExercises, alreadyInWorkoutIds, query) {
+        AlternativeExerciseEngine.rankAlternatives(
+            occupiedExercise = occupied,
+            allExercises = allExercises,
+            alreadyInWorkoutExerciseIds = alreadyInWorkoutIds,
+            query = query
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = GymColors.Surface,
+        title = {
+            Text(
+                if (isEs) "Alternativa para ${occupied.displayName(language)}" else "Alternative for ${occupied.displayName(language)}"
+            )
+        },
+        text = {
+            Column(modifier = Modifier.height(380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text(if (isEs) "Buscar manual..." else "Manual search...") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (query.isBlank() && options.autoSuggestions.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = if (isEs) "Sugerencias automáticas" else "Auto suggestions",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = GymColors.Primary
+                            )
+                        }
+                        items(options.autoSuggestions, key = { "auto_${it.exercise.id}" }) { cand ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSelect(cand.exercise) }
+                                    .padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ExerciseGifThumb(gifAsset = cand.exercise.gifAsset, size = 36.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text(cand.exercise.displayName(language), fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        if (isEs) cand.reasonEs else cand.reasonEn,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = GymColors.TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Text(
+                            text = if (isEs) "Catálogo manual" else "Manual catalog",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = GymColors.TextSecondary
+                        )
+                    }
+                    items(options.manualCatalog, key = { "man_${it.id}" }) { ex ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSelect(ex) }
+                                .padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ExerciseGifThumb(gifAsset = ex.gifAsset, size = 36.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(ex.displayName(language), fontWeight = FontWeight.Medium)
+                                Text(
+                                    "${ex.displayMuscle(language)} • ${ex.displayEquipment(language)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = GymColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(if (isEs) "Cerrar" else "Close") }
+        }
+    )
+}
+
+@Composable
+private fun ManualRmDialog(
+    isEs: Boolean,
+    currentRm: Double,
+    onDismiss: () -> Unit,
+    onSave: (Double?) -> Unit
+) {
+    var text by remember { mutableStateOf(if (currentRm > 0.0) WorkoutMath.formatWeight(currentRm) else "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = GymColors.Surface,
+        title = { Text(if (isEs) "RM manual (kg)" else "Manual RM (kg)") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text(if (isEs) "Dejá vacío para automático" else "Leave blank for auto") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(onClick = { onSave(text.replace(',', '.').toDoubleOrNull()) }) {
+                Text(if (isEs) "Guardar" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(if (isEs) "Cancelar" else "Cancel") }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickWorkoutNoteDialog(
+    isEs: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (List<String>, String) -> Unit
+) {
+    val presetTags = if (isEs) {
+        listOf("Dormí mal", "Pre-entreno", "Buena energía", "Estrés", "Dolor articular")
+    } else {
+        listOf("Slept poorly", "Pre-workout", "High energy", "Stressed", "Joint pain")
+    }
+    val selected = remember { mutableStateListOf<String>() }
+    var text by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = GymColors.Surface,
+        title = { Text(if (isEs) "Nota de sesión" else "Session Note") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    presetTags.forEach { tag ->
+                        val isSel = tag in selected
+                        FilterChip(
+                            selected = isSel,
+                            onClick = { if (isSel) selected.remove(tag) else selected.add(tag) },
+                            label = { Text(tag) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text(if (isEs) "Detalle adicional..." else "Additional details...") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selected.isNotEmpty() || text.isNotBlank(),
+                onClick = { onSave(selected.toList(), text) }
+            ) {
+                Text(if (isEs) "Guardar" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(if (isEs) "Cancelar" else "Cancel") }
+        }
+    )
 }
 
 @Composable
@@ -765,78 +1468,6 @@ private fun ExercisePickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text(if (isEs) "Cerrar" else "Close") }
-        }
-    )
-}
-
-@Composable
-private fun CreateRoutineDialog(
-    exercises: List<ExerciseEntity>,
-    language: AppLanguage,
-    onDismiss: () -> Unit,
-    onSave: (String, List<Long>) -> Unit
-) {
-    val isEs = language == AppLanguage.ES
-    var name by remember { mutableStateOf("") }
-    val selectedIds = remember { mutableStateListOf<Long>() }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = GymColors.Surface,
-        title = { Text(if (isEs) "Nueva Rutina" else "New Routine", color = GymColors.TextPrimary) },
-        text = {
-            Column(modifier = Modifier.height(380.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(if (isEs) "Nombre (ej: Torso)" else "Routine Name (e.g. Upper)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = if (isEs) "Ejercicios (${selectedIds.size} seleccionados):" else "Select exercises (${selectedIds.size} selected):",
-                    color = GymColors.TextSecondary,
-                    fontSize = 12.sp
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                LazyColumn {
-                    items(exercises, key = { it.id }) { ex ->
-                        val checked = ex.id in selectedIds
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    if (checked) selectedIds.remove(ex.id) else selectedIds.add(ex.id)
-                                }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = {
-                                    if (checked) selectedIds.remove(ex.id) else selectedIds.add(ex.id)
-                                }
-                            )
-                            Column {
-                                Text(ex.displayName(language), color = GymColors.TextPrimary, fontSize = 14.sp)
-                                Text(ex.displayMuscle(language), color = GymColors.TextSecondary, fontSize = 11.sp)
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(name, selectedIds.toList()) },
-                enabled = name.isNotBlank() && selectedIds.isNotEmpty()
-            ) {
-                Text(if (isEs) "Guardar" else "Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(if (isEs) "Cancelar" else "Cancel") }
         }
     )
 }
@@ -908,16 +1539,20 @@ private fun FinishWorkoutDialog(
         title = { Text(if (isEs) "¿Finalizar Entreno?" else "Finish Workout?", color = GymColors.TextPrimary) },
         text = {
             Column {
-                val setsLabel = if (isEs) {
-                    if (completedSets == 1) "1 serie" else "$completedSets series"
-                } else {
-                    if (completedSets == 1) "1 set" else "$completedSets sets"
-                }
                 Text(
-                    text = "${WorkoutMath.formatDuration(elapsedSeconds)} • $setsLabel • ${WorkoutMath.formatWeight(volumeKg)} kg",
+                    text = "${WorkoutMath.formatDuration(elapsedSeconds)} • $completedSets series • ${WorkoutMath.formatWeight(volumeKg)} kg",
                     color = GymColors.TextSecondary,
                     fontSize = 13.sp
                 )
+                VolumeFunFacts.describe(volumeKg, if (isEs) AppLanguage.ES else AppLanguage.EN)?.let { fact ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = fact,
+                        color = GymColors.CompletedGreen,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = notes,

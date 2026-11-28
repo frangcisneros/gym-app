@@ -9,15 +9,50 @@ import kotlin.math.roundToLong
 object WorkoutMath {
 
     fun estimatedOneRepMax(weightKg: Double, reps: Int): Double {
-        if (weightKg <= 0.0 || reps <= 0) return 0.0
+        if (!weightKg.isFinite() || weightKg <= 0.0 || reps <= 0) return 0.0
         if (reps == 1) return weightKg
         return weightKg * (1.0 + reps / 30.0)
     }
 
     fun totalVolumeKg(sets: List<WorkoutSetEntity>): Double =
         sets.asSequence()
-            .filter { it.isCompleted && !it.isWarmup && it.weightKg > 0.0 && it.reps > 0 }
+            .filter { it.isCompleted && it.isWorkingSet() && it.weightKg > 0.0 && it.reps > 0 }
             .sumOf { it.weightKg * it.reps }
+
+    fun effectiveRir(set: WorkoutSetEntity): Int? =
+        if (set.reachedFailure) 0 else set.rir?.coerceAtLeast(0)
+
+    fun syncFailureAndRir(set: WorkoutSetEntity): WorkoutSetEntity = when {
+        set.reachedFailure -> set.copy(rir = 0)
+        set.rir != null && set.rir <= 0 -> set.copy(reachedFailure = true, rir = 0)
+        else -> set.copy(rir = set.rir?.coerceAtLeast(0))
+    }
+
+    fun withFailure(set: WorkoutSetEntity, reachedFailure: Boolean): WorkoutSetEntity =
+        if (reachedFailure) {
+            set.copy(reachedFailure = true, rir = 0)
+        } else {
+            set.copy(
+                reachedFailure = false,
+                rir = if (set.rir == 0) null else set.rir?.coerceAtLeast(0)
+            )
+        }
+
+    fun withRir(set: WorkoutSetEntity, rir: Int?): WorkoutSetEntity {
+        val normalized = rir?.coerceAtLeast(0)
+        return if (normalized == 0) {
+            set.copy(rir = 0, reachedFailure = true)
+        } else {
+            set.copy(rir = normalized, reachedFailure = false)
+        }
+    }
+
+    fun effectiveRmKg(set: WorkoutSetEntity): Double {
+        if (!set.isWorkingSet()) return 0.0
+        val manual = set.manualRmKg
+        if (manual != null && manual > 0.0) return manual
+        return estimatedOneRepMax(set.weightKg, set.reps)
+    }
 
     fun formatDuration(seconds: Long): String {
         val safe = seconds.coerceAtLeast(0L)

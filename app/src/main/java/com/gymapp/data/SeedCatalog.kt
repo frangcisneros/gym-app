@@ -1,0 +1,543 @@
+package com.gymapp.data
+
+import androidx.room.withTransaction
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+object SeedCatalog {
+
+    const val DEFAULT_GROUP_NAME = "Push / Pull / Legs (3 días)"
+
+    private val seedMutex = Mutex()
+
+    fun builtInExercises(): List<ExerciseEntity> = listOf(
+        // Chest / Pecho (5)
+        ex(
+            "bench_press", "Bench Press (Barbell)", "Press de Banca (Barra)",
+            "Chest", "Pecho", "Barbell", "Barra",
+            "Retract scapulae, lower bar to mid-chest with 45° elbows, press up smoothly.",
+            "Retraé escápulas, bajá la barra al pecho medio con codos a 45° y empujá controlado.",
+            primaryMuscles = "CHEST",
+            secondaryMuscles = "TRICEPS,SHOULDERS",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "incline_db_press,push_up,chest_dips"
+        ),
+        ex(
+            "incline_db_press", "Incline Dumbbell Press", "Press Inclinado con Mancuernas",
+            "Chest", "Pecho", "Dumbbell", "Mancuernas",
+            "Bench at 30–45°, lower dumbbells beside upper chest, press without locking out.",
+            "Banco a 30–45°, bajá las mancuernas al pecho alto y empujá sin bloquear codos.",
+            primaryMuscles = "CHEST",
+            secondaryMuscles = "SHOULDERS,TRICEPS",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "bench_press,push_up,cable_fly"
+        ),
+        ex(
+            "cable_fly", "Cable Fly", "Cruces en Polea",
+            "Chest", "Pecho", "Cable", "Polea",
+            "Step forward with slight elbow bend, bring handles together at chest height.",
+            "Dá un paso al frente con codos semiflexionados y juntá las manos al frente del pecho.",
+            primaryMuscles = "CHEST",
+            secondaryMuscles = "SHOULDERS",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "incline_db_press,push_up,chest_dips"
+        ),
+        ex(
+            "push_up", "Push Up", "Flexiones de Brazos",
+            "Chest", "Pecho", "Bodyweight", "Peso corporal",
+            "Keep body in a straight plank line, lower chest near floor, push back up.",
+            "Mantené el cuerpo en plancha recta, bajá el pecho cerca del suelo y empujá firme.",
+            primaryMuscles = "CHEST",
+            secondaryMuscles = "TRICEPS,SHOULDERS,CORE",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "bench_press,incline_db_press,chest_dips"
+        ),
+        ex(
+            "chest_dips", "Chest Dips", "Fondos en Paralelas",
+            "Chest", "Pecho", "Bodyweight", "Peso corporal",
+            "Lean torso slightly forward, lower until elbows reach 90°, press up.",
+            "Incliná el torso levemente adelante, bajá hasta 90° de codo y subí controlado.",
+            primaryMuscles = "CHEST",
+            secondaryMuscles = "TRICEPS,SHOULDERS",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "bench_press,push_up,tricep_pushdown"
+        ),
+
+        // Back / Espalda (6)
+        ex(
+            "deadlift", "Deadlift (Barbell)", "Peso Muerto (Barra)",
+            "Back", "Espalda", "Barbell", "Barra",
+            "Brace core, keep bar close to shins, drive floor away and lock hips at top.",
+            "Activá el core, barra pegada a las tibias, empujá el piso y extendé caderas arriba.",
+            primaryMuscles = "BACK,HAMSTRINGS",
+            secondaryMuscles = "GLUTES,CORE",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "romanian_deadlift,barbell_row,hip_thrust"
+        ),
+        ex(
+            "barbell_row", "Barbell Row", "Remo con Barra",
+            "Back", "Espalda", "Barbell", "Barra",
+            "Hinge hips ~45°, pull bar toward lower ribs, squeeze shoulder blades.",
+            "Incliná el torso ~45°, llevá la barra hacia el ombligo/costillas y juntá escápulas.",
+            primaryMuscles = "BACK",
+            secondaryMuscles = "BICEPS,SHOULDERS",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "db_row,seated_cable_row,lat_pulldown"
+        ),
+        ex(
+            "lat_pulldown", "Lat Pulldown", "Jalón al Pecho",
+            "Back", "Espalda", "Cable", "Polea",
+            "Wide grip, pull bar to upper chest driving elbows down and back.",
+            "Agarre ancho, tirá la barra hacia el pecho alto llevando codos abajo y atrás.",
+            primaryMuscles = "BACK",
+            secondaryMuscles = "BICEPS",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "pull_up,seated_cable_row,db_row"
+        ),
+        ex(
+            "pull_up", "Pull Up", "Dominadas",
+            "Back", "Espalda", "Bodyweight", "Peso corporal",
+            "Start from dead hang, pull chest toward bar without swinging.",
+            "Arrancá colgado con brazos extendidos y subí el pecho hacia la barra sin balanceo.",
+            primaryMuscles = "BACK",
+            secondaryMuscles = "BICEPS,CORE",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "lat_pulldown,barbell_row,seated_cable_row"
+        ),
+        ex(
+            "seated_cable_row", "Seated Cable Row", "Remo Sentado en Polea",
+            "Back", "Espalda", "Cable", "Polea",
+            "Keep spine tall, pull handle to waist and pause briefly at peak contraction.",
+            "Espalda recta, tirá el agarre hacia la cintura y sostené un segundo atrás.",
+            primaryMuscles = "BACK",
+            secondaryMuscles = "BICEPS,SHOULDERS",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "barbell_row,db_row,lat_pulldown"
+        ),
+        ex(
+            "db_row", "One-Arm Dumbbell Row", "Remo a Un Brazo (Mancuerna)",
+            "Back", "Espalda", "Dumbbell", "Mancuerna",
+            "Support one hand on bench, row dumbbell toward hip keeping torso flat.",
+            "Apoyá una mano en el banco y llevá la mancuerna hacia la cadera con espalda firme.",
+            primaryMuscles = "BACK",
+            secondaryMuscles = "BICEPS,SHOULDERS",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "barbell_row,seated_cable_row,pull_up"
+        ),
+
+        // Legs / Piernas (7)
+        ex(
+            "back_squat", "Squat (Barbell)", "Sentadilla (Barra)",
+            "Legs", "Piernas", "Barbell", "Barra",
+            "Brace core, break at hips and knees to parallel or below, drive up through mid-foot.",
+            "Activá el core, bajá rompiendo el paralelo y subí empujando fuerte con todo el pie.",
+            primaryMuscles = "QUADS,GLUTES",
+            secondaryMuscles = "HAMSTRINGS,CORE",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "leg_press,bulgarian_split_squat,walking_lunge"
+        ),
+        ex(
+            "romanian_deadlift", "Romanian Deadlift", "Peso Muerto Rumano",
+            "Legs", "Piernas", "Barbell", "Barra",
+            "Soft knees, push hips straight back until hamstrings stretch, snap hips forward.",
+            "Rodillas semiflexionadas, llevá la cadera atrás sintiendo isquios y volvé arriba.",
+            primaryMuscles = "HAMSTRINGS,GLUTES",
+            secondaryMuscles = "BACK",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "leg_curl,deadlift,hip_thrust"
+        ),
+        ex(
+            "leg_press", "Leg Press", "Prensa de Piernas",
+            "Legs", "Piernas", "Machine", "Máquina",
+            "Lower sled with control without lifting lower back off pad, press smoothly.",
+            "Bajá la plataforma controlado sin despegar la zona lumbar del respaldo y empujá.",
+            primaryMuscles = "QUADS",
+            secondaryMuscles = "GLUTES,HAMSTRINGS",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "back_squat,bulgarian_split_squat,leg_extension"
+        ),
+        ex(
+            "bulgarian_split_squat", "Bulgarian Split Squat", "Sentadilla Búlgara",
+            "Legs", "Piernas", "Dumbbell", "Mancuernas",
+            "Rear foot elevated on bench, drop back knee down while keeping front shin stable.",
+            "Pie trasero en el banco, bajá la rodilla de atrás manteniendo estable la pierna delantera.",
+            primaryMuscles = "QUADS,GLUTES",
+            secondaryMuscles = "HAMSTRINGS,CORE",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "walking_lunge,leg_press,back_squat"
+        ),
+        ex(
+            "leg_extension", "Leg Extension", "Extensión de Cuádriceps",
+            "Legs", "Piernas", "Machine", "Máquina",
+            "Extend knees smoothly to full contraction, lower slowly without letting stack slam.",
+            "Extendé las rodillas hasta contraer cuádriceps y bajá lento sin soltar la carga.",
+            primaryMuscles = "QUADS",
+            secondaryMuscles = "",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "bulgarian_split_squat,leg_press,walking_lunge"
+        ),
+        ex(
+            "leg_curl", "Leg Curl", "Curl Femoral Tumbado",
+            "Legs", "Piernas", "Machine", "Máquina",
+            "Keep hips pressed into bench, curl pad toward glutes and control the return.",
+            "Mantené la cadera pegada al banco, flexioná hacia glúteos y bajá controlado.",
+            primaryMuscles = "HAMSTRINGS",
+            secondaryMuscles = "CALVES",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "romanian_deadlift,deadlift,hip_thrust"
+        ),
+        ex(
+            "calf_raise", "Standing Calf Raise", "Elevación de Gemelos",
+            "Legs", "Piernas", "Dumbbell", "Mancuernas",
+            "Pause at full stretch at bottom, rise high onto balls of feet and squeeze.",
+            "Pausá abajo estirando el talón, subí bien alto en punta de pie y contraé.",
+            primaryMuscles = "CALVES",
+            secondaryMuscles = "",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "leg_press,walking_lunge,back_squat"
+        ),
+
+        // Glutes / Glúteos (2)
+        ex(
+            "hip_thrust", "Barbell Hip Thrust", "Empuje de Cadera (Hip Thrust)",
+            "Glutes", "Glúteos", "Barbell", "Barra",
+            "Upper back on bench, drive through heels until torso is horizontal, squeeze glutes.",
+            "Escápulas apoyadas en el banco, empujá desde los talones y contraé glúteos arriba.",
+            primaryMuscles = "GLUTES",
+            secondaryMuscles = "HAMSTRINGS,CORE",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "romanian_deadlift,bulgarian_split_squat,walking_lunge"
+        ),
+        ex(
+            "walking_lunge", "Dumbbell Lunges", "Zancadas con Mancuernas",
+            "Glutes", "Glúteos", "Dumbbell", "Mancuernas",
+            "Step forward with upright torso, lower both knees to ~90°, push back up.",
+            "Paso largo al frente con torso erguido, bajá a ~90° y empujá con la pierna delantera.",
+            primaryMuscles = "GLUTES,QUADS",
+            secondaryMuscles = "HAMSTRINGS,CALVES,CORE",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "bulgarian_split_squat,leg_press,hip_thrust"
+        ),
+
+        // Shoulders / Hombros (4)
+        ex(
+            "overhead_press", "Overhead Press (Barbell)", "Press Militar (Barra)",
+            "Shoulders", "Hombros", "Barbell", "Barra",
+            "Squeeze glutes and core, press bar overhead in a straight line past your face.",
+            "Apretá glúteos y abdomen, empujá la barra vertical sobre la cabeza.",
+            primaryMuscles = "SHOULDERS",
+            secondaryMuscles = "TRICEPS,CORE",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "db_shoulder_press,lateral_raise,incline_db_press"
+        ),
+        ex(
+            "db_shoulder_press", "Seated Dumbbell Shoulder Press", "Press de Hombros (Mancuernas)",
+            "Shoulders", "Hombros", "Dumbbell", "Mancuernas",
+            "Press dumbbells overhead from ear level, lower under control.",
+            "Empujá las mancuernas desde la altura de las orejas hacia arriba con control.",
+            primaryMuscles = "SHOULDERS",
+            secondaryMuscles = "TRICEPS",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "overhead_press,lateral_raise,incline_db_press"
+        ),
+        ex(
+            "lateral_raise", "Lateral Raise (Dumbbell)", "Vuelos Laterales (Mancuernas)",
+            "Shoulders", "Hombros", "Dumbbell", "Mancuernas",
+            "Lead with elbows out to shoulder height with soft bend, avoid shrugging.",
+            "Elevá los brazos hacia los costados hasta la altura del hombro sin encoger trapecios.",
+            primaryMuscles = "SHOULDERS",
+            secondaryMuscles = "",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "db_shoulder_press,face_pull,overhead_press"
+        ),
+        ex(
+            "face_pull", "Face Pull", "Face Pull en Polea",
+            "Shoulders", "Hombros", "Cable", "Polea",
+            "Pull rope toward forehead separating hands and rotating thumbs back.",
+            "Tirá la soga hacia la frente abriendo las manos y rotando pulgares hacia atrás.",
+            primaryMuscles = "SHOULDERS",
+            secondaryMuscles = "BACK",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "lateral_raise,seated_cable_row,db_shoulder_press"
+        ),
+
+        // Arms / Brazos (5)
+        ex(
+            "db_bicep_curl", "Bicep Curl (Dumbbell)", "Curl de Bíceps (Mancuernas)",
+            "Arms", "Brazos", "Dumbbell", "Mancuernas",
+            "Keep elbows pinned at sides, curl dumbbells up without swinging torso.",
+            "Codos pegados al torso, subí las mancuernas sin balancear la espalda.",
+            primaryMuscles = "BICEPS",
+            secondaryMuscles = "",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "barbell_curl,hammer_curl,pull_up"
+        ),
+        ex(
+            "barbell_curl", "Barbell Curl", "Curl de Bíceps (Barra)",
+            "Arms", "Brazos", "Barbell", "Barra",
+            "Shoulder-width underhand grip, curl bar smoothly and lower slowly.",
+            "Agarre supino al ancho de hombros, subí la barra firme y bajá controlado.",
+            primaryMuscles = "BICEPS",
+            secondaryMuscles = "",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "db_bicep_curl,hammer_curl,lat_pulldown"
+        ),
+        ex(
+            "hammer_curl", "Hammer Curl", "Curl Martillo",
+            "Arms", "Brazos", "Dumbbell", "Mancuernas",
+            "Neutral palms facing each other, curl dumbbells keeping wrists straight.",
+            "Palmas enfrentadas (agarre neutro), subí manteniendo las muñecas firmes.",
+            primaryMuscles = "BICEPS",
+            secondaryMuscles = "",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "db_bicep_curl,barbell_curl,db_row"
+        ),
+        ex(
+            "tricep_pushdown", "Tricep Rope Pushdown", "Extensión de Tríceps en Polea",
+            "Arms", "Brazos", "Cable", "Polea",
+            "Keep upper arms locked to ribs, extend elbows down and spread rope at bottom.",
+            "Codos fijos junto al cuerpo, extendé hacia abajo abriendo la soga al final.",
+            primaryMuscles = "TRICEPS",
+            secondaryMuscles = "",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "skullcrusher,chest_dips,bench_press"
+        ),
+        ex(
+            "skullcrusher", "Skullcrusher (EZ/Barbell)", "Press Francés (Barra)",
+            "Arms", "Brazos", "Barbell", "Barra",
+            "Lower bar behind forehead by bending elbows only, extend triceps back up.",
+            "Bajá la barra detrás de la frente flexionando solo los codos y extendé arriba.",
+            primaryMuscles = "TRICEPS",
+            secondaryMuscles = "",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "tricep_pushdown,chest_dips,incline_db_press"
+        ),
+
+        // Core / Abdomen (3)
+        ex(
+            "plank", "Plank", "Plancha Abdominal",
+            "Core", "Abdomen", "Bodyweight", "Peso corporal",
+            "Elbows under shoulders, brace abs and glutes keeping hips level.",
+            "Codos bajo los hombros, contraé abdomen y glúteos manteniendo la cadera alineada.",
+            primaryMuscles = "CORE",
+            secondaryMuscles = "SHOULDERS,GLUTES",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "hanging_leg_raise,cable_crunch,push_up"
+        ),
+        ex(
+            "hanging_leg_raise", "Hanging Leg Raise", "Elevación de Piernas Colgado",
+            "Core", "Abdomen", "Bodyweight", "Peso corporal",
+            "Curl pelvis upward lifting legs above hip height without momentum.",
+            "Subí las piernas enrollando la pelvis hacia arriba sin balancearte.",
+            primaryMuscles = "CORE",
+            secondaryMuscles = "",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "cable_crunch,plank"
+        ),
+        ex(
+            "cable_crunch", "Kneeling Cable Crunch", "Crunch Abdominal en Polea",
+            "Core", "Abdomen", "Cable", "Polea",
+            "Hold rope by forehead, flex spine downward crunching ribs toward pelvis.",
+            "Sosteniendo la soga junto a la frente, flexioná el torso llevando costillas a la pelvis.",
+            primaryMuscles = "CORE",
+            secondaryMuscles = "",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "hanging_leg_raise,plank"
+        )
+    )
+
+    suspend fun ensureMetadataAndDefaults(database: GymDatabase) {
+        ensureMetadataAndDefaults(database.gymDao()) { block ->
+            database.withTransaction { block() }
+        }
+    }
+
+    suspend fun ensureMetadataAndDefaults(
+        dao: GymDao,
+        runInTransaction: suspend (suspend () -> Unit) -> Unit = { it() }
+    ) {
+        seedMutex.withLock {
+            runInTransaction {
+                val builtIn = builtInExercises()
+                val existingExercises = dao.getAllExercisesOnce()
+
+                if (existingExercises.isEmpty()) {
+                    val ids = dao.insertExercises(builtIn)
+                    val idBySlug = builtIn.mapIndexed { idx, item -> item.slug to ids[idx] }.toMap()
+                    if (dao.getAllRoutinesOnce().isEmpty()) {
+                        seedStarterRoutines(dao, idBySlug)
+                    }
+                } else {
+                    val existingBySlug = existingExercises.associateBy { it.slug }
+                    val missingBuiltIns = mutableListOf<ExerciseEntity>()
+                    for (spec in builtIn) {
+                        val current = existingBySlug[spec.slug]
+                        if (current == null) {
+                            missingBuiltIns.add(spec)
+                        } else if (!current.isCustom && (
+                                current.primaryMuscles != spec.primaryMuscles ||
+                                    current.secondaryMuscles != spec.secondaryMuscles ||
+                                    current.movementPattern != spec.movementPattern ||
+                                    current.alternativeSlugs != spec.alternativeSlugs
+                                )
+                        ) {
+                            dao.updateExerciseMetadataBySlug(
+                                slug = spec.slug,
+                                primaryMuscles = spec.primaryMuscles,
+                                secondaryMuscles = spec.secondaryMuscles,
+                                movementPattern = spec.movementPattern,
+                                alternativeSlugs = spec.alternativeSlugs
+                            )
+                        }
+                    }
+                    if (missingBuiltIns.isNotEmpty()) {
+                        dao.insertExercises(missingBuiltIns)
+                    }
+                    if (dao.getAllRoutinesOnce().isEmpty()) {
+                        val refreshedBySlug = dao.getAllExercisesOnce().associate { it.slug to it.id }
+                        seedStarterRoutines(dao, refreshedBySlug)
+                    }
+                }
+
+                var defaultGroupId: Long? = null
+                if (dao.countRoutineGroups() == 0) {
+                    val routines = dao.getAllRoutinesOnce()
+                    val push = routines.firstOrNull { it.name == "Push Day" }
+                    val pull = routines.firstOrNull { it.name == "Pull Day" }
+                    val leg = routines.firstOrNull { it.name == "Leg Day" }
+
+                    val hasAllStarters = push != null && pull != null && leg != null
+                    val hasAnyStarter = push != null || pull != null || leg != null
+                    val assigned = if (hasAnyStarter) {
+                        listOfNotNull(
+                            push?.let { 1 to it },
+                            pull?.let { 3 to it },
+                            leg?.let { 5 to it }
+                        )
+                    } else {
+                        listOf(1, 3, 5).zip(routines.take(3))
+                    }
+
+                    if (assigned.isNotEmpty()) {
+                        val routineByDay = assigned.associate { (dayIso, routine) -> dayIso to routine.id }
+                        val groupName = if (hasAllStarters) {
+                            DEFAULT_GROUP_NAME
+                        } else {
+                            val days = assigned.size
+                            "Plan semanal ($days ${if (days == 1) "día" else "días"})"
+                        }
+                        val description = if (hasAllStarters) {
+                            "Lunes Push, Miércoles Pull, Viernes Leg"
+                        } else {
+                            assigned.joinToString(", ") { (dayIso, routine) ->
+                                val dayName = when (dayIso) {
+                                    1 -> "Lunes"
+                                    3 -> "Miércoles"
+                                    5 -> "Viernes"
+                                    else -> "Día $dayIso"
+                                }
+                                "$dayName ${routine.name}"
+                            }
+                        }
+
+                        val groupId = dao.insertRoutineGroup(
+                            RoutineGroupEntity(
+                                name = groupName,
+                                description = description,
+                                targetDaysPerWeek = assigned.size
+                            )
+                        )
+                        defaultGroupId = groupId
+                        val slots = (1..7).map { dayIso ->
+                            RoutineGroupSlotEntity(
+                                groupId = groupId,
+                                dayOfWeekIso = dayIso,
+                                routineId = routineByDay[dayIso]
+                            )
+                        }
+                        dao.insertRoutineGroupSlots(slots)
+                    }
+                }
+
+                val existingPrefs = dao.getPreferencesOnce()
+                if (existingPrefs == null) {
+                    dao.upsertPreferences(
+                        UserPreferencesEntity(
+                            id = 1,
+                            language = AppLanguage.ES,
+                            onboardingCompleted = false,
+                            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+                            activeRoutineGroupId = defaultGroupId,
+                            debugDayOffsetDays = 0
+                        )
+                    )
+                } else if (existingPrefs.activeRoutineGroupId == null && defaultGroupId != null) {
+                    dao.updateActiveRoutineGroupId(defaultGroupId)
+                }
+            }
+        }
+    }
+
+    private suspend fun seedStarterRoutines(dao: GymDao, idBySlug: Map<String, Long>) {
+        val pushId = dao.insertRoutine(RoutineEntity(name = "Push Day"))
+        dao.insertRoutineExercises(
+            listOf("bench_press", "overhead_press", "incline_db_press", "lateral_raise", "tricep_pushdown")
+                .mapIndexedNotNull { idx, slug ->
+                    idBySlug[slug]?.let {
+                        RoutineExerciseEntity(routineId = pushId, exerciseId = it, sortOrder = idx, defaultSets = 3)
+                    }
+                }
+        )
+
+        val pullId = dao.insertRoutine(RoutineEntity(name = "Pull Day"))
+        dao.insertRoutineExercises(
+            listOf("barbell_row", "lat_pulldown", "seated_cable_row", "face_pull", "db_bicep_curl")
+                .mapIndexedNotNull { idx, slug ->
+                    idBySlug[slug]?.let {
+                        RoutineExerciseEntity(routineId = pullId, exerciseId = it, sortOrder = idx, defaultSets = 3)
+                    }
+                }
+        )
+
+        val legId = dao.insertRoutine(RoutineEntity(name = "Leg Day"))
+        dao.insertRoutineExercises(
+            listOf("back_squat", "romanian_deadlift", "leg_press", "hip_thrust", "calf_raise")
+                .mapIndexedNotNull { idx, slug ->
+                    idBySlug[slug]?.let {
+                        RoutineExerciseEntity(routineId = legId, exerciseId = it, sortOrder = idx, defaultSets = 3)
+                    }
+                }
+        )
+    }
+
+    private fun ex(
+        slug: String,
+        nameEn: String,
+        nameEs: String,
+        muscleEn: String,
+        muscleEs: String,
+        equipEn: String,
+        equipEs: String,
+        instrEn: String,
+        instrEs: String,
+        primaryMuscles: String,
+        secondaryMuscles: String,
+        movementPattern: String,
+        alternativeSlugs: String
+    ) = ExerciseEntity(
+        slug = slug,
+        nameEn = nameEn,
+        nameEs = nameEs,
+        muscleGroupEn = muscleEn,
+        muscleGroupEs = muscleEs,
+        equipmentEn = equipEn,
+        equipmentEs = equipEs,
+        instructionsEn = instrEn,
+        instructionsEs = instrEs,
+        gifAsset = "$slug.gif",
+        primaryMuscles = primaryMuscles,
+        secondaryMuscles = secondaryMuscles,
+        movementPattern = movementPattern,
+        alternativeSlugs = alternativeSlugs
+    )
+}

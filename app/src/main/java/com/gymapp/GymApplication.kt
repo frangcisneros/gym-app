@@ -7,9 +7,11 @@ import coil.ImageLoaderFactory
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import com.gymapp.data.GymDatabase
+import com.gymapp.data.OffsetAppClock
 
 class GymApplication : Application(), ImageLoaderFactory {
     val database: GymDatabase by lazy { GymDatabase.getInstance(this) }
+    val appClock: OffsetAppClock by lazy { OffsetAppClock() }
 
     override fun newImageLoader(): ImageLoader =
         ImageLoader.Builder(this)

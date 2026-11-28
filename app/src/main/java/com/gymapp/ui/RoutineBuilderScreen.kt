@@ -1,0 +1,267 @@
+package com.gymapp.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Button
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.gymapp.data.AppLanguage
+import com.gymapp.data.MuscleGroup
+import com.gymapp.domain.OrderPreset
+import com.gymapp.domain.RoutineDraftItem
+import com.gymapp.domain.RoutineOrderer
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RoutineBuilderScreen(
+    state: GymUiState,
+    viewModel: GymViewModel,
+    onSaved: () -> Unit
+) {
+    val lang = state.language
+    val isEs = lang == AppLanguage.ES
+
+    var routineName by remember { mutableStateOf("") }
+    val muscleSequence = remember { mutableStateListOf<MuscleGroup>() }
+    var activeMuscle by remember { mutableStateOf<MuscleGroup?>(null) }
+    val draftItems = remember { mutableStateListOf<RoutineDraftItem>() }
+    var selectedPreset by remember { mutableStateOf(OrderPreset.MANUAL) }
+
+    fun applyOrder(preset: OrderPreset) {
+        selectedPreset = preset
+        if (preset != OrderPreset.MANUAL && draftItems.isNotEmpty()) {
+            val ordered = RoutineOrderer.orderExercises(
+                items = draftItems.toList(),
+                exercisesById = state.exerciseMap,
+                preset = preset,
+                muscleSequence = muscleSequence.toList()
+            )
+            draftItems.clear()
+            draftItems.addAll(ordered)
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            OutlinedTextField(
+                value = routineName,
+                onValueChange = { routineName = it },
+                label = { Text(if (isEs) "Nombre de la rutina (ej. Pecho y Tríceps)" else "Routine name") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        // Step 1: Pick muscle groups in order
+        item {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isEs) "1. Elegí los grupos musculares en orden" else "1. Pick muscle groups in order",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MuscleGroup.entries.forEach { muscle ->
+                            val seqIndex = muscleSequence.indexOf(muscle)
+                            val selected = seqIndex >= 0
+                            FilterChip(
+                                selected = activeMuscle == muscle || selected,
+                                onClick = {
+                                    if (!selected) {
+                                        muscleSequence.add(muscle)
+                                    }
+                                    activeMuscle = muscle
+                                },
+                                label = {
+                                    val prefix = if (selected) "${seqIndex + 1}. " else ""
+                                    Text("$prefix${muscle.label(lang)}")
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Step 2: Pick exercises for active muscle
+        activeMuscle?.let { muscle ->
+            item {
+                val matching = remember(state.exercises, muscle) {
+                    RoutineOrderer.exercisesForMuscle(state.exercises, muscle)
+                }
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (isEs) {
+                                "2. Ejercicios para ${muscle.label(lang)}"
+                            } else {
+                                "2. Exercises for ${muscle.label(lang)}"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            matching.forEach { ex ->
+                                val alreadyAdded = draftItems.any { it.exerciseId == ex.id }
+                                FilterChip(
+                                    selected = alreadyAdded,
+                                    onClick = {
+                                        if (alreadyAdded) {
+                                            draftItems.removeAll { it.exerciseId == ex.id }
+                                        } else {
+                                            val blockOrder = muscleSequence.indexOf(muscle).coerceAtLeast(0)
+                                            draftItems.add(
+                                                RoutineDraftItem(
+                                                    exerciseId = ex.id,
+                                                    defaultSets = 3,
+                                                    targetRir = 2,
+                                                    muscleBlockOrder = blockOrder
+                                                )
+                                            )
+                                            if (selectedPreset != OrderPreset.MANUAL) {
+                                                applyOrder(selectedPreset)
+                                            }
+                                        }
+                                    },
+                                    leadingIcon = if (alreadyAdded) {
+                                        { Icon(Icons.Default.Check, contentDescription = null) }
+                                    } else null,
+                                    label = { Text(ex.displayName(lang)) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Step 3: Ordering preset + manual reorder
+        item {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isEs) "3. Orden de ejercicios (${draftItems.size})" else "3. Exercise order (${draftItems.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OrderPreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = selectedPreset == preset,
+                                onClick = { applyOrder(preset) },
+                                label = { Text(if (isEs) preset.labelEs else preset.labelEn) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        itemsIndexed(draftItems, key = { idx, item -> "${item.exerciseId}_$idx" }) { index, item ->
+            val ex = state.exerciseMap[item.exerciseId]
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${index + 1}. ${ex?.displayName(lang) ?: "#${item.exerciseId}"}",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "${ex?.displayMuscle(lang).orEmpty()} • ${item.defaultSets} series • RIR ${item.targetRir ?: "-"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        enabled = index > 0,
+                        onClick = {
+                            selectedPreset = OrderPreset.MANUAL
+                            val moved = RoutineOrderer.moveItem(draftItems.toList(), index, index - 1)
+                            draftItems.clear()
+                            draftItems.addAll(moved)
+                        }
+                    ) {
+                        Icon(Icons.Default.ArrowUpward, contentDescription = "Up")
+                    }
+                    IconButton(
+                        enabled = index < draftItems.lastIndex,
+                        onClick = {
+                            selectedPreset = OrderPreset.MANUAL
+                            val moved = RoutineOrderer.moveItem(draftItems.toList(), index, index + 1)
+                            draftItems.clear()
+                            draftItems.addAll(moved)
+                        }
+                    ) {
+                        Icon(Icons.Default.ArrowDownward, contentDescription = "Down")
+                    }
+                    IconButton(onClick = { draftItems.removeAt(index) }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Remove")
+                    }
+                }
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = {
+                    val autoName = routineName.trim().ifEmpty {
+                        muscleSequence.joinToString(" + ") { it.label(lang) }.ifEmpty {
+                            if (isEs) "Mi Rutina" else "My Routine"
+                        }
+                    }
+                    viewModel.createGuidedRoutine(autoName, draftItems.toList())
+                    onSaved()
+                },
+                enabled = draftItems.isNotEmpty(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+            ) {
+                Text(if (isEs) "Guardar Rutina" else "Save Routine", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}

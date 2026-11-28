@@ -3,16 +3,43 @@ package com.gymapp.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.gymapp.data.AppClock
 import com.gymapp.data.AppLanguage
+import com.gymapp.data.DayOverrideEntity
 import com.gymapp.data.ExerciseEntity
+import com.gymapp.data.GoalEntity
+import com.gymapp.data.GoalTargetScope
+import com.gymapp.data.GoalType
 import com.gymapp.data.GymDao
 import com.gymapp.data.GymDatabase
+import com.gymapp.data.OffsetAppClock
+import com.gymapp.data.OverrideType
 import com.gymapp.data.RoutineEntity
 import com.gymapp.data.RoutineExerciseEntity
+import com.gymapp.data.RoutineGroupEntity
+import com.gymapp.data.RoutineGroupSlotEntity
+import com.gymapp.data.RoutineGroupWithSlots
 import com.gymapp.data.RoutineWithExercises
+import com.gymapp.data.SessionNoteEntity
+import com.gymapp.data.SetType
+import com.gymapp.data.SystemAppClock
+import com.gymapp.data.UserPreferencesEntity
 import com.gymapp.data.WorkoutEntity
 import com.gymapp.data.WorkoutSetEntity
 import com.gymapp.data.WorkoutWithSets
+import com.gymapp.domain.AdaptiveScheduler
+import com.gymapp.domain.GoalEvaluator
+import com.gymapp.domain.ExerciseComparison
+import com.gymapp.domain.GoalProgress
+import com.gymapp.domain.PrAchievement
+import com.gymapp.domain.PrDetector
+import com.gymapp.domain.RoutineDraftItem
+import com.gymapp.domain.RoutineOrderer
+import com.gymapp.domain.ScheduleEvaluation
+import com.gymapp.domain.ScheduleStatus
+import com.gymapp.domain.SessionComparison
+import com.gymapp.domain.SessionVolumeSummary
+import com.gymapp.domain.VolumeCalculator
 import com.gymapp.domain.WorkoutMath
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -25,35 +52,52 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 data class GymUiState(
     val language: AppLanguage = AppLanguage.ES,
+    val preferences: UserPreferencesEntity = UserPreferencesEntity(),
+    val logicalToday: LocalDate = LocalDate.now(),
     val exercises: List<ExerciseEntity> = emptyList(),
     val exerciseMap: Map<Long, ExerciseEntity> = emptyMap(),
     val routines: List<RoutineWithExercises> = emptyList(),
+    val routineGroups: List<RoutineGroupWithSlots> = emptyList(),
+    val dayOverrides: List<DayOverrideEntity> = emptyList(),
+    val scheduleEvaluation: ScheduleEvaluation? = null,
     val activeWorkout: WorkoutEntity? = null,
     val activeSets: List<WorkoutSetEntity> = emptyList(),
+    val activeSessionVolume: SessionVolumeSummary = SessionVolumeSummary(),
+    /** Orden real de los ejercicios de la sesión activa (completados por hora, luego pendientes). */
+    val sessionOrder: List<Long> = emptyList(),
+    val sessionComparisonByExercise: Map<Long, ExerciseComparison> = emptyMap(),
+    val lastRoutineSession: WorkoutWithSets? = null,
     val restRemainingSeconds: Int = 0,
     val restTotalSeconds: Int = 90,
     val previousSetsByExercise: Map<Long, List<WorkoutSetEntity>> = emptyMap(),
     val completedWorkouts: List<WorkoutWithSets> = emptyList(),
-    val bestPrByExercise: Map<Long, Double> = emptyMap()
+    val bestPrByExercise: Map<Long, Double> = emptyMap(),
+    val sessionNotes: List<SessionNoteEntity> = emptyList(),
+    val goals: List<GoalEntity> = emptyList(),
+    val goalProgressMap: Map<Long, GoalProgress> = emptyMap(),
+    val recentPrAlert: PrAchievement? = null,
+    val lastFinishedSummary: Pair<WorkoutEntity, SessionVolumeSummary>? = null
 )
 
 class GymViewModel(
     private val dao: GymDao,
-    private val database: GymDatabase
+    private val database: GymDatabase,
+    private val baseClock: AppClock = SystemAppClock()
 ) : ViewModel() {
 
     private val defaultRestSeconds = 90
-    private val _language = MutableStateFlow(AppLanguage.ES)
     private val _restRemainingSeconds = MutableStateFlow(0)
     private val _restTotalSeconds = MutableStateFlow(defaultRestSeconds)
+    private val _recentPrAlert = MutableStateFlow<PrAchievement?>(null)
+    private val _lastFinishedSummary = MutableStateFlow<Pair<WorkoutEntity, SessionVolumeSummary>?>(null)
     private var restJob: Job? = null
 
     private val activeWorkoutFlow = dao.observeActiveWorkout()
 
-    // Dedicated ticker so active workout seconds do not recompute full DB state every second.
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val elapsedSeconds: StateFlow<Long> = activeWorkoutFlow.flatMapLatest { workout ->
         if (workout == null) {
@@ -77,48 +121,98 @@ class GymViewModel(
         if (workout == null) flowOf(emptyList()) else dao.observeSetsForWorkout(workout.id)
     }
 
-    val uiState: StateFlow<GymUiState> = combine(
+    private data class CoreSnapshot(
+        val exercises: List<ExerciseEntity>,
+        val routines: List<RoutineEntity>,
+        val routineExercises: List<RoutineExerciseEntity>,
+        val completed: List<WorkoutEntity>,
+        val allSets: List<WorkoutSetEntity>,
+        val activeWorkout: WorkoutEntity?,
+        val activeSets: List<WorkoutSetEntity>
+    )
+
+    private data class DomainSnapshot(
+        val preferences: UserPreferencesEntity,
+        val groups: List<RoutineGroupWithSlots>,
+        val overrides: List<DayOverrideEntity>,
+        val notes: List<SessionNoteEntity>,
+        val goals: List<GoalEntity>
+    )
+
+    private val coreFlow = combine(
         dao.observeExercises(),
         dao.observeRoutines(),
         dao.observeRoutineExercises(),
         dao.observeCompletedWorkouts(),
         dao.observeAllSets(),
         activeWorkoutFlow,
-        activeSetsFlow,
+        activeSetsFlow
+    ) { v ->
+        @Suppress("UNCHECKED_CAST")
+        CoreSnapshot(
+            exercises = v[0] as List<ExerciseEntity>,
+            routines = v[1] as List<RoutineEntity>,
+            routineExercises = v[2] as List<RoutineExerciseEntity>,
+            completed = v[3] as List<WorkoutEntity>,
+            allSets = v[4] as List<WorkoutSetEntity>,
+            activeWorkout = v[5] as WorkoutEntity?,
+            activeSets = v[6] as List<WorkoutSetEntity>
+        )
+    }
+
+    private val domainFlow = combine(
+        dao.observePreferences(),
+        dao.observeRoutineGroupsWithSlots(),
+        dao.observeDayOverrides(),
+        dao.observeSessionNotes(),
+        dao.observeGoals()
+    ) { prefs, groups, overrides, notes, goals ->
+        DomainSnapshot(
+            preferences = prefs ?: UserPreferencesEntity(),
+            groups = groups,
+            overrides = overrides,
+            notes = notes,
+            goals = goals
+        )
+    }
+
+    private val transientFlow = combine(
         _restRemainingSeconds,
         _restTotalSeconds,
-        _language
-    ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val exercises = values[0] as List<ExerciseEntity>
-        @Suppress("UNCHECKED_CAST")
-        val routines = values[1] as List<RoutineEntity>
-        @Suppress("UNCHECKED_CAST")
-        val routineExercises = values[2] as List<RoutineExerciseEntity>
-        @Suppress("UNCHECKED_CAST")
-        val completed = values[3] as List<WorkoutEntity>
-        @Suppress("UNCHECKED_CAST")
-        val allSets = values[4] as List<WorkoutSetEntity>
-        val activeWorkout = values[5] as WorkoutEntity?
-        @Suppress("UNCHECKED_CAST")
-        val activeSets = values[6] as List<WorkoutSetEntity>
-        val restRemaining = values[7] as Int
-        val restTotal = values[8] as Int
-        val language = values[9] as AppLanguage
+        _recentPrAlert,
+        _lastFinishedSummary
+    ) { restRem, restTot, prAlert, finishedSummary ->
+        listOf(restRem, restTot, prAlert, finishedSummary)
+    }
 
-        val exerciseMap = exercises.associateBy { it.id }
+    val uiState: StateFlow<GymUiState> = combine(
+        coreFlow,
+        domainFlow,
+        transientFlow
+    ) { core, dom, transient ->
+        val restRemaining = transient[0] as Int
+        val restTotal = transient[1] as Int
+        val prAlert = transient[2] as PrAchievement?
+        @Suppress("UNCHECKED_CAST")
+        val finishedSummary = transient[3] as Pair<WorkoutEntity, SessionVolumeSummary>?
 
-        val routineMap = routineExercises
+        val prefs = dom.preferences
+        val clock = OffsetAppClock(dayOffsetDays = prefs.debugDayOffsetDays, baseClock = baseClock)
+        val logicalToday = clock.today()
+
+        val exerciseMap = core.exercises.associateBy { it.id }
+
+        val routineItemsMap = core.routineExercises
             .groupBy { it.routineId }
-            .mapValues { (_, items) ->
-                items.sortedBy { it.sortOrder }.mapNotNull { exerciseMap[it.exerciseId] }
-            }
-        val routinesWithExercises = routines.map { routine ->
-            RoutineWithExercises(routine, routineMap[routine.id].orEmpty())
+            .mapValues { (_, items) -> items.sortedBy { it.sortOrder } }
+        val routinesWithExercises = core.routines.map { routine ->
+            val items = routineItemsMap[routine.id].orEmpty()
+            val exList = items.mapNotNull { exerciseMap[it.exerciseId] }
+            RoutineWithExercises(routine = routine, exercises = exList, items = items)
         }
 
-        val setsByWorkout = allSets.groupBy { it.workoutId }
-        val completedWorkouts = completed.map { workout ->
+        val setsByWorkout = core.allSets.groupBy { it.workoutId }
+        val completedWorkouts = core.completed.map { workout ->
             WorkoutWithSets(workout, setsByWorkout[workout.id].orEmpty())
         }
 
@@ -131,11 +225,11 @@ class GymViewModel(
             }
         }
 
-        val completedWorkoutIds = completed.map { it.id }.toHashSet()
+        val completedWorkoutIds = core.completed.map { it.id }.toHashSet()
         val bestPrByExercise = mutableMapOf<Long, Double>()
-        for (set in allSets) {
-            if (set.workoutId in completedWorkoutIds && set.isCompleted && !set.isWarmup) {
-                val e1rm = WorkoutMath.estimatedOneRepMax(set.weightKg, set.reps)
+        for (set in core.allSets) {
+            if (set.workoutId in completedWorkoutIds && set.isCompleted && set.isWorkingSet()) {
+                val e1rm = WorkoutMath.effectiveRmKg(set)
                 val current = bestPrByExercise[set.exerciseId] ?: 0.0
                 if (e1rm > current) {
                     bestPrByExercise[set.exerciseId] = e1rm
@@ -143,18 +237,76 @@ class GymViewModel(
             }
         }
 
+        val activeGroup = dom.groups.firstOrNull { it.group.id == prefs.activeRoutineGroupId }
+            ?: dom.groups.firstOrNull()
+        val scheduleEvaluation = AdaptiveScheduler.evaluateWeek(
+            today = logicalToday,
+            openDaysMask = prefs.openDaysMask,
+            activeGroup = activeGroup,
+            allGroups = dom.groups,
+            completedWorkouts = core.completed,
+            overrides = dom.overrides
+        )
+
+        val activeSessionVolume = VolumeCalculator.computeSessionVolume(core.activeSets, exerciseMap)
+
+        val lastRoutineSession = core.activeWorkout?.let { active ->
+            active.routineId?.let { routineId ->
+                completedWorkouts.firstOrNull {
+                    it.workout.id != active.id && it.workout.routineId == routineId
+                }
+            }
+        }
+        val sessionComparisonByExercise = if (core.activeWorkout != null && lastRoutineSession != null) {
+            SessionComparison.compare(core.activeSets, lastRoutineSession.sets)
+        } else {
+            emptyMap()
+        }
+
+        val goalProgressMap = dom.goals.associate { goal ->
+            val progress = if (core.activeWorkout != null) {
+                GoalEvaluator.evaluateForWorkout(goal, core.activeWorkout, core.activeSets)
+            } else {
+                val latestMatching = completedWorkouts.firstOrNull { w ->
+                    goal.targetScope == GoalTargetScope.EXERCISE ||
+                        goal.routineId == null ||
+                        w.workout.routineId == goal.routineId
+                }
+                if (latestMatching != null) {
+                    GoalEvaluator.evaluateForWorkout(goal, latestMatching.workout, latestMatching.sets)
+                } else {
+                    GoalProgress(goal.id, 0, goal.targetSets.coerceAtLeast(1), 0f, false)
+                }
+            }
+            goal.id to progress
+        }
+
         GymUiState(
-            language = language,
-            exercises = exercises,
+            language = prefs.language,
+            preferences = prefs,
+            logicalToday = logicalToday,
+            exercises = core.exercises,
             exerciseMap = exerciseMap,
             routines = routinesWithExercises,
-            activeWorkout = activeWorkout,
-            activeSets = activeSets,
+            routineGroups = dom.groups,
+            dayOverrides = dom.overrides,
+            scheduleEvaluation = scheduleEvaluation,
+            activeWorkout = core.activeWorkout,
+            activeSets = core.activeSets,
+            activeSessionVolume = activeSessionVolume,
+            sessionOrder = SessionComparison.sessionOrder(core.activeSets),
+            sessionComparisonByExercise = sessionComparisonByExercise,
+            lastRoutineSession = lastRoutineSession,
             restRemainingSeconds = restRemaining,
             restTotalSeconds = restTotal,
             previousSetsByExercise = previousByExercise,
             completedWorkouts = completedWorkouts,
-            bestPrByExercise = bestPrByExercise
+            bestPrByExercise = bestPrByExercise,
+            sessionNotes = dom.notes,
+            goals = dom.goals,
+            goalProgressMap = goalProgressMap,
+            recentPrAlert = prAlert,
+            lastFinishedSummary = finishedSummary
         )
     }.stateIn(
         scope = viewModelScope,
@@ -168,15 +320,164 @@ class GymViewModel(
         }
     }
 
-    fun toggleLanguage() {
-        _language.value = if (_language.value == AppLanguage.ES) AppLanguage.EN else AppLanguage.ES
+    private fun currentLogicalClock(): OffsetAppClock =
+        OffsetAppClock(dayOffsetDays = uiState.value.preferences.debugDayOffsetDays, baseClock = baseClock)
+
+    // --- Onboarding & Preferences ---
+
+    fun completeOnboarding(language: AppLanguage, openDaysMask: Int) {
+        viewModelScope.launch {
+            val current = dao.getPreferencesOnce() ?: UserPreferencesEntity()
+            dao.upsertPreferences(
+                current.copy(
+                    language = language,
+                    openDaysMask = openDaysMask,
+                    onboardingCompleted = true
+                )
+            )
+        }
     }
+
+    fun setLanguage(language: AppLanguage) {
+        viewModelScope.launch {
+            if (dao.getPreferencesOnce() == null) {
+                dao.upsertPreferences(UserPreferencesEntity(language = language))
+            } else {
+                dao.updateLanguage(language)
+            }
+        }
+    }
+
+    fun toggleLanguage() {
+        val next = if (uiState.value.language == AppLanguage.ES) AppLanguage.EN else AppLanguage.ES
+        setLanguage(next)
+    }
+
+    fun toggleOpenDay(dayOfWeekIso: Int) {
+        viewModelScope.launch {
+            val current = dao.getPreferencesOnce() ?: UserPreferencesEntity()
+            val updated = current.withGymOpenOn(dayOfWeekIso, !current.isGymOpenOn(dayOfWeekIso))
+            dao.upsertPreferences(updated)
+        }
+    }
+
+    fun shiftDebugDay(deltaDays: Int) {
+        viewModelScope.launch {
+            val current = dao.getPreferencesOnce() ?: UserPreferencesEntity()
+            dao.upsertPreferences(current.copy(debugDayOffsetDays = current.debugDayOffsetDays + deltaDays))
+        }
+    }
+
+    fun resetDebugDay() {
+        viewModelScope.launch {
+            val current = dao.getPreferencesOnce() ?: UserPreferencesEntity()
+            dao.upsertPreferences(current.copy(debugDayOffsetDays = 0))
+        }
+    }
+
+    // --- Routine Groups & Schedule Overrides ---
+
+    fun setActiveRoutineGroup(groupId: Long) {
+        viewModelScope.launch {
+            dao.updateActiveRoutineGroupId(groupId)
+        }
+    }
+
+    fun saveRoutineGroup(
+        groupId: Long = 0L,
+        name: String,
+        description: String = "",
+        targetDaysPerWeek: Int,
+        slotsByDay: Map<Int, Long?>
+    ) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        viewModelScope.launch {
+            val slots = (1..7).mapNotNull { day ->
+                val routineId = slotsByDay[day] ?: return@mapNotNull null
+                RoutineGroupSlotEntity(groupId = groupId, dayOfWeekIso = day, routineId = routineId)
+            }
+            val savedId = dao.saveRoutineGroupWithSlots(
+                group = RoutineGroupEntity(
+                    id = groupId,
+                    name = cleanName,
+                    description = description.trim(),
+                    targetDaysPerWeek = targetDaysPerWeek.coerceIn(1, 7)
+                ),
+                slots = slots
+            )
+            if (uiState.value.preferences.activeRoutineGroupId == null || groupId == 0L) {
+                dao.updateActiveRoutineGroupId(savedId)
+            }
+        }
+    }
+
+    fun deleteRoutineGroup(groupId: Long) {
+        viewModelScope.launch {
+            dao.deleteRoutineGroup(groupId)
+            if (uiState.value.preferences.activeRoutineGroupId == groupId) {
+                dao.updateActiveRoutineGroupId(null)
+            }
+        }
+    }
+
+    fun setDayOverride(epochDay: Long, type: OverrideType, routineId: Long? = null) {
+        viewModelScope.launch {
+            dao.upsertDayOverride(DayOverrideEntity(epochDay = epochDay, overrideType = type, routineId = routineId))
+        }
+    }
+
+    fun clearDayOverride(epochDay: Long) {
+        viewModelScope.launch {
+            dao.deleteDayOverride(epochDay)
+        }
+    }
+
+    // --- Routines ---
+
+    fun createGuidedRoutine(name: String, items: List<RoutineDraftItem>) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty() || items.isEmpty()) return
+        viewModelScope.launch {
+            val routineId = dao.insertRoutine(RoutineEntity(name = cleanName))
+            val entities = RoutineOrderer.toRoutineExerciseEntities(routineId, items)
+            dao.insertRoutineExercises(entities)
+        }
+    }
+
+    fun createRoutine(name: String, exerciseIds: List<Long>) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty() || exerciseIds.isEmpty()) return
+        viewModelScope.launch {
+            val routineId = dao.insertRoutine(RoutineEntity(name = cleanName))
+            val items = exerciseIds.mapIndexed { index, exId ->
+                RoutineExerciseEntity(routineId = routineId, exerciseId = exId, sortOrder = index)
+            }
+            dao.insertRoutineExercises(items)
+        }
+    }
+
+    fun deleteRoutine(routineId: Long) {
+        viewModelScope.launch {
+            dao.deleteRoutine(routineId)
+        }
+    }
+
+    // --- Workouts & Sets ---
 
     fun startEmptyWorkout() {
         viewModelScope.launch {
             if (uiState.value.activeWorkout != null) return@launch
-            val title = if (_language.value == AppLanguage.ES) "Entreno Libre" else "Quick Workout"
-            dao.insertWorkout(WorkoutEntity(title = title))
+            val clock = currentLogicalClock()
+            val title = if (uiState.value.language == AppLanguage.ES) "Entreno Libre" else "Quick Workout"
+            dao.insertWorkout(
+                WorkoutEntity(
+                    title = title,
+                    startedAt = clock.nowMillis(),
+                    routineGroupId = uiState.value.preferences.activeRoutineGroupId,
+                    logicalEpochDay = clock.todayEpochDay()
+                )
+            )
         }
     }
 
@@ -184,13 +485,23 @@ class GymViewModel(
         viewModelScope.launch {
             if (uiState.value.activeWorkout != null) return@launch
             val routine = uiState.value.routines.find { it.routine.id == routineId } ?: return@launch
+            val clock = currentLogicalClock()
             val workoutId = dao.insertWorkout(
-                WorkoutEntity(routineId = routineId, title = routine.routine.name)
+                WorkoutEntity(
+                    routineId = routineId,
+                    title = routine.routine.name,
+                    startedAt = clock.nowMillis(),
+                    routineGroupId = uiState.value.preferences.activeRoutineGroupId,
+                    logicalEpochDay = clock.todayEpochDay()
+                )
             )
+            val itemsByExercise = routine.items.associateBy { it.exerciseId }
             val setsToInsert = mutableListOf<WorkoutSetEntity>()
             for (exercise in routine.exercises) {
                 val prevSets = dao.getPreviousWorkoutSets(exercise.id, workoutId)
-                val count = maxOf(3, prevSets.size).coerceAtMost(5)
+                val targetSets = itemsByExercise[exercise.id]?.defaultSets ?: 3
+                val targetRir = itemsByExercise[exercise.id]?.targetRir
+                val count = maxOf(targetSets, prevSets.size).coerceIn(1, 6)
                 for (i in 0 until count) {
                     val prev = prevSets.getOrNull(i)
                     setsToInsert.add(
@@ -199,7 +510,8 @@ class GymViewModel(
                             exerciseId = exercise.id,
                             setNumber = i + 1,
                             weightKg = prev?.weightKg ?: 0.0,
-                            reps = prev?.reps ?: 0
+                            reps = prev?.reps ?: 0,
+                            rir = targetRir
                         )
                     )
                 }
@@ -228,6 +540,43 @@ class GymViewModel(
         }
     }
 
+    fun replaceExerciseInActiveWorkout(oldExerciseId: Long, newExerciseId: Long) {
+        if (oldExerciseId == newExerciseId) return
+        viewModelScope.launch {
+            val workout = uiState.value.activeWorkout ?: return@launch
+            val existingOld = uiState.value.activeSets.filter { it.exerciseId == oldExerciseId }
+            val uncompleted = existingOld.filter { !it.isCompleted }
+            if (uncompleted.isNotEmpty()) {
+                val prevNew = dao.getPreviousWorkoutSets(newExerciseId, workout.id)
+                uncompleted.sortedBy { it.setNumber }.forEachIndexed { index, set ->
+                    val prev = prevNew.getOrNull(index)
+                    dao.updateSet(
+                        set.copy(
+                            exerciseId = newExerciseId,
+                            replacedFromExerciseId = oldExerciseId,
+                            weightKg = prev?.weightKg ?: set.weightKg,
+                            reps = prev?.reps ?: set.reps
+                        )
+                    )
+                }
+            } else {
+                val prev = dao.getPreviousWorkoutSets(newExerciseId, workout.id)
+                val count = maxOf(3, prev.size).coerceAtMost(4)
+                val newSets = (0 until count).map { idx ->
+                    WorkoutSetEntity(
+                        workoutId = workout.id,
+                        exerciseId = newExerciseId,
+                        setNumber = idx + 1,
+                        weightKg = prev.getOrNull(idx)?.weightKg ?: 0.0,
+                        reps = prev.getOrNull(idx)?.reps ?: 0,
+                        replacedFromExerciseId = oldExerciseId
+                    )
+                }
+                dao.insertSets(newSets)
+            }
+        }
+    }
+
     fun addSet(exerciseId: Long) {
         viewModelScope.launch {
             val workout = uiState.value.activeWorkout ?: return@launch
@@ -240,7 +589,8 @@ class GymViewModel(
                     exerciseId = exerciseId,
                     setNumber = existing.size + 1,
                     weightKg = last?.weightKg ?: prev?.weightKg ?: 0.0,
-                    reps = last?.reps ?: prev?.reps ?: 0
+                    reps = last?.reps ?: prev?.reps ?: 0,
+                    rir = last?.rir
                 )
             )
         }
@@ -254,17 +604,63 @@ class GymViewModel(
 
     fun toggleSetCompleted(set: WorkoutSetEntity) {
         val nextCompleted = !set.isCompleted
+        val updated = set.copy(
+            isCompleted = nextCompleted,
+            completedAt = if (nextCompleted) currentLogicalClock().nowMillis() else null
+        )
         viewModelScope.launch {
-            dao.updateSet(set.copy(isCompleted = nextCompleted))
+            dao.updateSet(updated)
+            if (nextCompleted && updated.isWorkingSet()) {
+                val priorSets = uiState.value.completedWorkouts.flatMap { it.sets } +
+                    uiState.value.activeSets.filter { it.id != updated.id && it.isCompleted }
+                val pr = PrDetector.evaluateSet(updated, priorSets)
+                if (pr != null) {
+                    _recentPrAlert.value = pr
+                }
+            }
         }
-        if (nextCompleted && !set.isWarmup) {
-            startRestTimer(defaultRestSeconds)
+        if (nextCompleted && updated.isWorkingSet()) {
+            startRestTimer(restSecondsFor(set.exerciseId))
         }
     }
 
-    fun toggleSetWarmup(set: WorkoutSetEntity) {
+    private fun restSecondsFor(exerciseId: Long): Int {
+        val routineId = uiState.value.activeWorkout?.routineId ?: return defaultRestSeconds
+        val item = uiState.value.routines
+            .firstOrNull { it.routine.id == routineId }
+            ?.items
+            ?.firstOrNull { it.exerciseId == exerciseId }
+        return item?.restSeconds?.takeIf { it > 0 } ?: defaultRestSeconds
+    }
+
+    fun cycleSetType(set: WorkoutSetEntity) {
+        val nextType = when (set.effectiveSetType()) {
+            SetType.WORKING -> SetType.WARMUP
+            SetType.WARMUP -> SetType.FEEDER
+            SetType.FEEDER -> SetType.WORKING
+        }
         viewModelScope.launch {
-            dao.updateSet(set.copy(isWarmup = !set.isWarmup))
+            dao.updateSet(set.withSetType(nextType))
+        }
+    }
+
+    fun toggleSetWarmup(set: WorkoutSetEntity) = cycleSetType(set)
+
+    fun toggleSetFailure(set: WorkoutSetEntity) {
+        viewModelScope.launch {
+            dao.updateSet(WorkoutMath.withFailure(set, !set.reachedFailure))
+        }
+    }
+
+    fun updateSetRir(set: WorkoutSetEntity, rir: Int?) {
+        viewModelScope.launch {
+            dao.updateSet(WorkoutMath.withRir(set, rir))
+        }
+    }
+
+    fun updateSetManualRm(set: WorkoutSetEntity, manualRmKg: Double?) {
+        viewModelScope.launch {
+            dao.updateSet(set.copy(manualRmKg = manualRmKg?.takeIf { it > 0.0 }))
         }
     }
 
@@ -272,6 +668,14 @@ class GymViewModel(
         viewModelScope.launch {
             dao.deleteSet(setId)
         }
+    }
+
+    fun dismissPrAlert() {
+        _recentPrAlert.value = null
+    }
+
+    fun dismissLastFinishedSummary() {
+        _lastFinishedSummary.value = null
     }
 
     private fun startRestTimer(seconds: Int) {
@@ -309,9 +713,13 @@ class GymViewModel(
 
     fun finishWorkout(notes: String = "") {
         val workout = uiState.value.activeWorkout ?: return
+        val summary = VolumeCalculator.computeSessionVolume(uiState.value.activeSets, uiState.value.exerciseMap)
+        val clock = currentLogicalClock()
         skipRestTimer()
         viewModelScope.launch {
-            dao.finishWorkout(workout.id, System.currentTimeMillis(), notes.trim())
+            val finishedAt = clock.nowMillis()
+            dao.finishWorkout(workout.id, finishedAt, notes.trim())
+            _lastFinishedSummary.value = workout.copy(finishedAt = finishedAt, notes = notes.trim()) to summary
         }
     }
 
@@ -323,25 +731,78 @@ class GymViewModel(
         }
     }
 
-    fun createRoutine(name: String, exerciseIds: List<Long>) {
-        val cleanName = name.trim()
-        if (cleanName.isEmpty() || exerciseIds.isEmpty()) return
+    // --- Notes, Goals & Custom Exercises ---
+
+    fun saveSessionNote(
+        workoutId: Long? = null,
+        logicalEpochDay: Long = uiState.value.logicalToday.toEpochDay(),
+        tags: List<String>,
+        customText: String
+    ) {
+        val cleanTags = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(",")
+        val cleanText = customText.trim()
+        if (cleanTags.isEmpty() && cleanText.isEmpty()) return
         viewModelScope.launch {
-            val routineId = dao.insertRoutine(RoutineEntity(name = cleanName))
-            val items = exerciseIds.mapIndexed { index, exId ->
-                RoutineExerciseEntity(
-                    routineId = routineId,
-                    exerciseId = exId,
-                    sortOrder = index
+            dao.upsertSessionNote(
+                SessionNoteEntity(
+                    workoutId = workoutId,
+                    logicalEpochDay = logicalEpochDay,
+                    tagsCsv = cleanTags,
+                    customText = cleanText,
+                    createdAt = currentLogicalClock().nowMillis()
                 )
-            }
-            dao.insertRoutineExercises(items)
+            )
         }
     }
 
-    fun deleteRoutine(routineId: Long) {
+    fun deleteSessionNote(noteId: Long) {
         viewModelScope.launch {
-            dao.deleteRoutine(routineId)
+            dao.deleteSessionNote(noteId)
+        }
+    }
+
+    fun saveGoal(
+        title: String,
+        targetScope: GoalTargetScope,
+        exerciseId: Long?,
+        routineId: Long?,
+        goalType: GoalType,
+        targetSets: Int,
+        targetRepsMin: Int,
+        targetRepsMax: Int,
+        targetRir: Int?,
+        targetWeightKg: Double?
+    ) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return
+        viewModelScope.launch {
+            dao.upsertGoal(
+                GoalEntity(
+                    title = cleanTitle,
+                    targetScope = targetScope,
+                    exerciseId = if (targetScope == GoalTargetScope.EXERCISE) exerciseId else null,
+                    routineId = if (targetScope == GoalTargetScope.ROUTINE) routineId else null,
+                    goalType = goalType,
+                    targetSets = targetSets.coerceAtLeast(1),
+                    targetRepsMin = targetRepsMin.coerceAtLeast(1),
+                    targetRepsMax = targetRepsMax.coerceAtLeast(targetRepsMin.coerceAtLeast(1)),
+                    targetRir = targetRir,
+                    targetWeightKg = targetWeightKg,
+                    createdAt = currentLogicalClock().nowMillis()
+                )
+            )
+        }
+    }
+
+    fun toggleGoalActive(goalId: Long, isActive: Boolean) {
+        viewModelScope.launch {
+            dao.setGoalActive(goalId, isActive)
+        }
+    }
+
+    fun deleteGoal(goalId: Long) {
+        viewModelScope.launch {
+            dao.deleteGoal(goalId)
         }
     }
 
