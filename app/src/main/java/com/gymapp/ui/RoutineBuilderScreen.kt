@@ -1,6 +1,9 @@
 package com.gymapp.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -27,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -35,8 +40,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.MuscleGroup
 import com.gymapp.domain.OrderPreset
@@ -197,47 +205,66 @@ fun RoutineBuilderScreen(
         itemsIndexed(draftItems, key = { idx, item -> "${item.exerciseId}_$idx" }) { index, item ->
             val ex = state.exerciseMap[item.exerciseId]
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${index + 1}. ${ex?.displayName(lang) ?: "#${item.exerciseId}"}",
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "${ex?.displayMuscle(lang).orEmpty()} • ${item.defaultSets} series • RIR ${item.targetRir ?: "-"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(
-                        enabled = index > 0,
-                        onClick = {
-                            selectedPreset = OrderPreset.MANUAL
-                            val moved = RoutineOrderer.moveItem(draftItems.toList(), index, index - 1)
-                            draftItems.clear()
-                            draftItems.addAll(moved)
-                        }
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.ArrowUpward, contentDescription = "Up")
-                    }
-                    IconButton(
-                        enabled = index < draftItems.lastIndex,
-                        onClick = {
-                            selectedPreset = OrderPreset.MANUAL
-                            val moved = RoutineOrderer.moveItem(draftItems.toList(), index, index + 1)
-                            draftItems.clear()
-                            draftItems.addAll(moved)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${index + 1}. ${ex?.displayName(lang) ?: "#${item.exerciseId}"}",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${ex?.displayMuscle(lang).orEmpty()} • ${item.defaultSets} series • " +
+                                    "${item.warmupSets} calent. • RIR ${item.targetRir ?: "-"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                    ) {
-                        Icon(Icons.Default.ArrowDownward, contentDescription = "Down")
+                        IconButton(
+                            enabled = index > 0,
+                            onClick = {
+                                selectedPreset = OrderPreset.MANUAL
+                                val moved = RoutineOrderer.moveItem(draftItems.toList(), index, index - 1)
+                                draftItems.clear()
+                                draftItems.addAll(moved)
+                            }
+                        ) {
+                            Icon(Icons.Default.ArrowUpward, contentDescription = "Up")
+                        }
+                        IconButton(
+                            enabled = index < draftItems.lastIndex,
+                            onClick = {
+                                selectedPreset = OrderPreset.MANUAL
+                                val moved = RoutineOrderer.moveItem(draftItems.toList(), index, index + 1)
+                                draftItems.clear()
+                                draftItems.addAll(moved)
+                            }
+                        ) {
+                            Icon(Icons.Default.ArrowDownward, contentDescription = "Down")
+                        }
+                        IconButton(onClick = { draftItems.removeAt(index) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Remove")
+                        }
                     }
-                    IconButton(onClick = { draftItems.removeAt(index) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Remove")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CountStepper(
+                            label = if (isEs) "Series" else "Sets",
+                            value = item.defaultSets,
+                            min = 1,
+                            max = 10
+                        ) { next -> draftItems[index] = item.copy(defaultSets = next) }
+                        CountStepper(
+                            label = if (isEs) "Calent." else "Warmup",
+                            value = item.warmupSets,
+                            min = 0,
+                            max = 6
+                        ) { next -> draftItems[index] = item.copy(warmupSets = next) }
                     }
                 }
             }
@@ -263,5 +290,49 @@ fun RoutineBuilderScreen(
                 Text(if (isEs) "Guardar Rutina" else "Save Routine", fontWeight = FontWeight.Bold)
             }
         }
+    }
+}
+
+@Composable
+private fun CountStepper(
+    label: String,
+    value: Int,
+    min: Int,
+    max: Int,
+    onChange: (Int) -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(4.dp))
+        StepChip("−", enabled = value > min) { onChange(value - 1) }
+        Text(
+            text = "$value",
+            modifier = Modifier.width(24.dp),
+            textAlign = TextAlign.Center,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp
+        )
+        StepChip("+", enabled = value < max) { onChange(value + 1) }
+    }
+}
+
+@Composable
+private fun StepChip(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(
+                if (enabled) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+            )
+            .clickable(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

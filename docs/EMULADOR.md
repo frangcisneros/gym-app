@@ -9,8 +9,8 @@
 | --- | --- | --- |
 | CLI | **Android CLI** (`cmdline-tools/latest/bin/android.exe`) | comandos pensados para agentes: `emulator`, `run`, `install`, `input`, `screen`, `layout` |
 | Aceleración | **AEHD 2.2** (Android Emulator Hypervisor Driver) | funciona sin Hyper-V; requiere UAC una vez |
-| AVD para capturas | **`gym_default`** | imagen AOSP `default` API 33: sin Google, liviana y **renderiza píxeles** |
-| AVD sólo UI tree | **`gym_atd`** | imagen AOSP **ATD**: arranca rápido pero **no genera píxeles** (ver §6) |
+| AVD para capturas | **`medium_phone`** | imagen AOSP `default` **API 35** (`system-images;android-35;default;x86_64`), 1080x2400: **renderiza píxeles**. Es el que existe hoy en esta máquina (ver §11). |
+| AVD sólo UI tree | `gym_atd` (si se recrea) | imagen AOSP **ATD**: arranca rápido pero **no genera píxeles** (ver §6) |
 
 ## 2. Requisitos
 
@@ -181,11 +181,87 @@ adb -s emulator-5554 shell "run-as com.gymapp rm -f databases/gymapp.db-wal data
 
 | Pantalla | Archivo |
 | --- | --- |
-| Sesión activa (pills) | `docs/img/sesion-activa.png` |
+| Sesión activa (pills nuevas + RIR) | `docs/img/sesion-activa.png` |
+| Sesión con calentamiento separado | `docs/img/sesion-calentamiento.png` |
+| Ajustes de entrenamiento (toggles) | `docs/img/ajustes-entrenamiento.png` |
 | Historial con multi-gráfico | `docs/img/historial-graficos.png` |
 | Detalle de ejercicio con gráfico | `docs/img/detalle-ejercicio.png` |
 
-## 11. Limitaciones
+## 11. Entorno real usado el 2026-11-28 (segunda tanda)
+
+En esta máquina el entorno de §3-§5 estaba incompleto: no estaban instalados el paquete `emulator` ni la imagen de API 33, y no existía ningún AVD. Esto es lo que funcionó, de cero a E2E.
+
+### 11.1 Instalar emulador e imagen (sin sdkmanager desde PowerShell)
+
+`sdkmanager.bat` se ejecuta vía cmd.exe y el `;` del path del paquete se parte: falla con `Package system-images not found`. Hay que usar el CLI oficial (`android.exe`, binario nativo):
+
+```powershell
+$sdk = $env:ANDROID_HOME
+$cli = "$sdk\cmdline-tools\latest\bin\android.exe"
+& $cli sdk install "emulator"
+& $cli sdk install "system-images;android-35;default;x86_64"
+```
+
+Descarga ~1.1 GB + ~1.7 GB. El **AEHD 2.2 ya estaba instalado y RUNNING** (`sc query aehd`), así que no hizo falta UAC.
+
+### 11.2 Crear y arrancar el AVD
+
+```powershell
+& $cli emulator create medium_phone      # perfil 1080x2400
+& $cli emulator list
+# arrancar headless; el comando vuelve cuando el device está listo (~2-4 min)
+& $cli emulator start --headless --cold medium_phone   # correr como job en background
+adb devices                                            # emulator-5554  device
+adb -s emulator-5554 shell getprop sys.boot_completed  # 1 = listo
+adb -s emulator-5554 shell wm size                     # Physical size: 1080x2400
+```
+
+Log del emulador: `%USERPROFILE%\.android\medium_phone\emulator.log`. Para apagar: `& $cli emulator stop medium_phone` o `adb -s emulator-5554 emu kill`.
+
+### 11.3 Automatización con android CLI (mejor que taps por coordenadas)
+
+```powershell
+$dev = "emulator-5554"
+& $cli layout --device $dev --flat -o out.json            # árbol de UI a JSON (--flat = lista)
+& $cli input tap  --device $dev "text=Iniciar"           # selectores: text=, desc=, id=, clz=
+& $cli input tap  --device $dev "desc=Completar serie"
+& $cli input text --device $dev "60" "clz=android.widget.EditText" --match=first
+& $cli input tap  --device $dev "text=+ Serie" --match=first
+& $cli screen capture --device $dev -o shot.png
+```
+
+Pitfalls encontrados (todos durante esta prueba):
+
+- Los selectores se parsean por coma: un texto con coma (`Historial, Volumen y Gráficos`) rompe con `missing '=' or ':'`. Usar un fragmento sin coma (`text=Historial`).
+- El match de texto es por subcadena y case-insensitive: `text=Ejercicios` también matchea `Leg Day • 5 ejercicios`. Usar fragmento más específico, `--match=first` o coordenadas.
+- Más de un match sin `--match` devuelve `multiple_matches` y **no** toca nada (útil para detectar ambigüedad).
+- Al abrir el teclado, Compose redimensiona la pantalla y los taps por coordenadas caen en otro lado. Preferir selectores; para cerrar el IME usar `keyevent 4` solo si el teclado está abierto.
+- Después de cambiar de pantalla esperar 1.5-3 s: los `layout` intermedios pueden devolver solo la barra de estado.
+- Para textos repetidos (filas de cards) parsear `bounds`/`center` del JSON y tocar por coordenada con `adb shell input tap x y`.
+- Las pills nuevas tienen `contentDescription` (`Marcar/Quitar calentamiento`, `Serie anterior/siguiente`, `Bajar/Subir RIR`) justamente para que `desc=` sea único y para TalkBack.
+
+### 11.4 Copiar la DB y verificar migraciones
+
+```powershell
+adb -s emulator-5554 shell am force-stop com.gymapp
+cmd /c "adb -s emulator-5554 exec-out run-as com.gymapp cat databases/gymapp.db > db.db"
+# con la app abierta hay que copiar también gymapp.db-wal y gymapp.db-shm al mismo directorio
+python tools/e2e/check_migration.py db.db
+```
+
+Test de migración **4→5** hecho en esta máquina:
+
+1. `git worktree add C:\Users\Francisco\Documents\Github\gym-app-v4 HEAD` (HEAD todavía tenía DB v4), copiar `local.properties` y `gradlew assembleDebug`.
+2. Instalar ese APK, completar onboarding y una sesión con 1 serie efectiva y 1 de calentamiento.
+3. Instalar el APK nuevo con `adb install -r` (sin desinstalar) y abrir: no crashea y conserva datos.
+4. `check_migration.py` sobre la DB migrada: `user_version=5`, columnas nuevas, toggles en 1, `warmupSets=0` en rutinas viejas, series y volumen intactos.
+5. `git worktree remove --force C:\Users\Francisco\Documents\Github\gym-app-v4`.
+
+### 11.5 Si no existe ningún AVD
+
+Recrear con `& $cli emulator create medium_phone` (o `small_phone`). La app corre igual en API 33-35; si se quiere la imagen de API 33 original: `& $cli sdk install "system-images;android-33;default;x86_64"` y crear el AVD con el perfil que corresponda.
+
+## 12. Limitaciones
 
 - El AVD ATD no sirve para capturas; sólo para tests de estructura/UI Automator.
 - Los formatos de fecha del Historial usan el locale del sistema; un emulador en inglés muestra "Thu, Nov 26".

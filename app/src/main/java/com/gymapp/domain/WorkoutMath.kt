@@ -84,6 +84,47 @@ object WorkoutMath {
         return result
     }
 
+    /**
+     * Series a crear al iniciar un ejercicio: las de calentamiento son un grupo aparte y no
+     * consumen las series efectivas configuradas en la rutina.
+     * @return [efectivas, calentamiento]
+     */
+    fun plannedSetCounts(
+        defaultSets: Int,
+        routineWarmupSets: Int,
+        previousSets: List<WorkoutSetEntity>,
+        rememberWarmups: Boolean
+    ): Pair<Int, Int> {
+        val previousWorking = previousSets.count { it.isWorkingSet() }
+        val previousWarmup = previousSets.count { !it.isWorkingSet() }
+        val working = maxOf(defaultSets, previousWorking).coerceIn(1, 8)
+        val warmups = if (rememberWarmups) maxOf(routineWarmupSets, previousWarmup) else routineWarmupSets
+        return working to warmups.coerceIn(0, 6)
+    }
+
+    /**
+     * Etiqueta de la serie según su posición dentro de su grupo (efectivas o calentamiento).
+     * [includeTotal] = false deja solo "Serie 2" / "Calent. 1", para las pills de navegación.
+     */
+    fun setPositionLabel(
+        set: WorkoutSetEntity,
+        exerciseSets: List<WorkoutSetEntity>,
+        isEs: Boolean,
+        includeTotal: Boolean = true
+    ): String {
+        val working = set.isWorkingSet()
+        val group = exerciseSets.filter { it.isWorkingSet() == working }
+        val index = group.indexOfFirst { it === set }
+            .let { if (it >= 0) it else group.indexOfFirst { other -> other.id == set.id }.coerceAtLeast(0) }
+        val position = index + 1
+        return when {
+            working && includeTotal -> if (isEs) "Serie $position de ${group.size}" else "Set $position of ${group.size}"
+            working -> if (isEs) "Serie $position" else "Set $position"
+            includeTotal -> if (isEs) "Calent. $position de ${group.size}" else "Warmup $position of ${group.size}"
+            else -> if (isEs) "Calent. $position" else "Warmup $position"
+        }
+    }
+
     fun formatWeight(kg: Double): String {
         val rounded = kg.roundToLong()
         return if (abs(kg - rounded) < 1e-4) {

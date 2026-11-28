@@ -147,7 +147,9 @@ data class RoutineExerciseEntity(
     val defaultSets: Int = 3,
     val restSeconds: Int = 90,
     val targetRir: Int? = null,
-    val muscleBlockOrder: Int = 0
+    val muscleBlockOrder: Int = 0,
+    /** Series de calentamiento planificadas para este ejercicio (no cuentan como series efectivas). */
+    val warmupSets: Int = 0
 )
 
 @Entity(
@@ -230,7 +232,11 @@ data class UserPreferencesEntity(
     val onboardingCompleted: Boolean = false,
     val openDaysMask: Int = DEFAULT_OPEN_DAYS_MASK,
     val activeRoutineGroupId: Long? = null,
-    val debugDayOffsetDays: Int = 0
+    val debugDayOffsetDays: Int = 0,
+    /** Al completar una serie, pasar solo a la siguiente. */
+    val autoAdvanceOnComplete: Boolean = true,
+    /** Replicar las series de calentamiento del ejercicio en la sesión siguiente. */
+    val rememberWarmupSets: Boolean = true
 ) {
     fun isGymOpenOn(dayOfWeekIso: Int): Boolean =
         dayOfWeekIso in 1..7 && (openDaysMask and (1 shl (dayOfWeekIso - 1))) != 0

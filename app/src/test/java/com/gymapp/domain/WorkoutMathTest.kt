@@ -90,6 +90,50 @@ class WorkoutMathTest {
     }
 
     @Test
+    fun plannedSetCounts_keepsWarmupsSeparateFromWorkingSets() {
+        val previous = listOf(
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = 1, isWarmup = true, isCompleted = true),
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = 2, isWarmup = true, isCompleted = true),
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = 3, isCompleted = true),
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = 4, isCompleted = true),
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = 5, isCompleted = true)
+        )
+        // Aprendido: 3 efectivas configuradas + 2 calentamientos de la sesión anterior.
+        assertEquals(3 to 2, WorkoutMath.plannedSetCounts(3, 0, previous, rememberWarmups = true))
+        // Sin memoria: solo lo configurado en la rutina.
+        assertEquals(3 to 0, WorkoutMath.plannedSetCounts(3, 0, previous, rememberWarmups = false))
+        // La rutina manda como piso aunque la sesión anterior no haya tenido calentamientos.
+        assertEquals(3 to 2, WorkoutMath.plannedSetCounts(3, 2, emptyList(), rememberWarmups = true))
+        // Un APROX. (feeder) también va al grupo de calentamiento.
+        val feeder = listOf(
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = 1, setType = SetType.FEEDER.name)
+        )
+        assertEquals(3 to 1, WorkoutMath.plannedSetCounts(3, 0, feeder, rememberWarmups = true))
+        // Series agregadas en la sesión se conservan (tope 8).
+        assertEquals(
+            8 to 0,
+            WorkoutMath.plannedSetCounts(
+                3, 0, List(10) { WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = it + 1) }, true
+            )
+        )
+    }
+
+    @Test
+    fun setPositionLabel_numbersWarmupsSeparatelyFromWorkingSets() {
+        val warmup1 = WorkoutSetEntity(id = 1, workoutId = 1, exerciseId = 1, setNumber = 1, isWarmup = true)
+        val warmup2 = WorkoutSetEntity(id = 2, workoutId = 1, exerciseId = 1, setNumber = 2, isWarmup = true)
+        val working1 = WorkoutSetEntity(id = 3, workoutId = 1, exerciseId = 1, setNumber = 3)
+        val working2 = WorkoutSetEntity(id = 4, workoutId = 1, exerciseId = 1, setNumber = 4)
+        val sets = listOf(warmup1, warmup2, working1, working2)
+
+        assertEquals("Serie 1 de 2", WorkoutMath.setPositionLabel(working1, sets, isEs = true))
+        assertEquals("Serie 2 de 2", WorkoutMath.setPositionLabel(working2, sets, isEs = true))
+        assertEquals("Calent. 1 de 2", WorkoutMath.setPositionLabel(warmup1, sets, isEs = true))
+        assertEquals("Calent. 2", WorkoutMath.setPositionLabel(warmup2, sets, isEs = true, includeTotal = false))
+        assertEquals("Set 2 of 2", WorkoutMath.setPositionLabel(working2, sets, isEs = false))
+    }
+
+    @Test
     fun effectiveRmKg_prefersPositiveManualRmFallsBackToEpleyAndZerosNonWorking() {
         val workingWithManual = WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = 1, weightKg = 80.0, reps = 8, manualRmKg = 112.5)
         assertEquals(112.5, WorkoutMath.effectiveRmKg(workingWithManual), 0.001)

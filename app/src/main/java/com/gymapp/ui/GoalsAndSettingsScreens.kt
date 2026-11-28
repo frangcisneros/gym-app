@@ -27,6 +27,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -380,6 +381,68 @@ fun SettingsScreen(
                             selected = lang == AppLanguage.EN,
                             onClick = { viewModel.setLanguage(AppLanguage.EN) },
                             label = { Text("English") }
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = if (isEs) "Entrenamiento" else "Training",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isEs) "Completar serie y avanzar" else "Complete set and advance",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (isEs) {
+                                    "Al tocar OK la serie se completa y pasa a la siguiente."
+                                } else {
+                                    "Tapping OK completes the set and moves to the next one."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.preferences.autoAdvanceOnComplete,
+                            onCheckedChange = { viewModel.setAutoAdvanceOnComplete(it) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isEs) "Recordar calentamientos" else "Remember warmups",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (isEs) {
+                                    "Repite las series de calentamiento del ejercicio en la próxima sesión. Apagado: solo se crean las series efectivas."
+                                } else {
+                                    "Repeats each exercise's warmup sets next session. Off: only the configured working sets."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.preferences.rememberWarmupSets,
+                            onCheckedChange = { viewModel.setRememberWarmupSets(it) }
                         )
                     }
                 }

@@ -16,7 +16,8 @@ data class RoutineDraftItem(
     val defaultSets: Int = 3,
     val restSeconds: Int = 90,
     val targetRir: Int? = null,
-    val muscleBlockOrder: Int = 0
+    val muscleBlockOrder: Int = 0,
+    val warmupSets: Int = 0
 )
 
 object RoutineOrderer {
@@ -192,7 +193,8 @@ object RoutineOrderer {
             defaultSets = item.defaultSets,
             restSeconds = item.restSeconds,
             targetRir = item.targetRir,
-            muscleBlockOrder = item.muscleBlockOrder
+            muscleBlockOrder = item.muscleBlockOrder,
+            warmupSets = item.warmupSets
         )
     }
 }

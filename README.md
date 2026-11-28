@@ -16,6 +16,8 @@ Tracker de entrenamientos offline-first para Android inspirado en Hevy, con lice
 - **Logging rápido en vivo:** Ejercicio actual en card grande con timer a la izquierda, serie actual, peso/reps actuales y anteriores (última sesión + serie anterior de la misma sesión), carrusel de ejercicios hechos/actuales/siguientes y reordenamiento automático según el orden real de ejecución.
 - **Comparación con la sesión anterior:** avisos de "distinto orden", "no estaba en la sesión anterior" y "reemplaza a / la última vez se hizo ...".
 - **Sets:** calentamiento/aproximación/trabajo, fallo, RIR, RM manual, check verde de serie completada, suma/borrado de series, PREV.
+- **Sesión por serie con pills:** `Serie X de Y` (calentamientos numerados aparte), navegación con nombre (`Serie anterior`/`Serie siguiente`, oculta cuando no hay destino), pill de calentamiento, OK con auto-avance configurable y RIR con flechas que arranca en 10.
+- **Calentamientos recordados:** las series de calentamiento de cada ejercicio se replican en la sesión siguiente (configurable y editable por rutina desde el builder).
 - **Resumen final:** volumen total y equivalencia divertida ("levantaste el equivalente a ...").
 - **Rest Timer automático:** Arranca al completar una serie de trabajo (no en calentamiento), con botones `-15s`, `+15s` y `Skip`.
 - **Calculadora de discos:** Desglose por lado sobre barra olímpica de 20 kg (`25, 20, 15, 10, 5, 2.5, 1.25 kg`).
@@ -39,6 +41,8 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 ## Documentación
 
 Estado, arquitectura, entorno de pruebas y backlog: [`docs/PROYECTO.md`](docs/PROYECTO.md).
+
+Roadmap priorizado con investigación científica y de apps, criterios de aceptación y prompts para las próximas iteraciones: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Licencia
 

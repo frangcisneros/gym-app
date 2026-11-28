@@ -77,6 +77,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -388,26 +390,27 @@ private fun ActiveWorkoutView(
                     onToggleCompleted = { set ->
                         val wasCompleted = set.isCompleted
                         viewModel.toggleSetCompleted(set)
-                        val remaining = focusedSets.count { !it.isCompleted && it.id != set.id }
-                        if (!wasCompleted) {
-                            if (safeSetIndex < focusedSets.lastIndex) {
-                                focusedSetIndex = safeSetIndex + 1
-                            }
-                            if (remaining == 0) {
+                        if (!wasCompleted && state.preferences.autoAdvanceOnComplete) {
+                            val currentIndex = focusedSets.indexOfFirst { it.id == set.id }
+                            val nextIndex = focusedSets.withIndex()
+                                .firstOrNull { (i, s) -> i > currentIndex && !s.isCompleted && s.id != set.id }
+                                ?.index
+                                ?: focusedSets.withIndex()
+                                    .firstOrNull { (_, s) -> !s.isCompleted && s.id != set.id }
+                                    ?.index
+                            if (nextIndex != null) {
+                                focusedSetIndex = nextIndex
+                            } else if (focusedSets.none { !it.isCompleted && it.id != set.id }) {
                                 focusedExerciseId = null
                             }
                         }
                     },
                     onUpdateSet = { viewModel.updateSet(it) },
-                    onCycleSetType = { viewModel.cycleSetType(it) },
+                    onToggleWarmup = { viewModel.toggleSetWarmup(it) },
                     onToggleFailure = { viewModel.toggleSetFailure(it) },
-                    onCycleRir = { s ->
-                        val nextRir = when (s.rir) {
-                            null -> 2
-                            0 -> null
-                            else -> s.rir - 1
-                        }
-                        viewModel.updateSetRir(s, nextRir)
+                    onAdjustRir = { s, delta ->
+                        val current = WorkoutMath.effectiveRir(s) ?: 10
+                        viewModel.updateSetRir(s, (current + delta).coerceIn(0, 10))
                     },
                     onEditRm = { rmEditSet = it },
                     onDeleteSet = { viewModel.deleteSet(it) }
@@ -548,28 +551,22 @@ private fun FocusedExerciseCard(
     onNextSet: () -> Unit,
     onToggleCompleted: (WorkoutSetEntity) -> Unit,
     onUpdateSet: (WorkoutSetEntity) -> Unit,
-    onCycleSetType: (WorkoutSetEntity) -> Unit,
+    onToggleWarmup: (WorkoutSetEntity) -> Unit,
     onToggleFailure: (WorkoutSetEntity) -> Unit,
-    onCycleRir: (WorkoutSetEntity) -> Unit,
+    onAdjustRir: (WorkoutSetEntity, Int) -> Unit,
     onEditRm: (WorkoutSetEntity) -> Unit,
     onDeleteSet: (Long) -> Unit
 ) {
     val isEs = lang == AppLanguage.ES
     val safeIndex = setIndex.coerceIn(0, sets.lastIndex.coerceAtLeast(0))
     val currentSet = sets.getOrNull(safeIndex)
-    val totalWorking = sets.count { it.isWorkingSet() }
-    val workingNumber = sets.take(safeIndex + 1).count { it.isWorkingSet() }
     val setType = currentSet?.effectiveSetType() ?: SetType.WORKING
-    val setLabel = when (setType) {
-        SetType.WARMUP -> if (isEs) "CALENT." else "WARMUP"
-        SetType.FEEDER -> if (isEs) "APROX." else "FEEDER"
-        SetType.WORKING -> if (isEs) "SERIE $workingNumber" else "SET $workingNumber"
-    }
-    val totalLabel = if (setType == SetType.WORKING && totalWorking > 0) {
-        if (isEs) "de $totalWorking" else "of $totalWorking"
-    } else {
-        ""
-    }
+    val positionLabel = currentSet?.let { WorkoutMath.setPositionLabel(it, sets, isEs) }.orEmpty()
+    val previousSet = sets.getOrNull(safeIndex - 1)
+    val nextSet = sets.getOrNull(safeIndex + 1)
+    val currentIsWorking = currentSet?.isWorkingSet() ?: true
+    val groupSets = sets.filter { it.isWorkingSet() == currentIsWorking }
+    val groupIndex = groupSets.indexOfFirst { it === currentSet }.coerceAtLeast(0)
 
     var kgText by remember(currentSet?.id ?: -1L) {
         mutableStateOf(currentSet?.takeIf { it.weightKg > 0.0 }?.let { WorkoutMath.formatWeight(it.weightKg) } ?: "")
@@ -578,8 +575,8 @@ private fun FocusedExerciseCard(
         mutableStateOf(currentSet?.reps?.takeIf { it > 0 }?.toString() ?: "")
     }
 
-    val prevInSession = sets.take(safeIndex).lastOrNull { it.weightKg > 0.0 || it.reps > 0 }
-    val prevSession = prevSessionSets.getOrNull(safeIndex)
+    val prevInSession = groupSets.take(groupIndex).lastOrNull { it.weightKg > 0.0 || it.reps > 0 }
+    val prevSession = prevSessionSets.filter { it.isWorkingSet() == currentIsWorking }.getOrNull(groupIndex)
     val prevInWeight = prevInSession?.takeIf { it.weightKg > 0.0 }?.let { WorkoutMath.formatWeight(it.weightKg) } ?: "-"
     val prevInReps = prevInSession?.takeIf { it.reps > 0 }?.reps?.toString() ?: "-"
     val prevSessionWeight = prevSession?.takeIf { it.weightKg > 0.0 }?.let { WorkoutMath.formatWeight(it.weightKg) } ?: "-"
@@ -634,32 +631,44 @@ private fun FocusedExerciseCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                previousSet?.let { prev ->
+                    NavPill(
+                        label = WorkoutMath.setPositionLabel(prev, sets, isEs, includeTotal = false),
+                        left = true,
+                        isEs = isEs,
+                        modifier = Modifier.weight(1f),
+                        onClick = onPreviousSet
+                    )
+                }
                 Box(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.3f)
                         .height(46.dp)
                         .clip(RoundedCornerShape(23.dp))
-                        .background(GymColors.SurfaceVariant)
-                        .clickable { currentSet?.let(onCycleSetType) }
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.CenterStart
+                        .background(GymColors.SurfaceVariant),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = setLabel,
-                            color = GymColors.TextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (totalLabel.isNotEmpty()) {
-                            Text(totalLabel, color = GymColors.TextSecondary, fontSize = 11.sp)
-                        }
-                    }
+                    Text(
+                        text = positionLabel,
+                        color = if (setType == SetType.WORKING) GymColors.TextPrimary else GymColors.WarmupAmber,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
+                NavPill(
+                    label = nextSet?.let { WorkoutMath.setPositionLabel(it, sets, isEs, includeTotal = false) }
+                        ?: (if (isEs) "+ Serie" else "+ Set"),
+                    left = false,
+                    isEs = isEs,
+                    modifier = Modifier.weight(1f),
+                    onClick = onNextSet
+                )
+                WarmupPill(
+                    active = setType != SetType.WORKING,
+                    isEs = isEs,
+                    onClick = { currentSet?.let(onToggleWarmup) }
+                )
                 Box(
                     modifier = Modifier
                         .size(46.dp)
@@ -771,26 +780,6 @@ private fun FocusedExerciseCard(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                NavPill(
-                    label = "x-1",
-                    left = true,
-                    enabled = safeIndex > 0,
-                    modifier = Modifier.weight(1f),
-                    onClick = onPreviousSet
-                )
-                NavPill(
-                    label = "x+1",
-                    left = false,
-                    enabled = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = onNextSet
-                )
-            }
-
             if (currentSet != null) {
                 val rm = WorkoutMath.effectiveRmKg(currentSet)
                 Row(
@@ -801,24 +790,27 @@ private fun FocusedExerciseCard(
                         text = if (currentSet.reachedFailure) (if (isEs) "Fallo ✓" else "Fail ✓") else (if (isEs) "Fallo" else "Fail"),
                         active = currentSet.reachedFailure,
                         activeColor = GymColors.DangerRed,
+                        weightFraction = 0.9f,
                         onClick = { onToggleFailure(currentSet) }
                     )
-                    ExtraPill(
-                        text = currentSet.rir?.let { "RIR $it" } ?: "RIR -",
-                        active = currentSet.rir != null,
-                        activeColor = GymColors.Primary,
-                        onClick = { onCycleRir(currentSet) }
+                    RirPill(
+                        value = WorkoutMath.effectiveRir(currentSet) ?: 10,
+                        active = currentSet.rir != null || currentSet.reachedFailure,
+                        modifier = Modifier.weight(1.5f),
+                        onAdjust = { delta -> onAdjustRir(currentSet, delta) }
                     )
                     ExtraPill(
                         text = if (rm > 0.0) "RM ${WorkoutMath.formatWeight(rm)}" else "RM -",
                         active = currentSet.manualRmKg != null,
                         activeColor = GymColors.WarmupAmber,
+                        weightFraction = 0.9f,
                         onClick = { onEditRm(currentSet) }
                     )
                     ExtraPill(
                         text = if (isEs) "Borrar" else "Delete",
                         active = false,
                         activeColor = GymColors.TextSecondary,
+                        weightFraction = 0.8f,
                         onClick = { onDeleteSet(currentSet.id) }
                     )
                 }
@@ -890,11 +882,12 @@ private fun RowScope.ExtraPill(
     text: String,
     active: Boolean,
     activeColor: Color,
+    weightFraction: Float = 1f,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .weight(1f)
+            .weight(weightFraction)
             .height(42.dp)
             .clip(RoundedCornerShape(21.dp))
             .background(if (active) activeColor.copy(alpha = 0.18f) else GymColors.SurfaceVariant)
@@ -941,8 +934,9 @@ private fun MiniTimerButton(
 private fun NavPill(
     label: String,
     left: Boolean,
-    enabled: Boolean,
+    isEs: Boolean = true,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Row(
@@ -950,32 +944,114 @@ private fun NavPill(
             .height(46.dp)
             .clip(RoundedCornerShape(23.dp))
             .background(GymColors.SurfaceVariant)
-            .clickable(enabled = enabled) { onClick() },
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 2.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (left) {
             Icon(
                 Icons.Default.ChevronLeft,
-                contentDescription = null,
+                contentDescription = if (isEs) "Serie anterior" else "Previous set",
                 tint = if (enabled) GymColors.Primary else GymColors.Border,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(15.dp)
             )
         }
         Text(
             text = label,
             color = if (enabled) GymColors.Primary else GymColors.Border,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         if (!left) {
             Icon(
                 Icons.Default.ChevronRight,
-                contentDescription = null,
+                contentDescription = if (isEs) "Serie siguiente" else "Next set",
                 tint = if (enabled) GymColors.Primary else GymColors.Border,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(15.dp)
             )
         }
+    }
+}
+
+/** Pill para marcar/desmarcar la serie actual como calentamiento. */
+@Composable
+private fun WarmupPill(
+    active: Boolean,
+    isEs: Boolean,
+    onClick: () -> Unit
+) {
+    val toggleLabel = if (active) {
+        if (isEs) "Quitar calentamiento" else "Remove warmup"
+    } else {
+        if (isEs) "Marcar calentamiento" else "Mark warmup"
+    }
+    Box(
+        modifier = Modifier
+            .width(46.dp)
+            .height(46.dp)
+            .clip(RoundedCornerShape(23.dp))
+            .background(if (active) GymColors.WarmupAmber.copy(alpha = 0.22f) else GymColors.SurfaceVariant)
+            .clickable { onClick() }
+            .semantics { contentDescription = toggleLabel },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = if (isEs) "Calent." else "Warmup",
+            color = if (active) GymColors.WarmupAmber else GymColors.TextSecondary,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+/** RIR con flechas; parte de 10 cuando la serie no tiene RIR registrado. */
+@Composable
+private fun RirPill(
+    value: Int,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onAdjust: (Int) -> Unit
+) {
+    Row(
+        modifier = modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(21.dp))
+            .background(if (active) GymColors.Primary.copy(alpha = 0.18f) else GymColors.SurfaceVariant),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RirArrow(left = true) { onAdjust(-1) }
+        Text(
+            text = "RIR $value",
+            color = if (active) GymColors.Primary else GymColors.TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f)
+        )
+        RirArrow(left = false) { onAdjust(1) }
+    }
+}
+
+@Composable
+private fun RirArrow(left: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            if (left) Icons.Default.ChevronLeft else Icons.Default.ChevronRight,
+            contentDescription = if (left) "Bajar RIR" else "Subir RIR",
+            tint = GymColors.TextSecondary,
+            modifier = Modifier.size(15.dp)
+        )
     }
 }
 

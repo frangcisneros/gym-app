@@ -375,6 +375,21 @@ class GymViewModel(
         }
     }
 
+    fun setAutoAdvanceOnComplete(enabled: Boolean) {
+        updatePreferences { it.copy(autoAdvanceOnComplete = enabled) }
+    }
+
+    fun setRememberWarmupSets(enabled: Boolean) {
+        updatePreferences { it.copy(rememberWarmupSets = enabled) }
+    }
+
+    private fun updatePreferences(transform: (UserPreferencesEntity) -> UserPreferencesEntity) {
+        viewModelScope.launch {
+            val current = dao.getPreferencesOnce() ?: UserPreferencesEntity()
+            dao.upsertPreferences(transform(current))
+        }
+    }
+
     // --- Routine Groups & Schedule Overrides ---
 
     fun setActiveRoutineGroup(groupId: Long) {
@@ -496,22 +511,44 @@ class GymViewModel(
                 )
             )
             val itemsByExercise = routine.items.associateBy { it.exerciseId }
+            val rememberWarmups = uiState.value.preferences.rememberWarmupSets
             val setsToInsert = mutableListOf<WorkoutSetEntity>()
             for (exercise in routine.exercises) {
+                val item = itemsByExercise[exercise.id]
                 val prevSets = dao.getPreviousWorkoutSets(exercise.id, workoutId)
-                val targetSets = itemsByExercise[exercise.id]?.defaultSets ?: 3
-                val targetRir = itemsByExercise[exercise.id]?.targetRir
-                val count = maxOf(targetSets, prevSets.size).coerceIn(1, 6)
-                for (i in 0 until count) {
-                    val prev = prevSets.getOrNull(i)
+                val (workingCount, warmupCount) = WorkoutMath.plannedSetCounts(
+                    defaultSets = item?.defaultSets ?: 3,
+                    routineWarmupSets = item?.warmupSets ?: 0,
+                    previousSets = prevSets,
+                    rememberWarmups = rememberWarmups
+                )
+                val prevWarmups = prevSets.filter { !it.isWorkingSet() }
+                val prevWorking = prevSets.filter { it.isWorkingSet() }
+                var setNumber = 0
+                for (i in 0 until warmupCount) {
+                    val prev = prevWarmups.getOrNull(i)
                     setsToInsert.add(
                         WorkoutSetEntity(
                             workoutId = workoutId,
                             exerciseId = exercise.id,
-                            setNumber = i + 1,
+                            setNumber = ++setNumber,
                             weightKg = prev?.weightKg ?: 0.0,
                             reps = prev?.reps ?: 0,
-                            rir = targetRir
+                            isWarmup = true,
+                            setType = SetType.WARMUP.name
+                        )
+                    )
+                }
+                for (i in 0 until workingCount) {
+                    val prev = prevWorking.getOrNull(i)
+                    setsToInsert.add(
+                        WorkoutSetEntity(
+                            workoutId = workoutId,
+                            exerciseId = exercise.id,
+                            setNumber = ++setNumber,
+                            weightKg = prev?.weightKg ?: 0.0,
+                            reps = prev?.reps ?: 0,
+                            rir = item?.targetRir
                         )
                     )
                 }
@@ -581,8 +618,9 @@ class GymViewModel(
         viewModelScope.launch {
             val workout = uiState.value.activeWorkout ?: return@launch
             val existing = uiState.value.activeSets.filter { it.exerciseId == exerciseId }
-            val last = existing.lastOrNull()
-            val prev = uiState.value.previousSetsByExercise[exerciseId]?.getOrNull(existing.size)
+            val last = existing.lastOrNull { it.isWorkingSet() } ?: existing.lastOrNull()
+            val prevWorking = uiState.value.previousSetsByExercise[exerciseId].orEmpty().filter { it.isWorkingSet() }
+            val prev = prevWorking.getOrNull(existing.count { it.isWorkingSet() })
             dao.insertSet(
                 WorkoutSetEntity(
                     workoutId = workout.id,
@@ -633,18 +671,12 @@ class GymViewModel(
         return item?.restSeconds?.takeIf { it > 0 } ?: defaultRestSeconds
     }
 
-    fun cycleSetType(set: WorkoutSetEntity) {
-        val nextType = when (set.effectiveSetType()) {
-            SetType.WORKING -> SetType.WARMUP
-            SetType.WARMUP -> SetType.FEEDER
-            SetType.FEEDER -> SetType.WORKING
-        }
+    fun toggleSetWarmup(set: WorkoutSetEntity) {
+        val nextType = if (set.isWorkingSet()) SetType.WARMUP else SetType.WORKING
         viewModelScope.launch {
             dao.updateSet(set.withSetType(nextType))
         }
     }
-
-    fun toggleSetWarmup(set: WorkoutSetEntity) = cycleSetType(set)
 
     fun toggleSetFailure(set: WorkoutSetEntity) {
         viewModelScope.launch {
