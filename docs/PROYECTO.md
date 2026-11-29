@@ -38,13 +38,12 @@ MVVM en un solo módulo.
 ```
 app/src/main/java/com/gymapp/
   MainActivity.kt            -> setContent { GymTheme { GymApp(vm) } }
-  GymApplication.kt          -> crea la DB; en flavor dev siembra datos demo
+  GymApplication.kt          -> crea la DB
   data/
     Entities.kt              -> entidades Room + enums (DB v7)
     GymDao.kt                -> consultas y transacciones
     GymDatabase.kt           -> versión 7, migraciones 2->7 y seed
     SeedCatalog.kt           -> catálogo (38) + rutinas del usuario + grupos 4/5 días
-    DevDemoSeeder.kt         -> 6 semanas de historial falso (sólo flavor dev)
     BackupRepository.kt / BackupCodec.kt -> export/import JSON versionado
     AppClock.kt              -> reloj lógico (debug day offset)
     GymTypeConverters.kt
@@ -110,7 +109,7 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 ## 5. Funcionalidades actuales
 
 - **Home**: rutina sugerida según agenda, grupos semanales, estado (al día / recuperable / descanso), inicio de rutina o entreno libre.
-- **Dos apps (flavors)**: `prod` (`com.gymapp`) para uso diario, sin nada de debug, arranca con el onboarding, las 6 rutinas y los grupos sembrados; `dev` (`com.gymapp.dev`, "GymApp Dev") arranca **limpia** (sólo catálogo, sin rutinas ni historial) y tiene en Ajustes **Datos dummies**: *Cargar datos dummies* (rutinas + grupos + 6 semanas de historial falso) y *Dejar todo limpio*. Se instalan y actualizan por separado; `prod` conserva los datos al actualizar y `dev` se instala limpia con `tools/dev/install_dev_clean.ps1`.
+- **Una sola app:** `com.gymapp`. El modo dueño (código en Ajustes) agrega el panel de features y el disparo del agente; no hay flavor de desarrollo.
 - **Sesión activa**: card enfocada con **una serie por vez**, título + GIF + swap/calculadora. Pills: `Serie anterior`, `Serie X de Y` (calentamiento: `Calent. X de Y`, numeración aparte), `Calent.` (modo calentamiento continuo) y el check **OK**, que es **el único botón para avanzar** (no existe "serie siguiente"). Abajo: PESO/REPS grandes con la sesión anterior en gris (placeholder) y RIR con chips; fila `Fallo`, `RM auto/manual`, `+ Serie` y `Quitar`; banner **Saltar calentamiento** cuando corresponde y **Sugerencia** con `Usar`. Al completar una serie de trabajo la card pasa a **modo descanso**: sólo timer grande, `-15 s`, `+15 s` y `Saltar descanso`; al saltarlo/terminar avanza a la serie siguiente. El carrusel de ejercicios queda fijo abajo, junto a la barra de navegación.
 - **Rutinas reales sembradas**: Push (lunes), Pull (martes), Piernas (jueves) y Full Body (viernes), más Push B/Pull B para la variante de 5 días; grupos **Semana 4 días** (activo) y **Semana 5 días**; gimnasio abierto lun–vie. Catálogo de **38 ejercicios** (se sumaron Pec Deck, Press en Máquina, Lateral en Polea, Tríceps sobre la Cabeza con Soga, Curl en Polea y Aductor en Máquina).
 - **Entreno libre → rutina**: al terminar una sesión libre, después del resumen ofrece **¿Guardar como rutina?** con nombre editable; guarda los ejercicios en el orden en que se hicieron, con sus series efectivas y calentamientos. Si el entreno libre está vacío, hay un botón **Agregar ejercicio** visible.
@@ -140,7 +139,7 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **Rutinas**: creación guiada por músculo y preset de orden, creación/borrado, gráficos de los ejercicios de una rutina.
 - **Grupos y agenda**: split semanal, días de apertura, overrides.
 - **Objetivos y notas**: objetivos por ejercicio/rutina y notas de sesión.
-- **Ajustes**: idioma, toggles de entrenamiento (auto-avance, memoria de calentamientos, sugerencias de progresión, calentamiento por %, festejos), equipamiento (peso de barra y escalones), backup (exportar/importar), días del gym; el *Simulador de días* y *Datos demo* sólo aparecen en el flavor **dev**.
+- **Ajustes**: idioma, toggles de entrenamiento (auto-avance, memoria de calentamientos, sugerencias de progresión, calentamiento por %, festejos), equipamiento (peso de barra y escalones), backup (exportar/importar), días del gym.
 
 ## 6. Reglas de dominio importantes
 
@@ -171,7 +170,7 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **Placeholders**: las series nuevas se crean con peso/reps 0; la card muestra la sesión anterior en gris (30sp, alfa 0.45) y sólo se guarda lo que el usuario escribe o aplica con `Usar`.
 - **Saltar calentamiento**: `skipWarmups(exerciseId)` apaga el modo calentamiento y borra las series de calentamiento **no completadas** de ese ejercicio (no quedan registradas como hechas); el foco pasa a la primera efectiva pendiente.
 - **Entreno libre → rutina**: al finalizar una sesión con `routineId == null` se arma `FreeWorkoutSavePrompt` con los ejercicios ordenados por `completedAt`, sus series efectivas (`defaultSets`), calentamientos (`warmupSets`, máx 3) y el RIR de la primera efectiva; se guarda con `createGuidedRoutine` y nombre editable.
-- **Flavors y datos**: `prod`/`dev` comparten código y schema; `BuildConfig.FLAVOR` decide sembrar rutinas y mostrar herramientas de debug. `prod` siembra rutinas/grupos y nunca muestra debug; `dev` no siembra rutinas (salvo el botón de datos dummies, que siembra rutinas + grupos + 6 semanas/24 sesiones) y *Dejar todo limpio* borra historial, rutinas y grupos dejando sólo el catálogo.
+- **Datos:** una sola app; arranca con el catálogo, las 6 rutinas y los grupos, sin historial.
 
 ## 7. Iteración 2026-11-28 (este cambio)
 
@@ -634,3 +633,4 @@ Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 
 - **Agente de feedback:** automatizaciones de OpenCode con corrida diaria 09:00 y disparo cada 2 minutos para pedidos del dueño; runbook completo en [`FEEDBACK.md`](FEEDBACK.md).
 - **Releases firmadas:** keystore local + `keystore.properties` (ignorados por git), `versionCode` derivado de `version.txt`, publicación con `tools/release/publish.ps1` a GitHub Releases e instalación/actualización con Obtainium.
 - **Verificación:** 189 tests OK; `assembleProdDebug` y `assembleProdRelease` OK; feedback probado E2E desde la release en un emulador (llegó el mail con versión, dispositivo e idioma).
+- **Una sola app (2026-11-29):** se eliminó el flavor `dev` y sus herramientas (datos dummies, simulador de días, `tools/dev`). Queda `prod` con el modo dueño en Ajustes.

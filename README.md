@@ -24,7 +24,7 @@ Ajustes → **Enviar feedback**. Llega al correo del proyecto y se revisa todos 
 Kotlin + Jetpack Compose + Room.
 
 ```powershell
-.\gradlew.bat :app:testProdDebugUnitTest :app:assembleDevDebug
+.\gradlew.bat :app:testProdDebugUnitTest :app:assembleProdDebug
 ```
 
 Arquitectura, entorno, build y operación: [`docs/`](docs/).

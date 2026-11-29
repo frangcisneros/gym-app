@@ -7,7 +7,6 @@ import com.gymapp.data.AppClock
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.DayOverrideEntity
 import com.gymapp.data.BackupRepository
-import com.gymapp.data.DevDemoSeeder
 import com.gymapp.data.ExerciseEntity
 import com.gymapp.data.ExercisePrescriptionEntity
 import com.gymapp.data.ExerciseSubstitutionEntity
@@ -530,19 +529,6 @@ class GymViewModel(
         }
     }
 
-    fun shiftDebugDay(deltaDays: Int) {
-        viewModelScope.launch {
-            val current = dao.getPreferencesOnce() ?: UserPreferencesEntity()
-            dao.upsertPreferences(current.copy(debugDayOffsetDays = current.debugDayOffsetDays + deltaDays))
-        }
-    }
-
-    fun resetDebugDay() {
-        viewModelScope.launch {
-            val current = dao.getPreferencesOnce() ?: UserPreferencesEntity()
-            dao.upsertPreferences(current.copy(debugDayOffsetDays = 0))
-        }
-    }
 
     fun setAutoAdvanceOnComplete(enabled: Boolean) {
         updatePreferences { it.copy(autoAdvanceOnComplete = enabled) }
@@ -679,15 +665,6 @@ class GymViewModel(
         }
     }
 
-    /** Sólo flavor dev: carga rutinas + grupos + 6 semanas de historial falso. */
-    fun loadDummyData() {
-        viewModelScope.launch { DevDemoSeeder.reseed(database.gymDao()) }
-    }
-
-    /** Sólo flavor dev: deja todo limpio (sin historial, rutinas ni grupos). */
-    fun wipeAllDemoData() {
-        viewModelScope.launch { DevDemoSeeder.wipeAll(database.gymDao()) }
-    }
 
     fun deleteRoutine(routineId: Long) {
         viewModelScope.launch {

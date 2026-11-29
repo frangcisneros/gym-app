@@ -140,44 +140,20 @@ adb -s emulator-5554 pull /sdcard/ui.xml ui.xml
 ## 8. Flujo de prueba completo
 
 ```powershell
-# 1. compilar y tests (flavor dev para probar con datos demo)
-.\gradlew.bat :app:testProdDebugUnitTest :app:assembleDevDebug
+# 1. compilar y tests
+.\gradlew.bat :app:testProdDebugUnitTest :app:assembleProdDebug
 
-# 2. instalar en emulador (GymApp Dev, se puede borrar/regenerar)
-adb -s emulator-5554 install -r app\build\outputs\apk\dev\debug\app-dev-debug.apk
+# 2. instalar en emulador
+adb -s emulator-5554 install -r app\build\outputs\apk\prod\debug\app-prod-debug.apk
 
-# 3. datos demo: se siembran solos al primer arranque del flavor dev
-#    (Ajustes -> Datos demo: regenerar / vaciar historial)
-# 4. abrir
-adb -s emulator-5554 shell am start -n com.gymapp.dev/com.gymapp.MainActivity
+# 3. abrir
+adb -s emulator-5554 shell am start -n com.gymapp/com.gymapp.MainActivity
 
-# 5. capturar / automatizar
+# 4. capturar / automatizar
 adb -s emulator-5554 shell input tap <x> <y>
 ```
 
-## 9. Datos de demo
-
-En el flavor **dev** ya no hace falta script: la app arranca limpia (sólo catálogo) y **Ajustes → Datos dummies** permite *Cargar datos dummies* (rutinas + grupos + 6 semanas de historial) o *Dejar todo limpio*. Para generar la base desde cero afuera de la app queda el script `tools/dev/seed_demo_data.py` (opcional).
-
-Genera 6 semanas de Push/Pull/Leg + Pecho+Tríceps con:
-- progresión de pesos (gráficos con 6 puntos),
-- una sesión con **orden distinto**,
-- una sesión con **sustitución** (`replacedFromExerciseId`),
-- última sesión de pecho **sin tríceps** (para el aviso "no estaba en la sesión anterior").
-
-Uso:
-
-```powershell
-adb -s emulator-5554 shell am force-stop com.gymapp
-cmd /c "adb -s emulator-5554 exec-out run-as com.gymapp cat databases/gymapp.db > gymapp.db"
-python tools/dev/seed_demo_data.py gymapp.db 4   # 4 = forzar "Pecho + Tríceps" hoy
-adb -s emulator-5554 push gymapp.db /data/local/tmp/gymapp.db
-adb -s emulator-5554 shell "run-as com.gymapp cp /data/local/tmp/gymapp.db databases/gymapp.db"
-adb -s emulator-5554 shell "run-as com.gymapp rm -f databases/gymapp.db-wal databases/gymapp.db-shm"
-```
-
-> Esto **borra** las sesiones anteriores de la base. Hacer backup antes si hay datos reales.
-
+Para una prueba con datos, importá un backup JSON desde Ajustes → Backup.
 ## 10. Evidencia visual
 
 | Pantalla | Archivo |

@@ -1,7 +1,6 @@
 package com.gymapp.data
 
 import android.content.Context
-import com.gymapp.BuildConfig
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -38,7 +37,7 @@ abstract class GymDatabase : RoomDatabase() {
 
     suspend fun seedIfEmpty() {
         // El flavor dev arranca sin rutinas: se cargan con el botón de datos dummies.
-        SeedCatalog.ensureMetadataAndDefaults(this, seedRoutines = BuildConfig.FLAVOR != "dev")
+        SeedCatalog.ensureMetadataAndDefaults(this, seedRoutines = true)
     }
 
     companion object {

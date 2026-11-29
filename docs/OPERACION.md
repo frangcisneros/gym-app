@@ -2,12 +2,12 @@
 
 > Última actualización: **2026-11-29**. Ver [`PROYECTO.md`](PROYECTO.md) para arquitectura, modelo de datos, reglas de dominio y bitácora completa, y [`ROADMAP.md`](ROADMAP.md) para el backlog.
 
-## 1. Dos apps, dos propósitos
+## 1. Una app
 
 | App | Package | Para qué | Datos al instalar | Actualizar |
 | --- | --- | --- | --- | --- |
-| **GymApp** (prod) | `com.gymapp` | Uso diario y release pública | Onboarding pendiente; catálogo 38, tus 6 rutinas y grupos 4/5 días; **0 sesiones**. Sin nada de debug. | Obtainium / `adb install -r`: **conserva los datos**. |
-| **GymApp Dev** (dev) | `com.gymapp.dev` | Desarrollo y pruebas | **Limpia**: sólo catálogo, sin rutinas ni historial. Tiene el botón **Cargar datos dummies**. | Reinstalar limpiando (ver §2): no importa perder datos. |
+| **GymApp** | `com.gymapp` | Uso diario y release pública | Onboarding pendiente; catálogo 38, tus 6 rutinas y grupos 4/5 días; **0 sesiones**. | Obtainium / `adb install -r`: **conserva los datos**. |
+
 Modo dueño: en Ajustes se pega el código secreto y la misma app suma el panel **Features pedidas** y el disparo instantáneo del agente.
 
 Feedback, agente diario, firma y releases: [`FEEDBACK.md`](FEEDBACK.md).
@@ -15,34 +15,16 @@ Feedback, agente diario, firma y releases: [`FEEDBACK.md`](FEEDBACK.md).
 ## 2. Comandos
 
 ```powershell
-# Tests + APKs
-.\gradlew.bat :app:testProdDebugUnitTest :app:assembleProdDebug :app:assembleDevDebug
-
-# Prod: actualizar SIN borrar datos
+.\gradlew.bat :app:testProdDebugUnitTest :app:assembleProdDebug
 adb install -r app\build\outputs\apk\prod\debug\app-prod-debug.apk
-
-# Dev: instalar SIEMPRE limpia (borra historial y rutinas)
-.\tools\dev\install_dev_clean.ps1                     # usa el primer device
-.\tools\dev\install_dev_clean.ps1 -Device emulator-5554
 ```
 
-Rutas: `app\build\outputs\apk\prod\debug\app-prod-debug.apk` y `app\build\outputs\apk\dev\debug\app-dev-debug.apk`.
+Ruta: `app\build\outputs\apk\prod\debug\app-prod-debug.apk`.
 
-## 3. Datos dummies (sólo dev)
+## 3. Datos
 
-En la app dev: **Ajustes → Datos dummies (solo desarrollo)**.
-
-- **Cargar datos dummies**: siembra tus rutinas + grupos 4/5 días + 6 semanas de historial falso (24 sesiones, 468 series, nota y objetivo). Reemplaza el historial anterior.
-- **Dejar todo limpio**: borra historial, rutinas y grupos; queda sólo el catálogo (estado de instalación limpia).
-
-El seeding automático de demo ya no corre al abrir: la dev arranca limpia y los datos se cargan a demanda.
-
-## 4. Producción: qué NO tiene
-
-- Nada de debug: *Simulador de días* y *Datos dummies* sólo existen en el flavor dev.
-- No tiene historial demo: se inicializa con el onboarding del usuario.
-
-## 5. Datos sembrados en prod
+Arranca con el catálogo de 38 ejercicios, las 6 rutinas y los grupos 4/5 días, sin historial. El onboarding inicializa el resto y las sesiones se guardan localmente.
+## 4. Datos sembrados
 
 - **38 ejercicios** (ES/EN, GIF, alternativas, slot/plano/metadatos finos).
 - **Rutinas**: Push (lunes), Pull (martes), Piernas (jueves), Full Body (viernes), Push B y Pull B (variante de 5 días).

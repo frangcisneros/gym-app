@@ -1,6 +1,5 @@
 package com.gymapp.ui
 
-import com.gymapp.BuildConfig
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -714,64 +713,6 @@ fun SettingsScreen(
             }
         }
 
-        if (BuildConfig.FLAVOR == "dev") {
-            item {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = if (isEs) "Debug: Simulador de días" else "Debug: Day Simulator",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = if (isEs) {
-                            "Fecha simulada: ${state.logicalToday} (desfase: ${state.preferences.debugDayOffsetDays} días)"
-                        } else {
-                            "Simulated date: ${state.logicalToday} (offset: ${state.preferences.debugDayOffsetDays} days)"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { viewModel.shiftDebugDay(-1) }) { Text("-1 día") }
-                        OutlinedButton(onClick = { viewModel.shiftDebugDay(1) }) { Text("+1 día") }
-                        OutlinedButton(onClick = { viewModel.resetDebugDay() }) { Text("Reset") }
-                    }
-                }
-            }
-            }
-        }
-
-        if (BuildConfig.FLAVOR == "dev") {
-            item {
-                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = if (isEs) "Datos dummies (solo desarrollo)" else "Dummy data (dev only)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (isEs) {
-                                "La app de desarrollo arranca limpia (sin rutinas ni historial). Cargar datos dummies siembra tus rutinas, los grupos y 6 semanas de historial falso. Dejar todo limpio borra historial, rutinas y grupos; queda sólo el catálogo."
-                            } else {
-                                "Dev starts clean (no routines or history). Load dummy data seeds your routines, groups and 6 weeks of fake history. Wipe all removes history, routines and groups; only the catalog stays."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { viewModel.wipeAllDemoData() }) {
-                                Text(if (isEs) "Dejar todo limpio" else "Wipe all")
-                            }
-                            Button(onClick = { viewModel.loadDummyData() }) {
-                                Text(if (isEs) "Cargar datos dummies" else "Load dummy data")
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     if (showFeedback) {

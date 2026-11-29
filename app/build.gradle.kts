@@ -37,12 +37,7 @@ android {
             dimension = "build"
             applicationId = "com.gymapp"
         }
-        create("dev") {
-            dimension = "build"
-            applicationId = "com.gymapp.dev"
-            versionNameSuffix = "-dev"
-            resValue("string", "app_name", "GymApp Dev")
-        }
+
 
     }
     signingConfigs {
