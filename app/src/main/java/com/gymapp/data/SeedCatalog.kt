@@ -407,16 +407,14 @@ object SeedCatalog {
         )
     )
 
-    suspend fun ensureMetadataAndDefaults(database: GymDatabase, seedRoutines: Boolean = true) {
-        ensureMetadataAndDefaults(database.gymDao(), seedRoutines) { block ->
+    suspend fun ensureMetadataAndDefaults(database: GymDatabase) {
+        ensureMetadataAndDefaults(database.gymDao()) { block ->
             database.withTransaction { block() }
         }
     }
 
     suspend fun ensureMetadataAndDefaults(
         dao: GymDao,
-        /** En el flavor dev arranca sin rutinas: se cargan desde el botón de datos dummies. */
-        seedRoutines: Boolean = true,
         runInTransaction: suspend (suspend () -> Unit) -> Unit = { it() }
     ) {
         seedMutex.withLock {
@@ -427,7 +425,7 @@ object SeedCatalog {
                 if (existingExercises.isEmpty()) {
                     val ids = dao.insertExercises(builtIn)
                     val idBySlug = builtIn.mapIndexed { idx, item -> item.slug to ids[idx] }.toMap()
-                    if (seedRoutines && dao.getAllRoutinesOnce().isEmpty()) {
+                    if (dao.getAllRoutinesOnce().isEmpty()) {
                         seedUserRoutines(dao, idBySlug)
                     }
                 } else {
@@ -470,13 +468,13 @@ object SeedCatalog {
                     if (missingBuiltIns.isNotEmpty()) {
                         dao.insertExercises(missingBuiltIns)
                     }
-                    if (seedRoutines && dao.getAllRoutinesOnce().isEmpty()) {
+                    if (dao.getAllRoutinesOnce().isEmpty()) {
                         val refreshedBySlug = dao.getAllExercisesOnce().associate { it.slug to it.id }
                         seedUserRoutines(dao, refreshedBySlug)
                     }
                 }
 
-                val defaultGroupId = if (seedRoutines) seedGroupsIfEmpty(dao) else null
+                val defaultGroupId = seedGroupsIfEmpty(dao)
 
                 val existingPrefs = dao.getPreferencesOnce()
                 if (existingPrefs == null) {
@@ -491,35 +489,6 @@ object SeedCatalog {
                         )
                     )
                 } else if (existingPrefs.activeRoutineGroupId == null && defaultGroupId != null) {
-                    dao.updateActiveRoutineGroupId(defaultGroupId)
-                }
-            }
-        }
-    }
-
-    /**
-     * Siembra las rutinas del usuario y los grupos 4/5 días si la base está vacía.
-     * Lo usa el botón de datos dummies del flavor dev (que arranca sin rutinas).
-     */
-    suspend fun seedUserContentIfEmpty(
-        database: GymDatabase
-    ) {
-        seedUserContentIfEmpty(database.gymDao()) { block -> database.withTransaction { block() } }
-    }
-
-    suspend fun seedUserContentIfEmpty(
-        dao: GymDao,
-        runInTransaction: suspend (suspend () -> Unit) -> Unit = { it() }
-    ) {
-        seedMutex.withLock {
-            runInTransaction {
-                if (dao.getAllRoutinesOnce().isEmpty()) {
-                    val idBySlug = dao.getAllExercisesOnce().associate { it.slug to it.id }
-                    seedUserRoutines(dao, idBySlug)
-                }
-                val defaultGroupId = seedGroupsIfEmpty(dao)
-                val prefs = dao.getPreferencesOnce()
-                if (prefs != null && prefs.activeRoutineGroupId == null && defaultGroupId != null) {
                     dao.updateActiveRoutineGroupId(defaultGroupId)
                 }
             }

@@ -8,7 +8,7 @@
 Tracker de entrenamientos offline-first para Android, inspirado en Hevy. Kotlin + Jetpack Compose + Material 3, Room para persistencia local. Sin backend ni cuentas.
 
 - Repo: `C:\\Users\\Francisco\\Documents\\Github\\gym-app`
-- APKs debug: `app\\build\\outputs\\apk\\prod\\debug\\app-prod-debug.apk` (principal) y `app\\build\\outputs\\apk\\dev\\debug\\app-dev-debug.apk` (desarrollo con datos demo)
+- APK debug: `app\build\outputs\apk\prod\debug\app-prod-debug.apk`
 - Dispositivo de prueba: Motorola Edge 60 Pro por ADB inalámbrico (`adb devices`)
 
 ## 2. Stack y comandos
@@ -24,12 +24,11 @@ Tracker de entrenamientos offline-first para Android, inspirado en Hevy. Kotlin 
 | minSdk / targetSdk | 26 / 35 |
 
 ```powershell
-.\gradlew.bat :app:testProdDebugUnitTest :app:assembleProdDebug :app:assembleDevDebug
+.\gradlew.bat :app:testProdDebugUnitTest :app:assembleProdDebug
 adb install -r app\build\outputs\apk\prod\debug\app-prod-debug.apk   # principal, actualiza sin borrar datos
-adb install -r app\build\outputs\apk\dev\debug\app-dev-debug.apk     # desarrollo, datos demo
 ```
 
-**Flavors:** `prod` = `com.gymapp` (uso diario; arranca sin historial, con las 6 rutinas y los grupos de 4/5 días); `dev` = `com.gymapp.dev` "GymApp Dev" (siembra 6 semanas de historial falso y tiene en Ajustes *Datos demo* para regenerar/vaciar). Se pueden instalar a la vez y actualizar por separado.
+**Una sola app:** `com.gymapp`. El modo dueño (código en Ajustes) agrega el panel de features y el disparo del agente; no hay flavor de desarrollo.
 
 ## 3. Arquitectura
 

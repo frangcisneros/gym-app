@@ -436,25 +436,5 @@ class SeedCatalogTest {
         override suspend fun setGoalActive(goalId: Long, isActive: Boolean) {}
         override suspend fun deleteGoal(goalId: Long) {}
         override suspend fun getCompletedWorkoutsInRange(startEpochDay: Long, endEpochDay: Long): List<WorkoutEntity> = emptyList()
-
-        override suspend fun getAllRoutineExercisesOnce(): List<RoutineExerciseEntity> = routineExercises.toList()
-        override suspend fun countWorkouts(): Int = 0
-        override suspend fun deleteAllSets() {}
-        override suspend fun deleteAllWorkouts() {}
-        override suspend fun deleteAllSessionNotes() {}
-        override suspend fun deleteAllDayOverrides() {}
-        override suspend fun deleteAllGoals() {}
-        override suspend fun deleteAllPrescriptions() {}
-        override suspend fun deleteAllSubstitutions() {}
-
-        override suspend fun deleteAllRoutineGroups() {
-            routineGroups.clear()
-            routineGroupSlots.clear()
-        }
-
-        override suspend fun deleteAllRoutines() {
-            routines.clear()
-            routineExercises.clear()
-        }
     }
 }

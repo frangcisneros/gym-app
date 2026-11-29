@@ -307,37 +307,4 @@ interface GymDao {
     )
     suspend fun getCompletedWorkoutsInRange(startEpochDay: Long, endEpochDay: Long): List<WorkoutEntity>
 
-    // --- Utilidades para los datos demo del flavor dev ---
-    @Query("SELECT * FROM routine_exercises")
-    suspend fun getAllRoutineExercisesOnce(): List<RoutineExerciseEntity>
-
-    @Query("SELECT COUNT(*) FROM workouts")
-    suspend fun countWorkouts(): Int
-
-    @Query("DELETE FROM workout_sets")
-    suspend fun deleteAllSets()
-
-    @Query("DELETE FROM workouts")
-    suspend fun deleteAllWorkouts()
-
-    @Query("DELETE FROM session_notes")
-    suspend fun deleteAllSessionNotes()
-
-    @Query("DELETE FROM day_overrides")
-    suspend fun deleteAllDayOverrides()
-
-    @Query("DELETE FROM goals")
-    suspend fun deleteAllGoals()
-
-    @Query("DELETE FROM exercise_prescriptions")
-    suspend fun deleteAllPrescriptions()
-
-    @Query("DELETE FROM exercise_substitutions")
-    suspend fun deleteAllSubstitutions()
-
-    @Query("DELETE FROM routine_groups")
-    suspend fun deleteAllRoutineGroups()
-
-    @Query("DELETE FROM routines")
-    suspend fun deleteAllRoutines()
 }

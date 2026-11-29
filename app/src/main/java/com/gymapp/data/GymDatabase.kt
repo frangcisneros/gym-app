@@ -36,8 +36,7 @@ abstract class GymDatabase : RoomDatabase() {
     abstract fun gymDao(): GymDao
 
     suspend fun seedIfEmpty() {
-        // El flavor dev arranca sin rutinas: se cargan con el botón de datos dummies.
-        SeedCatalog.ensureMetadataAndDefaults(this, seedRoutines = true)
+        SeedCatalog.ensureMetadataAndDefaults(this)
     }
 
     companion object {
