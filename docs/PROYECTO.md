@@ -104,6 +104,7 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **Semanas de 3/4/5 días**: en Grupos y Agenda, cada grupo tiene "Semana corta (feriado): 3/4/5 días", que crea una variante del mismo split sobre los primeros días abiertos; en Home se cambia el grupo activo con chips.
 - **Flujo de series claro (v7.1)**: la pill siguiente ya no agrega series (se oculta en la última); se agrega con `+ Serie` explícito o con `Serie extra` al terminar el ejercicio. Al completar todas las series la card se pinta verde con "Ejercicio terminado", `Siguiente ejercicio` y `Serie extra`.
 - **Modo calentamiento**: el pill `Calent.` es un modo; mientras está prendido, las series que se hacen se cargan como calentamiento (y se agregan automáticamente al seguir); al apagarlo vuelven a ser efectivas.
+- **Saltear calentamiento**: cuando hay calentamientos pendientes y series efectivas por hacer, aparece un banner "🔥 Calentamientos pendientes — Saltear" que borra los calentamientos no hechos y enfoca la primera serie efectiva.
 - **Carga guiada**: peso/reps de la sesión anterior se muestran en gris como guía (no son texto real; hay que escribir o tocar `Usar`), y el RIR arranca con el valor que el usuario suele declarar (fallback 1), sin tener que marcarlo en cada serie.
 - **RM doble**: el pill muestra `RM auto <calculado>` siempre y, si hay RM manual, `RM <manual> · auto <calculado>`.
 - **Festejo con dibujos**: el resumen muestra el emoji del equivalente (elefante, lancha, heladera, auto...) bailando con fuegos artificiales; se puede apagar con "Festejos y animaciones".
@@ -149,6 +150,7 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **Modo calentamiento**: transitorio por sesión (`warmupMode`), no se persiste; al completar en modo ON convierte/marca la serie como calentamiento y avanza o agrega otra; al apagarlo la serie actual vuelve a efectiva.
 - **RIR por defecto**: `learnedRir()` = valor más frecuente declarado en las últimas series (fallback 1); se precarga en las series nuevas.
 - **Placeholders**: las series nuevas se crean con peso/reps 0; la card muestra la sesión anterior en gris (30sp, alfa 0.45) y sólo se guarda lo que el usuario escribe o aplica con `Usar`.
+- **Saltar calentamiento**: `skipWarmups(exerciseId)` apaga el modo calentamiento y borra las series de calentamiento **no completadas** de ese ejercicio (no quedan registradas como hechas); el foco pasa a la primera efectiva pendiente.
 
 ## 7. Iteración 2026-11-28 (este cambio)
 
@@ -523,7 +525,7 @@ Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 
 - **Modo calentamiento**: `warmupMode` transitorio; convertir la actual y las siguientes; al apagarlo la actual vuelve a efectiva; los calentamientos no disparan descanso.
 - **Carga guiada**: las series nuevas se crean en 0 y la card muestra la sesión anterior en gris (placeholder); `Usar` aplica la sugerencia. RIR precargado con `learnedRir()` (moda de las últimas 40 series, fallback 1).
 - **RM**: `RM auto <Epley>` siempre; si hay manual, `RM <manual> · auto <calculado>`.
-- **Layout**: la card ocupa la altura disponible (con scroll interno) y el carrusel quedó fijo abajo, junto a la barra de navegación.
+- **Layout**: la card ocupa la altura disponible y reparte su contenido (con scroll de respaldo en pantallas chicas); el carrusel quedó fijo abajo, junto a la barra de navegación, sin hueco negro.
 - **Festejo**: `VolumeFunFacts.fact()` devuelve texto + emoji (13 equivalencias: micro, elefante, auto, jirafa, lancha, vaca, oso, moto, heladera, persona, bolsa, disco, kilo) y `Celebration` muestra el emoji bailando con fuegos artificiales en loop; respeta el toggle de festejos.
 
 ### Verificación (emulador `medium_phone`, API 35, headless)
@@ -552,3 +554,4 @@ Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 
 - Las variantes de grupo se crean con nombre `· Nd`; si se crean dos con los mismos días quedan duplicadas hasta borrarlas desde Grupos.
 - El festejo usa emojis del sistema (no arte propio); se puede reemplazar por imágenes/GIF cuando haya assets.
 - Borrar una rutina deja los `workouts.routineId` apuntando a un id inexistente (no rompe nada, sólo no hay comparación por rutina en esas sesiones).
+- **Addendum 2026-11-29 (pedido del usuario):** se agregó "Saltear calentamiento" (borra los calentamientos pendientes y enfoca la primera efectiva), se reacomodó la card para que ocupe la altura con contenido más grande repartido (sin hueco vacío) y el carrusel quedó fijo abajo. Verificado en el Motorola Edge 60 Pro por ADB: banner "🔥 Calentamientos pendientes — Saltear" y tras tocar Saltear quedó en `Serie 1 de 8` con la sugerencia `85 kg × 7`.

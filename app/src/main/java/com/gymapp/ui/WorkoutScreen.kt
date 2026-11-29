@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -434,6 +436,11 @@ private fun ActiveWorkoutView(
                         viewModel.addSet(focusedId)
                         focusedSetIndex = focusedSets.size
                     },
+                    onSkipWarmups = {
+                        val keep = focusedSets.count { !it.isWorkingSet() && it.isCompleted }
+                        viewModel.skipWarmups(focusedId)
+                        focusedSetIndex = keep
+                    },
                     onNextExercise = {
                         val next = orderedIds.firstOrNull { candidate ->
                             candidate != focusedId &&
@@ -636,6 +643,7 @@ private fun FocusedExerciseCard(
     onToggleWarmupMode: () -> Unit = {},
     onExtraSet: () -> Unit = {},
     onNextExercise: () -> Unit = {},
+    onSkipWarmups: () -> Unit = {},
     onToggleFailure: (WorkoutSetEntity) -> Unit,
     onSetRir: (WorkoutSetEntity, Int?) -> Unit,
     onEditRm: (WorkoutSetEntity) -> Unit,
@@ -654,6 +662,8 @@ private fun FocusedExerciseCard(
     val groupSets = sets.filter { it.isWorkingSet() == currentIsWorking }
     val groupIndex = groupSets.indexOfFirst { it === currentSet }.coerceAtLeast(0)
     val exerciseFinished = sets.isNotEmpty() && sets.all { it.isCompleted }
+    val pendingWarmups = sets.any { !it.isWorkingSet() && !it.isCompleted }
+    val pendingWorking = sets.any { it.isWorkingSet() && !it.isCompleted }
     val autoRm = currentSet?.let { WorkoutMath.estimatedOneRepMax(it.weightKg, it.reps) } ?: 0.0
     val manualRm = currentSet?.manualRmKg?.takeIf { it > 0.0 }
 
@@ -682,13 +692,22 @@ private fun FocusedExerciseCard(
         modifier = modifier
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                // Con contenido grande, repartir llena la card; en pantallas chicas scroll.
+                val roomy = maxHeight > 560.dp
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (roomy) Modifier else Modifier.verticalScroll(rememberScrollState())
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = if (roomy) {
+                        Arrangement.SpaceBetween
+                    } else {
+                        Arrangement.spacedBy(10.dp)
+                    }
+                ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = exercise?.displayName(lang) ?: "#$exerciseId",
@@ -718,7 +737,7 @@ private fun FocusedExerciseCard(
                         modifier = Modifier.size(22.dp)
                     )
                 }
-                ExerciseGifThumb(gifAsset = exercise?.gifAsset ?: "", size = 42.dp)
+                ExerciseGifThumb(gifAsset = exercise?.gifAsset ?: "", size = 58.dp)
             }
 
             ExerciseComparisonBanner(comparison = comparison, exerciseMap = exerciseMap, isEs = isEs)
@@ -790,8 +809,8 @@ private fun FocusedExerciseCard(
                 Box(
                     modifier = Modifier
                         .weight(1.25f)
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(25.dp))
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(28.dp))
                         .background(GymColors.SurfaceVariant),
                     contentAlignment = Alignment.Center
                 ) {
@@ -819,7 +838,7 @@ private fun FocusedExerciseCard(
                 )
                 Box(
                     modifier = Modifier
-                        .size(50.dp)
+                        .size(56.dp)
                         .clip(CircleShape)
                         .background(
                             if (exerciseFinished || currentSet?.isCompleted == true) GymColors.CompletedGreen else GymColors.SurfaceVariant
@@ -836,11 +855,48 @@ private fun FocusedExerciseCard(
                 }
             }
 
+            if (pendingWarmups && pendingWorking) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(GymColors.WarmupAmber.copy(alpha = 0.12f))
+                        .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.Whatshot,
+                        contentDescription = null,
+                        tint = GymColors.WarmupAmber,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isEs) "Calentamientos pendientes" else "Pending warmups",
+                        color = GymColors.WarmupAmber,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = onSkipWarmups,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            text = if (isEs) "Saltear" else "Skip",
+                            color = GymColors.WarmupAmber,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
-                    .clip(RoundedCornerShape(27.dp))
+                    .height(64.dp)
+                    .clip(RoundedCornerShape(32.dp))
                     .background(GymColors.SurfaceVariant)
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -857,7 +913,7 @@ private fun FocusedExerciseCard(
                     Text(
                         text = WorkoutMath.formatDuration(restRemaining.toLong()),
                         color = if (restRemaining > 0) GymColors.Primary else GymColors.TextSecondary,
-                        fontSize = 18.sp,
+                        fontSize = 22.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -912,22 +968,20 @@ private fun FocusedExerciseCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    PreviousLine(label = if (isEs) "serie ant:" else "prev set:", value = prevInWeight)
-                    PreviousLine(label = if (isEs) "sesión ant:" else "last session:", value = prevSessionWeight)
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    PreviousLine(label = if (isEs) "serie ant:" else "prev set:", value = prevInReps)
-                    PreviousLine(label = if (isEs) "sesión ant:" else "last session:", value = prevSessionReps)
-                }
+                Text(
+                    text = (if (isEs) "serie ant " else "prev set ") +
+                        if (prevInWeight == "-" && prevInReps == "-") "-" else "${prevInWeight}×${prevInReps}",
+                    color = GymColors.TextSecondary,
+                    fontSize = 11.sp
+                )
+                Text(
+                    text = (if (isEs) "sesión ant " else "last session ") +
+                        if (prevSessionWeight == "-" && prevSessionReps == "-") "-" else "${prevSessionWeight}×${prevSessionReps}",
+                    color = GymColors.TextSecondary,
+                    fontSize = 11.sp
+                )
             }
 
             if (currentSet != null) {
@@ -977,6 +1031,7 @@ private fun FocusedExerciseCard(
                 )
             }
         }
+            }
         if (exerciseFinished) {
             Row(
                 modifier = Modifier
@@ -1009,8 +1064,8 @@ private fun BigNumberPill(
 ) {
     Column(
         modifier = modifier
-            .height(92.dp)
-            .clip(RoundedCornerShape(20.dp))
+            .height(112.dp)
+            .clip(RoundedCornerShape(22.dp))
             .background(GymColors.SurfaceVariant)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1045,7 +1100,7 @@ private fun BigNumberPill(
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                 textStyle = TextStyle(
                     color = GymColors.TextPrimary,
-                    fontSize = 34.sp,
+                    fontSize = 40.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 ),
@@ -1061,7 +1116,7 @@ private fun PreviousLine(label: String, value: String) {
     Text(
         text = "$label $value",
         color = GymColors.TextSecondary,
-        fontSize = 11.sp
+        fontSize = 13.sp
     )
 }
 
@@ -1076,8 +1131,8 @@ private fun RowScope.ExtraPill(
     Box(
         modifier = Modifier
             .weight(weightFraction)
-            .height(46.dp)
-            .clip(RoundedCornerShape(23.dp))
+            .height(52.dp)
+            .clip(RoundedCornerShape(26.dp))
             .background(if (active) activeColor.copy(alpha = 0.18f) else GymColors.SurfaceVariant)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
@@ -1085,7 +1140,7 @@ private fun RowScope.ExtraPill(
         Text(
             text = text,
             color = if (active) activeColor else GymColors.TextSecondary,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
         )
@@ -1212,9 +1267,9 @@ private fun RirChipsRow(
         Text(
             text = "RIR",
             color = GymColors.TextSecondary,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(24.dp)
+            modifier = Modifier.width(28.dp)
         )
         options.forEach { (label, value) ->
             val selected = when {
@@ -1225,8 +1280,8 @@ private fun RirChipsRow(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(19.dp))
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(23.dp))
                     .background(if (selected) GymColors.Primary.copy(alpha = 0.22f) else GymColors.SurfaceVariant)
                     .clickable { onSelect(value) }
                     .semantics { contentDescription = if (value == null) "Borrar RIR" else "RIR $label" },
@@ -1235,7 +1290,7 @@ private fun RirChipsRow(
                 Text(
                     text = label,
                     color = if (selected) GymColors.Primary else GymColors.TextSecondary,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
             }

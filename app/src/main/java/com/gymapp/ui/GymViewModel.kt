@@ -992,6 +992,16 @@ class GymViewModel(
         }
     }
 
+    /** Salta los calentamientos pendientes del ejercicio (los borra) y apaga el modo calentamiento. */
+    fun skipWarmups(exerciseId: Long) {
+        _warmupMode.value = false
+        viewModelScope.launch {
+            uiState.value.activeSets
+                .filter { it.exerciseId == exerciseId && !it.isWorkingSet() && !it.isCompleted }
+                .forEach { dao.deleteSet(it.id) }
+        }
+    }
+
     /** Marca una serie como calentamiento o efectiva sin cambiar el modo global. */
     fun markSetWarmup(set: WorkoutSetEntity, warmup: Boolean = true) {
         val desired = if (warmup) SetType.WARMUP else SetType.WORKING
