@@ -79,6 +79,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
+/** Entreno libre terminado que se puede guardar como rutina. */
+data class FreeWorkoutSavePrompt(
+    val workoutId: Long,
+    val defaultName: String,
+    val items: List<RoutineDraftItem>
+)
+
 data class GymUiState(
     val language: AppLanguage = AppLanguage.ES,
     val preferences: UserPreferencesEntity = UserPreferencesEntity(),
@@ -123,7 +130,9 @@ data class GymUiState(
     /** Sugerencia de guardar el orden real (WP4). */
     val orderSuggestion: OrderSuggestion? = null,
     /** Modo calentamiento: las series que se hagan ahora se cargan como calentamiento. */
-    val warmupMode: Boolean = false
+    val warmupMode: Boolean = false,
+    /** Si terminó un entreno libre, se ofrece guardarlo como rutina. */
+    val freeWorkoutSavePrompt: FreeWorkoutSavePrompt? = null
 )
 
 class GymViewModel(
@@ -140,6 +149,7 @@ class GymViewModel(
     private val _lastFinishedSummary = MutableStateFlow<Pair<WorkoutEntity, SessionVolumeSummary>?>(null)
     private val _orderSuggestion = MutableStateFlow<OrderSuggestion?>(null)
     private val _warmupMode = MutableStateFlow(false)
+    private val _freeWorkoutSavePrompt = MutableStateFlow<FreeWorkoutSavePrompt?>(null)
     private var restJob: Job? = null
 
     private val activeWorkoutFlow = dao.observeActiveWorkout()
@@ -238,8 +248,9 @@ class GymViewModel(
         ) { restRem, restTot, prAlert, finishedSummary, orderSuggestion ->
             listOf<Any?>(restRem, restTot, prAlert, finishedSummary, orderSuggestion)
         },
-        _warmupMode
-    ) { base, warmupMode -> base + warmupMode }
+        _warmupMode,
+        _freeWorkoutSavePrompt
+    ) { base, warmupMode, freeWorkoutPrompt -> base + warmupMode + freeWorkoutPrompt }
 
     val uiState: StateFlow<GymUiState> = combine(
         coreFlow,
@@ -253,6 +264,7 @@ class GymViewModel(
         val finishedSummary = transient[3] as Pair<WorkoutEntity, SessionVolumeSummary>?
         val orderSuggestion = transient[4] as OrderSuggestion?
         val warmupMode = transient[5] as Boolean
+        val freeWorkoutSavePrompt = transient[6] as FreeWorkoutSavePrompt?
 
         val prefs = dom.preferences
         val clock = OffsetAppClock(dayOffsetDays = prefs.debugDayOffsetDays, baseClock = baseClock)
@@ -462,7 +474,8 @@ class GymViewModel(
             missedDayPlans = missedDayPlans,
             missedPromptVisible = missedPromptVisible,
             orderSuggestion = orderSuggestion,
-            warmupMode = warmupMode
+            warmupMode = warmupMode,
+            freeWorkoutSavePrompt = freeWorkoutSavePrompt
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1112,10 +1125,54 @@ class GymViewModel(
                 updatePrescriptionsAfterSession(state, finishedAt)
             }
             _lastFinishedSummary.value = workout.copy(finishedAt = finishedAt, notes = notes.trim()) to summary
+            if (workout.routineId == null) {
+                _freeWorkoutSavePrompt.value = buildFreeWorkoutPrompt(workout, state)
+            }
             workout.routineId?.let { routineId ->
                 _orderSuggestion.value = buildOrderSuggestion(routineId, state, finishedAt)
             }
         }
+    }
+
+/**
+     * Entreno libre terminado: propone guardarlo como rutina con los ejercicios usados, respetando
+     * el orden en que se completaron y la cantidad de series efectivas/calentamiento de cada uno.
+     */
+    private fun buildFreeWorkoutPrompt(workout: WorkoutEntity, state: GymUiState): FreeWorkoutSavePrompt? {
+        val items = state.activeSets
+            .sortedBy { it.completedAt ?: it.id }
+            .map { it.exerciseId }
+            .distinct()
+            .mapNotNull { exerciseId ->
+                val sets = state.activeSets.filter { it.exerciseId == exerciseId }
+                val working = sets.count { it.isWorkingSet() }
+                if (working == 0) return@mapNotNull null
+                RoutineDraftItem(
+                    exerciseId = exerciseId,
+                    defaultSets = working.coerceAtLeast(1),
+                    restSeconds = restSecondsFor(exerciseId),
+                    targetRir = sets.firstOrNull { it.isWorkingSet() }?.rir,
+                    warmupSets = sets.count { !it.isWorkingSet() }.coerceAtMost(3)
+                )
+            }
+        if (items.isEmpty()) return null
+        val date = LocalDate.ofEpochDay(workout.logicalEpochDay)
+        return FreeWorkoutSavePrompt(
+            workoutId = workout.id,
+            defaultName = "Entreno libre ${date.dayOfMonth}/${date.monthValue}",
+            items = items
+        )
+    }
+
+    fun saveFreeWorkoutAsRoutine(name: String) {
+        val prompt = _freeWorkoutSavePrompt.value ?: return
+        val clean = name.trim().ifEmpty { prompt.defaultName }
+        _freeWorkoutSavePrompt.value = null
+        createGuidedRoutine(clean, prompt.items)
+    }
+
+    fun dismissFreeWorkoutSavePrompt() {
+        _freeWorkoutSavePrompt.value = null
     }
 
     /** WP4: si las últimas sesiones repitieron un orden distinto, propone guardarlo. */

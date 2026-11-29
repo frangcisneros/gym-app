@@ -518,15 +518,26 @@ private fun ActiveWorkoutView(
                 )
 
             } else {
-                Text(
-                    text = if (isEs) {
-                        "Agregá un ejercicio para empezar a registrar series."
-                    } else {
-                        "Add an exercise to start logging sets."
-                    },
-                    color = GymColors.TextSecondary,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = if (isEs) {
+                            "Agregá un ejercicio para empezar a registrar series."
+                        } else {
+                            "Add an exercise to start logging sets."
+                        },
+                        color = GymColors.TextSecondary,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Button(onClick = { showAddExercise = true }) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isEs) "Agregar ejercicio" else "Add exercise")
+                    }
+                }
             }
         }
 

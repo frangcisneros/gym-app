@@ -26,6 +26,8 @@ Tracker de entrenamientos offline-first para Android inspirado en Hevy, con lice
 - **Comodidad:** modo sesión corta (30 min) y notificación de descanso con cronómetro y acciones.
 - **Rutinas gestionables:** pantalla dedicada para iniciar, editar, vaciar o borrar rutinas sin perder el historial, y semanas de 3/4/5 días para feriados con cambio de grupo activo en un toque.
 - **Sesión clara:** la card termina en verde con "Ejercicio terminado" y botones explícitos (siguiente / serie extra), modo calentamiento continuo, peso/reps guía en gris y RIR aprendido.
+- **Entreno libre → rutina:** si terminás un entreno libre, te ofrece guardarlo como rutina con los ejercicios y series que hiciste (nombre editable).
+- **Sin debug en producción:** simulador de días y datos demo sólo existen en el flavor `dev`; la app principal no muestra nada de debug.
 - **Festejo:** récords con el dibujo del equivalente (elefante, lancha, heladera...) y fuegos artificiales, configurable.
 - **Resumen final:** volumen total y equivalencia divertida ("levantaste el equivalente a ...").
 - **Rest Timer automático:** al completar una serie de trabajo la card pasa a modo descanso (sólo timer, `-15s`, `+15s` y `Saltar descanso`); al saltarlo o terminar avanza a la serie siguiente. No se muestra timer cuando no hay descanso.

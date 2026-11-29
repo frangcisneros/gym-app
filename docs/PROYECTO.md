@@ -596,4 +596,12 @@ Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 
 - Los GIF de los 6 ejercicios nuevos reutilizan animaciones existentes (placeholder); reemplazar cuando haya arte.
 - El orden sugerido se prueba por dominio; en UI se verifica al terminar una sesión con ejercicios hechos en otro orden.
 - `dev` y `prod` comparten código y Room schema; cambiar el schema requiere migración para `prod` (los datos reales). `dev` puede borrarse y reinstalarse.
+
+### Addendum 2026-11-29 (pedido del usuario)
+
+- **Producción sin debug:** el card "Debug: Simulador de días" quedó detrás de `BuildConfig.FLAVOR == "dev"` (igual que *Datos demo*). La app principal se reinstaló limpia: onboarding pendiente, 38 ejercicios, 6 rutinas, 2 grupos y **0 sesiones**.
+- **Guardar entreno libre como rutina:** al finalizar una sesión con `routineId == null`, después del resumen aparece el diálogo *¿Guardar como rutina?* con nombre editable ("Entreno libre dd/MM"); guarda una rutina nueva con los ejercicios en el orden en que se completaron, sus series efectivas y calentamientos (probado E2E en dev: creó "Entreno libre 28/11" y quedó en la lista).
+- **Fix:** un entreno libre sin ejercicios no tenía botón visible para agregar el primero (sólo el carrusel, que no se muestra vacío); ahora aparece *Agregar ejercicio* en el centro.
+
+![Diálogo guardar entreno libre](img/guardar-entreno-libre.png)
 - **Addendum 2026-11-29 (pedido del usuario):** se agregó "Saltear calentamiento" (borra los calentamientos pendientes y enfoca la primera efectiva), se reacomodó la card para que ocupe la altura con contenido más grande repartido (sin hueco vacío) y el carrusel quedó fijo abajo. Verificado en el Motorola Edge 60 Pro por ADB: banner "🔥 Calentamientos pendientes — Saltear" y tras tocar Saltear quedó en `Serie 1 de 8` con la sugerencia `85 kg × 7`.

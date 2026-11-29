@@ -624,7 +624,8 @@ fun SettingsScreen(
             }
         }
 
-        item {
+        if (BuildConfig.FLAVOR == "dev") {
+            item {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -647,6 +648,7 @@ fun SettingsScreen(
                         OutlinedButton(onClick = { viewModel.resetDebugDay() }) { Text("Reset") }
                     }
                 }
+            }
             }
         }
 

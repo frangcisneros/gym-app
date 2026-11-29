@@ -22,6 +22,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +31,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -234,6 +236,44 @@ fun GymApp(viewModel: GymViewModel) {
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.dismissOrderSuggestion() }) {
+                    Text(if (isEs) "Ahora no" else "Not now")
+                }
+            }
+        )
+    }
+
+    val freePrompt = state.freeWorkoutSavePrompt
+    if (state.lastFinishedSummary == null && state.orderSuggestion == null && freePrompt != null) {
+        var freeRoutineName by remember(freePrompt) { mutableStateOf(freePrompt.defaultName) }
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissFreeWorkoutSavePrompt() },
+            title = { Text(if (isEs) "¿Guardar como rutina?" else "Save as routine?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (isEs) {
+                            "Terminaste un entreno libre. Podés guardarlo como rutina con los ${freePrompt.items.size} ejercicios y las series que hiciste."
+                        } else {
+                            "You finished a free workout. Save it as a routine with its ${freePrompt.items.size} exercises and sets?"
+                        },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    OutlinedTextField(
+                        value = freeRoutineName,
+                        onValueChange = { freeRoutineName = it },
+                        singleLine = true,
+                        label = { Text(if (isEs) "Nombre de la rutina" else "Routine name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.saveFreeWorkoutAsRoutine(freeRoutineName) }) {
+                    Text(if (isEs) "Guardar rutina" else "Save routine")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissFreeWorkoutSavePrompt() }) {
                     Text(if (isEs) "Ahora no" else "Not now")
                 }
             }
