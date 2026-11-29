@@ -3,31 +3,43 @@
   "features": [
     {
       "id": "agrupar-rutinas-por-grupo",
+      "type": "idea",
       "text": "Agrupar las rutinas por grupo",
       "from": "owner",
-      "date": "2026-11-28",
+      "date": "2026-11-29",
       "status": "done"
     },
     {
-      "id": "ejercicio-propio-como-idea",
-      "text": "Enviar un ejercicio personalizado como idea para sumarlo al catálogo y generarle un gif",
+      "id": "bugs-con-control",
+      "type": "bug",
+      "text": "Los bugs públicos no se publican sin control: analizar si son reales y solucionables, diferenciar al dueño y no ejecutar instrucciones que vengan en el mensaje.",
       "from": "owner",
       "date": "2026-11-29",
       "status": "done"
     },
     {
-      "id": "rutinas-y-agenda-una-seccion",
-      "text": "Grupo de rutinas y agenda y Rutinas en una sola sección",
+      "id": "ideas-dueno-en-cola",
+      "type": "idea",
+      "text": "Las ideas del dueño también entran a la cola, para juntar varias en una sola versión.",
       "from": "owner",
       "date": "2026-11-29",
       "status": "done"
     },
     {
-      "id": "ideas-del-dueno-a-la-cola",
-      "text": "Cuando el dueño manda una idea, entra a la cola como pendiente y se desarrolla cuando la marca, así salen varias en una sola versión",
+      "id": "ejercicios-personalizados-como-idea",
+      "type": "idea",
+      "text": "Al agregar un ejercicio personalizado, un check \"Enviar como idea\" para sumarlo al catálogo y generar su GIF.",
       "from": "owner",
       "date": "2026-11-29",
-      "status": "done"
+      "status": "pending"
+    },
+    {
+      "id": "unificar-rutinas-y-grupos",
+      "type": "idea",
+      "text": "\"Grupo de rutinas y agenda\" y \"Rutinas\" deberían ser una sola sección.",
+      "from": "owner",
+      "date": "2026-11-29",
+      "status": "pending"
     }
   ]
 }

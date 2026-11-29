@@ -40,7 +40,7 @@ import java.net.URL
 
 private const val FEATURES_URL = "https://raw.githubusercontent.com/frangcisneros/gym-app/main/feedback/features.json"
 
-private data class FeatureRequest(val id: String, val text: String, val from: String, val date: String)
+private data class FeatureRequest(val id: String, val text: String, val from: String, val date: String, val type: String)
 
 private suspend fun loadFeatures(): List<FeatureRequest> = withContext(Dispatchers.IO) {
     val connection = (URL(FEATURES_URL + "?t=" + System.currentTimeMillis()).openConnection() as HttpURLConnection).apply {
@@ -57,7 +57,8 @@ private suspend fun loadFeatures(): List<FeatureRequest> = withContext(Dispatche
                 id = item.optString("id"),
                 text = item.optString("text"),
                 from = item.optString("from", "anon"),
-                date = item.optString("date")
+                date = item.optString("date"),
+                type = item.optString("type", "idea")
             )
         }
     } finally {
@@ -106,15 +107,15 @@ fun FeaturesScreen(isEs: Boolean) {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = if (isEs) "Features pedidas" else "Requested features",
+                        text = if (isEs) "Pedidos" else "Requests",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = if (isEs) {
-                            "Lo que pidió el resto. Marcá las que querés y el agente las desarrolla apenas mandás la orden."
+                            "Bugs e ideas del resto y tuyas. Los bugs públicos no se tocan hasta que los marques; el agente los desarrolla apenas mandás la orden."
                         } else {
-                            "What others asked for. Tick the ones you want and the agent builds them as soon as you send the order."
+                            "Bugs and ideas from everyone. Public bugs wait for you to tick them; the agent builds them as soon as you send the order."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -165,6 +166,11 @@ fun FeaturesScreen(isEs: Boolean) {
                         }
                     )
                     Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                        Text(
+                            text = if (item.type == "bug") "BUG" else "IDEA",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
                         Text(item.text, style = MaterialTheme.typography.bodyMedium)
                         Text(
                             item.from + " · " + item.date,

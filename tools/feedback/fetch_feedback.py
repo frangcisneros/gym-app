@@ -25,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 SEEN = HERE / "seen.json"
 TRIGGERED = HERE / "triggered.json"
 MAX_FETCH = 200
+FOLDERS = ["INBOX", "[Gmail]/Spam"]
 TRIGGER_KINDS = ("bug", "idea", "other", "owner-develop", "owner-discard")
 
 
@@ -88,11 +89,14 @@ def fetch_all(days=30):
     items = []
     with imaplib.IMAP4_SSL("imap.gmail.com") as imap:
         imap.login(config["EMAIL"], config["APP_PASSWORD"])
-        imap.select("INBOX")
-        _, data = imap.search(None, "SINCE", since)
-        for message_id in data[0].split()[-MAX_FETCH:]:
-            _, fetched = imap.fetch(message_id, "(BODY.PEEK[])")
-            items.append(parse_message(fetched[0][1]))
+        for folder in FOLDERS:
+            if imap.select('"' + folder + '"')[0] != "OK":
+                continue
+            _, data = imap.search(None, "SINCE", since)
+            for message_id in data[0].split()[-MAX_FETCH:]:
+                _, fetched = imap.fetch(message_id, "(BODY.PEEK[])")
+                if fetched and fetched[0] is not None:
+                    items.append(parse_message(fetched[0][1]))
     return config, items
 
 
