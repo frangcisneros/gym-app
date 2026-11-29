@@ -446,5 +446,15 @@ class SeedCatalogTest {
         override suspend fun deleteAllGoals() {}
         override suspend fun deleteAllPrescriptions() {}
         override suspend fun deleteAllSubstitutions() {}
+
+        override suspend fun deleteAllRoutineGroups() {
+            routineGroups.clear()
+            routineGroupSlots.clear()
+        }
+
+        override suspend fun deleteAllRoutines() {
+            routines.clear()
+            routineExercises.clear()
+        }
     }
 }
