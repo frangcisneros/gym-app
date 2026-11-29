@@ -12,3 +12,10 @@ local.properties
 
 __pycache__/
 *.pyc
+
+# Firma de release y credenciales locales (nunca al repo)
+keystore.properties
+app/keystore/
+tools/feedback/.env
+tools/feedback/seen.json
+tools/feedback/triggered.json

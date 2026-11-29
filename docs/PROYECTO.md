@@ -626,3 +626,11 @@ Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 
 - **Ajuste posterior (2026-11-29):** la app **dev** ahora se instala **siempre limpia** (sin rutinas ni historial) y los datos dummies se cargan a demanda desde Ajustes → *Datos dummies*; *Dejar todo limpio* borra historial, rutinas y grupos (queda sólo el catálogo). La prod no cambia. Verificación: dev recién instalada con 0 rutinas/0 grupos/0 sesiones; tras *Cargar datos dummies* quedó 6 rutinas / 2 grupos / 24 sesiones / 468 series; tras *Dejar todo limpio* volvió a 0/0/0.
 
 ![Diálogo guardar entreno libre](img/guardar-entreno-libre.png)
+
+### Addendum 2026-11-29 (feedback + releases)
+
+- **Feedback en la app:** Ajustes → *Enviar feedback* (bug/idea/otro, contacto opcional). POST a Web3Forms con mensaje, versión, modelo de teléfono e idioma; llega a `gymappfeedback@gmail.com`.
+- **Modo dueño:** una sola APK; en Ajustes se pega el código secreto (`ownerToken` de `keystore.properties`) y aparecen el panel *Features pedidas* y el disparo instantáneo. La release pública no lleva el código.
+- **Agente de feedback:** automatizaciones de OpenCode con corrida diaria 09:00 y disparo cada 2 minutos para pedidos del dueño; runbook completo en [`FEEDBACK.md`](FEEDBACK.md).
+- **Releases firmadas:** keystore local + `keystore.properties` (ignorados por git), `versionCode` derivado de `version.txt`, publicación con `tools/release/publish.ps1` a GitHub Releases e instalación/actualización con Obtainium.
+- **Verificación:** 189 tests OK; `assembleProdDebug`, `assembleOwnerDebug`, `assembleProdRelease` y `assembleOwnerRelease` OK.

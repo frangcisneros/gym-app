@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.GoalTargetScope
 import com.gymapp.data.GoalType
+import com.gymapp.data.OwnerMode
 import com.gymapp.domain.WorkoutMath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -366,7 +367,8 @@ private fun AddGoalDialog(
 @Composable
 fun SettingsScreen(
     state: GymUiState,
-    viewModel: GymViewModel
+    viewModel: GymViewModel,
+    onOpenFeatures: () -> Unit = {}
 ) {
     val lang = state.language
     val isEs = lang == AppLanguage.ES
@@ -378,6 +380,9 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var backupStatus by remember { mutableStateOf<String?>(null) }
+    var showFeedback by remember { mutableStateOf(false) }
+    var ownerToken by remember { mutableStateOf(OwnerMode.token(context)) }
+    var ownerDraft by remember { mutableStateOf(ownerToken) }
     var pendingImportJson by remember { mutableStateOf<String?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -571,6 +576,91 @@ fun SettingsScreen(
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
+                        text = if (isEs) "Modo dueño" else "Owner mode",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isEs) {
+                            "Código secreto para el panel de features y el disparo instantáneo del agente. Vacío = app pública."
+                        } else {
+                            "Secret code for the features panel and the instant agent trigger. Empty = public app."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = ownerDraft,
+                            onValueChange = { ownerDraft = it },
+                            modifier = Modifier.weight(1f),
+                            label = { Text(if (isEs) "Código" else "Code") }
+                        )
+                        OutlinedButton(onClick = {
+                            OwnerMode.setToken(context, ownerDraft)
+                            ownerToken = ownerDraft.trim()
+                        }) {
+                            Text(if (isEs) "Guardar" else "Save")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (ownerToken.isNotBlank()) {
+            item {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = if (isEs) "Features pedidas" else "Requested features",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (isEs) {
+                                "Cola de lo que pidió el resto: marcá y desarrollá, o descartá."
+                            } else {
+                                "Queue of what others asked for: tick and develop, or discard."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(onClick = onOpenFeatures) {
+                            Text(if (isEs) "Abrir cola" else "Open queue")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (isEs) "Feedback" else "Feedback",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isEs) {
+                            "Contame un bug, una idea o lo que te falte. Llega directo al correo del proyecto y se revisa todos los días."
+                        } else {
+                            "Tell me about a bug, an idea or what is missing. It goes straight to the project inbox and is reviewed daily."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(onClick = { showFeedback = true }) {
+                        Text(if (isEs) "Enviar feedback" else "Send feedback")
+                    }
+                }
+            }
+        }
+
+        item {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
                         text = if (isEs) "Backup" else "Backup",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
@@ -682,6 +772,10 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showFeedback) {
+        FeedbackDialog(isEs = isEs, onDismiss = { showFeedback = false })
     }
 
     pendingImportJson?.let { json ->

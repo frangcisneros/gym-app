@@ -6,8 +6,11 @@
 
 | App | Package | Para qué | Datos al instalar | Actualizar |
 | --- | --- | --- | --- | --- |
-| **GymApp** (prod) | `com.gymapp` | Uso diario en el gimnasio | Onboarding pendiente; catálogo 38, tus 6 rutinas y grupos 4/5 días; **0 sesiones**. Sin nada de debug. | `adb install -r` (mismo package): **conserva todos los datos**. |
+| **GymApp** (prod) | `com.gymapp` | Uso diario y release pública | Onboarding pendiente; catálogo 38, tus 6 rutinas y grupos 4/5 días; **0 sesiones**. Sin nada de debug. | Obtainium / `adb install -r`: **conserva los datos**. |
 | **GymApp Dev** (dev) | `com.gymapp.dev` | Desarrollo y pruebas | **Limpia**: sólo catálogo, sin rutinas ni historial. Tiene el botón **Cargar datos dummies**. | Reinstalar limpiando (ver §2): no importa perder datos. |
+Modo dueño: en Ajustes se pega el código secreto y la misma app suma el panel **Features pedidas** y el disparo instantáneo del agente.
+
+Feedback, agente diario, firma y releases: [`FEEDBACK.md`](FEEDBACK.md).
 
 ## 2. Comandos
 
