@@ -45,6 +45,18 @@ class RoutineGroupingTest {
     }
 
     @Test
+    fun emptyGroupStaysVisibleSoItCanBeActivatedOrDeleted() {
+        val sections = groupRoutinesByGroup(
+            routines = listOf(routine(1)),
+            groups = listOf(group(10, 1 to 1L), RoutineGroupWithSlots(RoutineGroupEntity(id = 20, name = "Grupo 20"), emptyList())),
+            activeGroupId = null
+        )
+
+        assertEquals(listOf(10L, 20L), sections.map { it.first?.group?.id })
+        assertEquals(emptyList<RoutineWithExercises>(), sections[1].second)
+    }
+
+    @Test
     fun routinesOrderedByFirstScheduledDayInsideTheGroup() {
         val routines = listOf(routine(1), routine(2))
         val sections = groupRoutinesByGroup(routines, listOf(group(10, 3 to 1L, 1 to 2L)), null)

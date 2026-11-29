@@ -14,6 +14,13 @@
       "from": "owner",
       "date": "2026-11-29",
       "status": "done"
+    },
+    {
+      "id": "rutinas-y-agenda-una-seccion",
+      "text": "Grupo de rutinas y agenda y Rutinas en una sola sección",
+      "from": "owner",
+      "date": "2026-11-29",
+      "status": "done"
     }
   ]
 }

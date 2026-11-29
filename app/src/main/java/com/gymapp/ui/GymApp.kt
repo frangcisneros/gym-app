@@ -49,7 +49,6 @@ enum class AppDestination {
     EXERCISES,
     ACTIVE_WORKOUT,
     ROUTINE_BUILDER,
-    ROUTINE_GROUPS,
     ROUTINES,
     HISTORY,
     GOALS_NOTES,
@@ -107,8 +106,7 @@ fun GymApp(viewModel: GymViewModel) {
                         AppDestination.ACTIVE_WORKOUT -> state.activeWorkout?.title
                             ?: (if (isEs) "Entreno" else "Workout")
                         AppDestination.ROUTINE_BUILDER -> if (isEs) "Crear Rutina" else "Routine Builder"
-                        AppDestination.ROUTINE_GROUPS -> if (isEs) "Grupos y Agenda" else "Routine Groups"
-                        AppDestination.ROUTINES -> if (isEs) "Rutinas" else "Routines"
+                        AppDestination.ROUTINES -> if (isEs) "Rutinas y Agenda" else "Routines & Schedule"
                         AppDestination.HISTORY -> if (isEs) "Historial y Gráficos" else "History & Charts"
                         AppDestination.GOALS_NOTES -> if (isEs) "Objetivos y Notas" else "Goals & Notes"
                         AppDestination.SETTINGS -> if (isEs) "Ajustes" else "Settings"
@@ -190,14 +188,6 @@ fun GymApp(viewModel: GymViewModel) {
                         destination = AppDestination.ROUTINES
                     },
                     editingRoutineId = editingRoutineId.takeIf { it > 0L }
-                )
-                AppDestination.ROUTINE_GROUPS -> RoutineGroupsScreen(
-                    state = state,
-                    viewModel = viewModel,
-                    onOpenRoutineBuilder = {
-                        editingRoutineId = 0L
-                        destination = AppDestination.ROUTINE_BUILDER
-                    }
                 )
                 AppDestination.ROUTINES -> RoutinesScreen(
                     state = state,

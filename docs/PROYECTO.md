@@ -118,7 +118,7 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **Calentamiento automático por % (v6)**: rampa 45/70/85 % (compuestos) o 55 % (aislados) al iniciar la sesión, redondeada al escalón del equipo, si no hay calentamientos recordados.
 - **Backup (v6)**: exportar/importar toda la base en JSON versionado desde Ajustes, con confirmación destructiva.
 - **Rutinas editables (v7.1)**: pantalla `Rutinas` (Home → Rutinas) con Iniciar, Editar, Sesión corta, Vaciar ejercicios y Borrar; el builder en modo edición precarga nombre y ejercicios y guarda con el mismo id, así que el historial y las comparaciones se mantienen. Borrar/vaciar no toca sesiones pasadas (cada una guarda nombre y series).
-- **Semanas de 3/4/5 días**: en Grupos y Agenda, cada grupo tiene "Semana corta (feriado): 3/4/5 días", que crea una variante del mismo split sobre los primeros días abiertos; en Home se cambia el grupo activo con chips.
+- **Semanas de 3/4/5 días**: en Rutinas y Agenda, cada grupo tiene "Semana corta (feriado): 3/4/5 días", que crea una variante del mismo split sobre los primeros días abiertos; en Home se cambia el grupo activo con chips.
 - **Flujo de series claro (v7.1)**: la pill siguiente ya no agrega series (se oculta en la última); se agrega con `+ Serie` explícito o con `Serie extra` al terminar el ejercicio. Al completar todas las series la card se pinta verde con "Ejercicio terminado", `Siguiente ejercicio` y `Serie extra`.
 - **Modo calentamiento**: el pill `Calent.` es un modo; mientras está prendido, las series que se hacen se cargan como calentamiento (y se agregan automáticamente al seguir); al apagarlo vuelven a ser efectivas.
 - **Saltear calentamiento**: cuando hay calentamientos pendientes y series efectivas por hacer, aparece un banner "🔥 Calentamientos pendientes — Saltear" que borra los calentamientos no hechos y enfoca la primera serie efectiva.
@@ -136,7 +136,7 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **Historial**: sesiones expandibles, volumen por músculo, PRs, gráficos por ejercicio con selección múltiple.
 - **Ejercicios**: búsqueda ES/EN, filtro por músculo, GIF, detalle con gráfico de progreso, alta de ejercicios propios.
 - **Rutinas**: creación guiada por músculo y preset de orden, creación/borrado, gráficos de los ejercicios de una rutina.
-- **Grupos y agenda**: split semanal, días de apertura, overrides.
+- **Rutinas y Agenda**: una sola sección con split semanal, rutinas de cada grupo, días de apertura y overrides.
 - **Objetivos y notas**: objetivos por ejercicio/rutina y notas de sesión.
 - **Ajustes**: idioma, toggles de entrenamiento (auto-avance, memoria de calentamientos, sugerencias de progresión, calentamiento por %, festejos), equipamiento (peso de barra y escalones), backup (exportar/importar), días del gym.
 
@@ -417,7 +417,7 @@ Verificado en el emulador `gym_default` (visual + ADB) y en Motorola Edge 60 Pro
 - [x] Al completar todas las series del ejercicio el foco pasa al siguiente y el carrusel marca `3/3`.
 - [x] Migración **4→5** real: se instaló el APK v4, se completó onboarding + 1 sesión (1 efectiva + 1 calentamiento), se instaló v5 encima y abrió sin crash conservando datos (onboarding, historial, 600 kg, calentamiento y oportunidad de recordar calentamientos).
 - [x] Base migrada verificada con `tools/e2e/check_migration.py`: `user_version=5`, columnas nuevas presentes, toggles en 1, rutinas viejas con `warmupSets=0`, series y volumen intactos.
-- [x] Regresión visual: Home, Historial/gráficos, detalle de ejercicio con PR y gráfico, Grupos y Agenda, Objetivos y Notas, Ajustes.
+- [x] Regresión visual: Home, Historial/gráficos, detalle de ejercicio con PR y gráfico, Rutinas y Agenda, Objetivos y Notas, Ajustes.
 - [x] `./gradlew testDebugUnitTest assembleDebug` OK: **71 tests, 0 fallos** (3 nuevos: numeración de series/calentamientos, cálculo de series planificadas y migración 4→5).
 
 ### Evidencia visual

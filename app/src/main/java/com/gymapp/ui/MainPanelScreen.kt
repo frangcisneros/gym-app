@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ShowChart
@@ -205,7 +204,7 @@ fun MainPanelScreen(
                                 ScheduleStatus.GYM_CLOSED_TODAY -> if (isEs) "Gym cerrado" else "Gym closed"
                                 ScheduleStatus.NO_ACTIVE_GROUP -> if (isEs) "Sin grupo" else "No group"
                             }
-                            AssistChip(onClick = { onNavigate(AppDestination.ROUTINE_GROUPS) }, label = { Text(statusLabel) })
+                            AssistChip(onClick = { onNavigate(AppDestination.ROUTINES) }, label = { Text(statusLabel) })
                         }
                     }
 
@@ -315,36 +314,7 @@ fun MainPanelScreen(
             }
         }
 
-        // Card 1.5: Rutinas (editar / vaciar / borrar)
-        item {
-            ElevatedCard(
-                onClick = { onNavigate(AppDestination.ROUTINES) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.FitnessCenter, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (isEs) "Rutinas" else "Routines",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Text(
-                        text = if (isEs) {
-                            "${state.routines.size} rutinas • creá, editá, vaciá o borrá sin perder el historial"
-                        } else {
-                            "${state.routines.size} routines • create, edit, clear or delete without losing history"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        // Card 2: Routine Groups & Weekly Schedule
+        // Card 1.5: Rutinas y Agenda (grupos, semana y rutinas en una sola pantalla)
         item {
             val activeGroup = state.routineGroups.firstOrNull {
                 it.group.id == state.preferences.activeRoutineGroupId
@@ -352,7 +322,7 @@ fun MainPanelScreen(
             val dayInitials = if (isEs) listOf("L", "M", "X", "J", "V", "S", "D") else listOf("M", "T", "W", "T", "F", "S", "S")
 
             ElevatedCard(
-                onClick = { onNavigate(AppDestination.ROUTINE_GROUPS) },
+                onClick = { onNavigate(AppDestination.ROUTINES) },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -365,7 +335,7 @@ fun MainPanelScreen(
                             Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (isEs) "Grupos de Rutinas y Agenda" else "Routine Groups & Schedule",
+                                text = if (isEs) "Rutinas y Agenda" else "Routines & Schedule",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
