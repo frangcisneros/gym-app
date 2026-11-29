@@ -14,7 +14,7 @@ Lista completa de lo que hace la app. Para el estado técnico ver [PROYECTO.md](
 - **Semana real:** si te salteás una sesión, la app pregunta si no fuiste o te olvidaste y ofrece 3 planes de recuperación; si repetís un orden distinto avisa y ofrece guardarlo; los reemplazos repetidos se pueden hacer permanentes.
 - **Inteligencia de rutina:** avisos de redundancia/cobertura por patrón y ángulo (con explicación), récords con festejo configurable, volumen semanal por músculo y sugerencia de descarga.
 - **Comodidad:** modo sesión corta (30 min) y notificación de descanso con cronómetro y acciones.
-- **Rutinas gestionables:** pantalla dedicada para iniciar, editar, vaciar o borrar rutinas sin perder el historial, y semanas de 3/4/5 días para feriados con cambio de grupo activo en un toque.
+- **Rutinas gestionables:** pantalla dedicada para iniciar, editar, vaciar o borrar rutinas sin perder el historial, con la lista agrupada por grupo (el activo primero y las sueltas al final), y semanas de 3/4/5 días para feriados con cambio de grupo activo en un toque.
 - **Sesión clara:** la card termina en verde con "Ejercicio terminado" y botones explícitos (siguiente / serie extra), modo calentamiento continuo, peso/reps guía en gris y RIR aprendido.
 - **Entreno libre → rutina:** si terminás un entreno libre, te ofrece guardarlo como rutina con los ejercicios y series que hiciste (nombre editable).
 - **Festejo:** récords con el dibujo del equivalente (elefante, lancha, heladera...) y fuegos artificiales, configurable.

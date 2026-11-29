@@ -32,8 +32,8 @@ import kotlinx.coroutines.launch
 private val kinds = listOf("bug", "idea", "other")
 
 @Composable
-fun FeedbackDialog(isEs: Boolean, onDismiss: () -> Unit) {
-    var kind by remember { mutableStateOf("bug") }
+fun FeedbackDialog(isEs: Boolean, initialKind: String = "bug", onDismiss: () -> Unit) {
+    var kind by remember { mutableStateOf(initialKind) }
     var message by remember { mutableStateOf("") }
     var contact by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
@@ -112,8 +112,12 @@ fun FeedbackDialog(isEs: Boolean, onDismiss: () -> Unit) {
         confirmButton = {
             if (configured && !sent) {
                 Button(
-                    enabled = message.isNotBlank() && !sending,
+                    enabled = !sending,
                     onClick = {
+                        if (message.isBlank()) {
+                            status = if (isEs) "Escribí un mensaje primero." else "Write a message first."
+                            return@Button
+                        }
                         sending = true
                         status = null
                         scope.launch {

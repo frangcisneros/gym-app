@@ -56,9 +56,12 @@ object FeedbackSender {
             }
             try {
                 connection.outputStream.use { it.write(body.toString().toByteArray()) }
-                val response = connection.inputStream.bufferedReader().use { it.readText() }
-                check(connection.responseCode in 200..299 && response.contains("\"success\":true")) {
-                    "HTTP " + connection.responseCode
+                val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
+                val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                check(connection.responseCode in 200..299) { "HTTP " + connection.responseCode }
+                val json = runCatching { JSONObject(response) }.getOrNull()
+                check(json?.optBoolean("success") == true) {
+                    json?.optString("message").orEmpty().ifBlank { "No se pudo enviar" }
                 }
             } finally {
                 connection.disconnect()

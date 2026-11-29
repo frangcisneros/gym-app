@@ -1,4 +1,12 @@
 {
   "updated": "2026-11-28",
-  "features": []
+  "features": [
+    {
+      "id": "agrupar-rutinas-por-grupo",
+      "text": "Agrupar las rutinas por grupo",
+      "from": "owner",
+      "date": "2026-11-28",
+      "status": "done"
+    }
+  ]
 }

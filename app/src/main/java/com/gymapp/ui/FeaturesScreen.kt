@@ -71,6 +71,7 @@ fun FeaturesScreen(isEs: Boolean) {
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var status by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var showRequest by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val ownerToken = OwnerMode.token(LocalContext.current)
 
@@ -130,6 +131,9 @@ fun FeaturesScreen(isEs: Boolean) {
                         OutlinedButton(onClick = { scope.launch { refresh() } }, enabled = !loading) {
                             Text(if (isEs) "Actualizar" else "Refresh")
                         }
+                        OutlinedButton(onClick = { showRequest = true }) {
+                            Text(if (isEs) "Pedir feature" else "Request feature")
+                        }
                     }
                     status?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -174,5 +178,9 @@ fun FeaturesScreen(isEs: Boolean) {
                 }
             }
         }
+    }
+
+    if (showRequest) {
+        FeedbackDialog(isEs = isEs, initialKind = "idea", onDismiss = { showRequest = false })
     }
 }
