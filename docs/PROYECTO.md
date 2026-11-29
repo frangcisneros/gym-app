@@ -633,4 +633,4 @@ Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 
 - **Modo dueño:** una sola APK; en Ajustes se pega el código secreto (`ownerToken` de `keystore.properties`) y aparecen el panel *Features pedidas* y el disparo instantáneo. La release pública no lleva el código.
 - **Agente de feedback:** automatizaciones de OpenCode con corrida diaria 09:00 y disparo cada 2 minutos para pedidos del dueño; runbook completo en [`FEEDBACK.md`](FEEDBACK.md).
 - **Releases firmadas:** keystore local + `keystore.properties` (ignorados por git), `versionCode` derivado de `version.txt`, publicación con `tools/release/publish.ps1` a GitHub Releases e instalación/actualización con Obtainium.
-- **Verificación:** 189 tests OK; `assembleProdDebug`, `assembleOwnerDebug`, `assembleProdRelease` y `assembleOwnerRelease` OK.
+- **Verificación:** 189 tests OK; `assembleProdDebug` y `assembleProdRelease` OK; feedback probado E2E desde la release en un emulador (llegó el mail con versión, dispositivo e idioma).
