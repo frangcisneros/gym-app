@@ -21,6 +21,13 @@
       "from": "owner",
       "date": "2026-11-29",
       "status": "done"
+    },
+    {
+      "id": "ideas-del-dueno-a-la-cola",
+      "text": "Cuando el dueño manda una idea, entra a la cola como pendiente y se desarrolla cuando la marca, así salen varias en una sola versión",
+      "from": "owner",
+      "date": "2026-11-29",
+      "status": "done"
     }
   ]
 }
