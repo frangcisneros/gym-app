@@ -31,7 +31,7 @@
       "text": "Al agregar un ejercicio personalizado, un check \"Enviar como idea\" para sumarlo al catálogo y generar su GIF.",
       "from": "owner",
       "date": "2026-11-29",
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "unificar-rutinas-y-grupos",
@@ -39,7 +39,7 @@
       "text": "\"Grupo de rutinas y agenda\" y \"Rutinas\" deberían ser una sola sección.",
       "from": "owner",
       "date": "2026-11-29",
-      "status": "pending"
+      "status": "done"
     }
   ]
 }
