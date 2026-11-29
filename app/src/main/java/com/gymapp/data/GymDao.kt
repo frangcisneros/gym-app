@@ -334,4 +334,10 @@ interface GymDao {
 
     @Query("DELETE FROM exercise_substitutions")
     suspend fun deleteAllSubstitutions()
+
+    @Query("DELETE FROM routine_groups")
+    suspend fun deleteAllRoutineGroups()
+
+    @Query("DELETE FROM routines")
+    suspend fun deleteAllRoutines()
 }

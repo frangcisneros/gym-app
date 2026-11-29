@@ -38,35 +38,48 @@ MVVM en un solo módulo.
 ```
 app/src/main/java/com/gymapp/
   MainActivity.kt            -> setContent { GymTheme { GymApp(vm) } }
-  GymApplication.kt          -> crea la DB
+  GymApplication.kt          -> crea la DB; en flavor dev siembra datos demo
   data/
-    Entities.kt              -> entidades Room + enums
+    Entities.kt              -> entidades Room + enums (DB v7)
     GymDao.kt                -> consultas y transacciones
-    GymDatabase.kt           -> versión 4, migraciones, seed
-    SeedCatalog.kt           -> catálogo de ejercicios y rutinas iniciales
+    GymDatabase.kt           -> versión 7, migraciones 2->7 y seed
+    SeedCatalog.kt           -> catálogo (38) + rutinas del usuario + grupos 4/5 días
+    DevDemoSeeder.kt         -> 6 semanas de historial falso (sólo flavor dev)
+    BackupRepository.kt / BackupCodec.kt -> export/import JSON versionado
     AppClock.kt              -> reloj lógico (debug day offset)
     GymTypeConverters.kt
   domain/                    -> lógica pura y testeada
-    WorkoutMath.kt           -> 1RM, volumen, duración, discos
+    WorkoutMath.kt           -> 1RM, volumen, duración, discos, posición de serie
     VolumeCalculator.kt      -> volumen por músculo
-    RoutineOrderer.kt        -> presets de orden de rutina
+    RoutineOrderer.kt        -> presets de orden y entidades desde el builder
     AdaptiveScheduler.kt     -> agenda semanal adaptativa
     AlternativeExerciseEngine.kt
     GoalEvaluator.kt
     PrDetector.kt
-    SessionComparison.kt     -> (nuevo) comparación contra sesión anterior
-    VolumeFunFacts.kt        -> (nuevo) equivalencias graciosas del volumen
+    SessionComparison.kt     -> comparación contra sesión anterior
+    ProgressionEngine.kt     -> doble progresión (3 estados)
+    WarmupPlanner.kt         -> rampa de calentamiento por %
+    OrderMemory.kt           -> orden real vs rutina
+    MissedDayPlanner.kt      -> planes A/B/C de recuperación
+    SubstitutionMemory.kt    -> sustitutos repetidos -> permanente
+    PatternCoverage.kt       -> cobertura/redundancia por slot
+    WeeklyVolumeAdvisor.kt   -> volumen semanal y descarga
+    ShortSessionPlanner.kt   -> sesión corta
+    VolumeFunFacts.kt        -> equivalencias con emoji (elefante, lancha, ...)
   ui/
-    GymApp.kt                -> navegación + resumen al finalizar
+    GymApp.kt                -> navegación + resumen + diálogos (orden, entreno libre)
     GymViewModel.kt          -> estado único (GymUiState) y acciones
-    WorkoutScreen.kt         -> sesión activa
+    WorkoutScreen.kt         -> sesión activa (card, descanso, series, carrusel)
     MainPanelScreen.kt       -> home / onboarding
-    HistoryScreen.kt         -> historial y gráficos
+    HistoryScreen.kt         -> historial, récords y gráficos
     ExercisesScreen.kt       -> catálogo
     ExerciseGif.kt           -> miniatura + detalle de ejercicio
-    ProgressChart.kt         -> (nuevo) gráfico reutilizable por ejercicio
-    RoutineBuilderScreen.kt
-    RoutineGroupsScreen.kt
+    ProgressChart.kt         -> gráfico reutilizable por ejercicio
+    RoutinesScreen.kt        -> gestión de rutinas (editar/vaciar/borrar)
+    RoutineBuilderScreen.kt  -> crear/editar con orden manual o preset
+    RoutineGroupsScreen.kt   -> grupos, agenda y variantes 3/4/5 días
+    Celebration.kt           -> emoji bailando + fuegos artificiales
+    RestTimerNotifications.kt-> notificación de descanso con acciones
     GoalsAndSettingsScreens.kt
     Theme.kt                 -> GymColors
 ```
@@ -97,7 +110,10 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 ## 5. Funcionalidades actuales
 
 - **Home**: rutina sugerida según agenda, grupos semanales, estado (al día / recuperable / descanso), inicio de rutina o entreno libre.
-- **Sesión activa**: card enfocada con **una serie por vez**. Pills en una fila: `Serie anterior` (oculta en la primera serie), `Serie X de Y` (para calentamiento: `Calent. X de Y`, numeración aparte), `Serie siguiente` (en la última dice `+ Serie` y agrega una), `Calent.` (marca/desmarca la serie actual) y el check OK. Debajo: DESCANSO, PESO y REPS grandes con "serie ant" y "sesión ant", y la fila `Fallo` + chips de `RIR` (0/1/2/3/4+/—, un toque; 0 equivale a fallo) o, debajo de la card, la fila `Fallo` + `RM` + `Borrar` y los chips de RIR. Arriba de PESO/REPS aparece la **sugerencia de progresión** ("Sugerencia: 62,5 kg × 8 · RIR 2") con `Usar` y descarte. Timer de descanso, RM manual, calculadora de discos y sustitución de ejercicio por máquina ocupada.
+- **Dos apps (flavors)**: `prod` (`com.gymapp`) para uso diario, sin nada de debug, arranca con el onboarding, las 6 rutinas y los grupos sembrados; `dev` (`com.gymapp.dev`, "GymApp Dev") arranca **limpia** (sólo catálogo, sin rutinas ni historial) y tiene en Ajustes **Datos dummies**: *Cargar datos dummies* (rutinas + grupos + 6 semanas de historial falso) y *Dejar todo limpio*. Se instalan y actualizan por separado; `prod` conserva los datos al actualizar y `dev` se instala limpia con `tools/dev/install_dev_clean.ps1`.
+- **Sesión activa**: card enfocada con **una serie por vez**, título + GIF + swap/calculadora. Pills: `Serie anterior`, `Serie X de Y` (calentamiento: `Calent. X de Y`, numeración aparte), `Calent.` (modo calentamiento continuo) y el check **OK**, que es **el único botón para avanzar** (no existe "serie siguiente"). Abajo: PESO/REPS grandes con la sesión anterior en gris (placeholder) y RIR con chips; fila `Fallo`, `RM auto/manual`, `+ Serie` y `Quitar`; banner **Saltar calentamiento** cuando corresponde y **Sugerencia** con `Usar`. Al completar una serie de trabajo la card pasa a **modo descanso**: sólo timer grande, `-15 s`, `+15 s` y `Saltar descanso`; al saltarlo/terminar avanza a la serie siguiente. El carrusel de ejercicios queda fijo abajo, junto a la barra de navegación.
+- **Rutinas reales sembradas**: Push (lunes), Pull (martes), Piernas (jueves) y Full Body (viernes), más Push B/Pull B para la variante de 5 días; grupos **Semana 4 días** (activo) y **Semana 5 días**; gimnasio abierto lun–vie. Catálogo de **38 ejercicios** (se sumaron Pec Deck, Press en Máquina, Lateral en Polea, Tríceps sobre la Cabeza con Soga, Curl en Polea y Aductor en Máquina).
+- **Entreno libre → rutina**: al terminar una sesión libre, después del resumen ofrece **¿Guardar como rutina?** con nombre editable; guarda los ejercicios en el orden en que se hicieron, con sus series efectivas y calentamientos. Si el entreno libre está vacío, hay un botón **Agregar ejercicio** visible.
 - **Orden de sesión (nuevo)**: carrusel de pasados/actual/siguientes con el **tiempo del ejercicio actual** y una card "+" para agregar ejercicio; el orden real se guarda con `completedAt`.
 - **Fin de sesión (nuevo)**: resumen con volumen, series y equivalencia divertida ("levantaste el equivalente a ...").
 - **Sobrecarga progresiva asistida (v6)**: doble progresión por ejercicio; la sesión siguiente precarga lo hecho y muestra "Sugerencia: 62,5 kg × 8 · RIR 2" con `Usar`.
@@ -112,7 +128,7 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **RM doble**: el pill muestra `RM auto <calculado>` siempre y, si hay RM manual, `RM <manual> · auto <calculado>`.
 - **Festejo con dibujos**: el resumen muestra el emoji del equivalente (elefante, lancha, heladera, auto...) bailando con fuegos artificiales; se puede apagar con "Festejos y animaciones".
 - **Día perdido (v7)**: si quedó una sesión pendiente, Home pregunta "no fui / me olvidé / ya lo hice"; si no fuiste ofrece 3 planes de recuperación (frecuencia 2, full body corto o frecuencia 1 con más volumen) con recomendación y costo.
-- **Memoria del orden (v7)**: si cambiaste el orden 2 de las últimas 3 sesiones, al finalizar propone guardarlo en la rutina (con silencio de 4 semanas).
+- **Memoria del orden (v7)**: si la última sesión tuvo un orden distinto, al cerrar el resumen propone guardarlo en la rutina (con silencio de 4 semanas).
 - **Sustitutos por defecto (v7)**: el diálogo de alternativa recuerda cuántas veces usaste ese reemplazo y permite hacerlo permanente en la rutina.
 - **Cobertura de rutina (v7)**: el builder avisa redundancia por patrón/ángulo y sugiere el slot faltante (sólo cuando hay redundancia real).
 - **Récords y festejos (v7)**: panel de PRs en Historial con equivalencias divertidas; toggle "Festejos y animaciones".
@@ -124,7 +140,7 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **Rutinas**: creación guiada por músculo y preset de orden, creación/borrado, gráficos de los ejercicios de una rutina.
 - **Grupos y agenda**: split semanal, días de apertura, overrides.
 - **Objetivos y notas**: objetivos por ejercicio/rutina y notas de sesión.
-- **Ajustes**: idioma, toggles de entrenamiento (auto-avance, memoria de calentamientos, sugerencias de progresión, calentamiento por %), equipamiento (peso de barra y escalones), backup (exportar/importar), días del gym y simulador de días.
+- **Ajustes**: idioma, toggles de entrenamiento (auto-avance, memoria de calentamientos, sugerencias de progresión, calentamiento por %, festejos), equipamiento (peso de barra y escalones), backup (exportar/importar), días del gym; el *Simulador de días* y *Datos demo* sólo aparecen en el flavor **dev**.
 
 ## 6. Reglas de dominio importantes
 
@@ -133,15 +149,15 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **PREV** = última sesión finalizada que contenga ese ejercicio (no la última de la rutina).
 - **Comparación de sesión** = contra la última sesión finalizada de la misma rutina; detecta ausente, distinto orden y sustitución.
 - **Orden real** de ejercicios = los completados primero, ordenados por `completedAt` mínimo; el resto, por orden de creación de sus series (que sigue el `sortOrder` de la rutina).
-- **Descanso** = `routine_exercises.restSeconds` si existe; si no, 90 s. Solo se inicia al completar series **de trabajo** (no calentamiento ni aproximación).
+- **Descanso** = `routine_exercises.restSeconds` si existe; si no, 90 s. Solo se inicia al completar series **de trabajo** (no calentamiento ni aproximación). Mientras corre, la card entra en **modo descanso** (sólo timer, ±15 s y Saltar) y al saltarlo o terminar el timer avanza a la siguiente serie pendiente.
 - **Calentamiento** = grupo aparte: no cuenta para el total de series efectivas configurado en la rutina y el check no dispara descanso.
 - **Series planificadas al iniciar** = `max(defaultSets, series efectivas de la última sesión con ese ejercicio)` para las efectivas + `max(warmupSets de la rutina, calentamientos de la última sesión)` para los calentamientos si `rememberWarmupSets` está ON (si está OFF: solo `warmupSets` de la rutina). Las series de calentamiento se prellenan con los valores de la última sesión, matcheando por grupo (calentamiento con calentamiento, efectiva con efectiva).
-- **Auto-avance** = al tocar OK la serie se completa y el foco pasa a la siguiente serie no completada (o al siguiente ejercicio); si `autoAdvanceOnComplete` está OFF, el foco se queda en la serie.
+- **Auto-avance** = al tocar OK la serie se completa y el foco pasa a la siguiente serie no completada (o al siguiente ejercicio). Si es una serie de trabajo con descanso, el avance queda **pendiente hasta que el descanso se salte o termine**; si `autoAdvanceOnComplete` está OFF, no se avanza automáticamente. No hay botón manual de "serie siguiente": el avance es con OK y con `Saltar descanso`.
 - **RIR** = chips 0/1/2/3/4+/— (1 toque); `—` = sin dato. 0 equivale a fallo (`WorkoutMath.withRir` mantiene `reachedFailure` sincronizado).
 - **Progresión (v6)** = `domain/ProgressionEngine.kt` (puro): objetivo cumplido -> +1 rep; tope del rango -> +escalón y vuelve al piso; no cumplió -> mantiene; fallo de piso 2 sesiones seguidas -> −5 %; incremento > 10 % de la carga -> puente de +1 rep; chip "4+" en todas + objetivo cumplido -> +escalón. El RIR declarado sólo restringe si supera `rirTarget + 1`. `exercise_prescriptions` guarda el target vigente y `failedFloorLastSession`.
 - **Calentamiento automático (v6)** = `domain/WarmupPlanner.kt`: compuestos 45 % x8 / 70 % x5 / 85 % x3; aislados 55 % x8; redondeo al escalón, piso = barra vacía (o escalón), dedupe por peso, máximo 3 y sólo para el primer ejercicio de cada `slot`. Se genera al iniciar la rutina y sólo si no hay calentamientos recordados.
 - **Redondeo de carga** = `ProgressionEngine.roundWeight`: barra desde el peso de barra en múltiplos del escalón; el resto en múltiplos del escalón; nunca por debajo del mínimo del equipo.
-- **Orden sugerido (WP4)** = `OrderMemory`: compara el orden real (por `completedAt`) de las últimas 3 sesiones con el `sortOrder`; si ≥2 repiten el mismo patrón distinto, sugiere guardarlo; descartarlo silencia 28 días (`routines.orderSuggestionDismissedAt`).
+- **Orden sugerido (WP4)** = `OrderMemory`: compara el orden real (por `completedAt`) de la última sesión con el `sortOrder`; si cambió, sugiere guardarlo al cerrar el resumen; descartarlo silencia 28 días (`routines.orderSuggestionDismissedAt`).
 - **Día perdido (WP3)** = `MissedDayPlanner` con los `missedSlots` del scheduler: A) recuperación con 2 compuestos por rutina (máx 4, 2 series) si hay ≥2 días y ≥60 min; B) full body corto (3 compuestos, 2 series) si hay ≥1 día; C) frecuencia 1: +1/+2 series por músculo en las próximas sesiones. La decisión marca los días con `DayOverride(SKIPPED_MISSED)` o crea la sesión retroactiva ("ya lo hice") y no vuelve a preguntar ese día (`missedPromptDismissedEpochDay`).
 - **Sustituciones (WP5)** = `SubstitutionMemory`: 3 cambios iguales en 90 días habilitan "hacer por defecto"; aplicarlo reemplaza el ejercicio en la rutina (`replaceRoutineExercise`) conservando el historial de sesiones.
 - **Cobertura (WP6)** = `PatternCoverage`: bucket `slot|plane|length|unilateral`; ≥3 en el mismo bucket = redundancia; el slot faltante sólo se sugiere si ya hay redundancia (nunca como "rutina incompleta").
@@ -154,6 +170,8 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **RIR por defecto**: `learnedRir()` = valor más frecuente declarado en las últimas series (fallback 1); se precarga en las series nuevas.
 - **Placeholders**: las series nuevas se crean con peso/reps 0; la card muestra la sesión anterior en gris (30sp, alfa 0.45) y sólo se guarda lo que el usuario escribe o aplica con `Usar`.
 - **Saltar calentamiento**: `skipWarmups(exerciseId)` apaga el modo calentamiento y borra las series de calentamiento **no completadas** de ese ejercicio (no quedan registradas como hechas); el foco pasa a la primera efectiva pendiente.
+- **Entreno libre → rutina**: al finalizar una sesión con `routineId == null` se arma `FreeWorkoutSavePrompt` con los ejercicios ordenados por `completedAt`, sus series efectivas (`defaultSets`), calentamientos (`warmupSets`, máx 3) y el RIR de la primera efectiva; se guarda con `createGuidedRoutine` y nombre editable.
+- **Flavors y datos**: `prod`/`dev` comparten código y schema; `BuildConfig.FLAVOR` decide sembrar rutinas y mostrar herramientas de debug. `prod` siembra rutinas/grupos y nunca muestra debug; `dev` no siembra rutinas (salvo el botón de datos dummies, que siembra rutinas + grupos + 6 semanas/24 sesiones) y *Dejar todo limpio* borra historial, rutinas y grupos dejando sólo el catálogo.
 
 ## 7. Iteración 2026-11-28 (este cambio)
 
@@ -299,6 +317,7 @@ Verificado en el emulador `gym_default` (visual + ADB) y en Motorola Edge 60 Pro
 | 2026-11-28 (4) | Iteración A: backup JSON (WP9), catálogo con slot/equipo (WP11a), sobrecarga progresiva con RIR chips y equipamiento (WP1), calentamiento automático por % (WP2); DB v6 + migración 5→6; E2E en emulador incluyendo export/import real y migración con datos. |
 | 2026-11-28 (5) | Iteraciones B/C/D: día perdido (WP3), memoria de orden (WP4), sustitutos por defecto (WP5), cobertura de rutina (WP6), récords y festejos (WP7), volumen semanal y descarga (WP8), notificación de descanso (WP10), catálogo fino (WP11b), sesión corta (WP12); DB v7 + migración 6→7. |
 | 2026-11-28 (6) | Gestión de rutinas (ver/editar/vaciar/borrar + builder en edición), semanas de 3/4/5 días con grupo activo, flujo de series claro (sin +Serie accidental, card terminada verde, serie extra explícita), modo calentamiento, placeholders grises, RIR aprendido, RM auto/manual, layout con carrusel abajo y festejo con emoji + fuegos artificiales. |
+| 2026-11-29 (7) | Flavors `prod`/`dev` (dos apps instalables), rutinas reales sembradas + grupos 4/5 días, catálogo 38 ejercicios (aductor, pec deck, etc.), datos demo del flavor dev, descanso a pantalla completa con avance al saltar, sólo OK para avanzar, memoria de orden con una sesión, producción sin debug y guardar entreno libre como rutina. |
 
 
 ## 11. Bitácora de la sesión 2026-11-28
@@ -558,6 +577,8 @@ Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 
 - El festejo usa emojis del sistema (no arte propio); se puede reemplazar por imágenes/GIF cuando haya assets.
 - Borrar una rutina deja los `workouts.routineId` apuntando a un id inexistente (no rompe nada, sólo no hay comparación por rutina en esas sesiones).
 
+**Addendum 2026-11-29 (pedido del usuario):** se agregó "Saltear calentamiento" (borra los calentamientos pendientes y enfoca la primera efectiva), se reacomodó la card para que ocupe la altura con contenido más grande repartido (sin hueco vacío) y el carrusel quedó fijo abajo. Verificado en el Motorola Edge 60 Pro por ADB: banner "🔥 Calentamientos pendientes — Saltear" y tras tocar Saltear quedó en `Serie 1 de 8` con la sugerencia `85 kg × 7`.
+
 ---
 
 ## 16. Iteración 2026-11-29 (dos apps: principal y desarrollo + rutinas reales + descanso a pantalla completa)
@@ -575,7 +596,7 @@ Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 
 - **Flavors Gradle** `prod`/`dev` con `applicationId` distinto (`com.gymapp` / `com.gymapp.dev`) y label "GymApp Dev"; `BuildConfig.FLAVOR` decide el seeding.
 - **Seed de rutinas** (`SeedCatalog.seedUserRoutines`): Push (intercalado pecho/tríceps/hombro: banca, pushdown, lateral polea, inclinado, tríceps sobre cabeza, pec deck), Pull, Piernas (con aductor), Full Body (9 ejercicios) y variantes Push B/Pull B; grupos **Semana 4 días** (Lun/Mar/Jue/Vie, activo) y **Semana 5 días** (Lun–Vie). Días abiertos por defecto lun–vie (`DEFAULT_OPEN_DAYS_MASK = 0b0011111`).
 - **Catálogo 38** ejercicios: se agregaron Pec Deck, Press de Pecho en Máquina, Elevaciones Laterales en Polea, Extensión de Tríceps sobre la Cabeza (Soga), Curl en Polea y Aductor en Máquina (nuevo grupo `ADDUCTORS` y slot `HIP_ADD`). Los GIF de los nuevos reutilizan animaciones parecidas hasta tener arte propio.
-- **Datos demo dev** (`DevDemoSeeder`): 24 sesiones de 6 semanas, 468 series, RIR/Fallo variables, nota y objetivo; se siembra al primer arranque del flavor dev y desde Ajustes → *Datos demo (solo desarrollo)* se puede **regenerar** o **vaciar historial** sin tocar rutinas/catálogo.
+- **Datos demo dev** (`DevDemoSeeder`): 24 sesiones de 6 semanas, 468 series, RIR/Fallo variables, nota y objetivo; **no** se siembran solos: se cargan desde Ajustes → *Datos dummies* (junto con las rutinas y grupos), y *Dejar todo limpio* los borra dejando sólo el catálogo.
 - **Memoria de orden**: ahora alcanza con que la última sesión tenga un orden distinto para preguntar "¿Mantener el orden que usaste?"; el diálogo aparece después de cerrar el resumen.
 - **Descanso a pantalla completa**: al completar una serie de trabajo la card muestra sólo `DESCANSO`, timer grande, `-15 s`, `+15 s` y `Saltar descanso`; al saltar/terminar avanza a la siguiente serie pendiente. Cuando no hay descanso no se muestra timer.
 - **Sin botón "serie siguiente"**: se avanza únicamente con OK (y con `Saltar descanso` al terminar el descanso); queda `Serie anterior` para volver.
@@ -602,6 +623,6 @@ Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 
 - **Producción sin debug:** el card "Debug: Simulador de días" quedó detrás de `BuildConfig.FLAVOR == "dev"` (igual que *Datos demo*). La app principal se reinstaló limpia: onboarding pendiente, 38 ejercicios, 6 rutinas, 2 grupos y **0 sesiones**.
 - **Guardar entreno libre como rutina:** al finalizar una sesión con `routineId == null`, después del resumen aparece el diálogo *¿Guardar como rutina?* con nombre editable ("Entreno libre dd/MM"); guarda una rutina nueva con los ejercicios en el orden en que se completaron, sus series efectivas y calentamientos (probado E2E en dev: creó "Entreno libre 28/11" y quedó en la lista).
 - **Fix:** un entreno libre sin ejercicios no tenía botón visible para agregar el primero (sólo el carrusel, que no se muestra vacío); ahora aparece *Agregar ejercicio* en el centro.
+- **Ajuste posterior (2026-11-29):** la app **dev** ahora se instala **siempre limpia** (sin rutinas ni historial) y los datos dummies se cargan a demanda desde Ajustes → *Datos dummies*; *Dejar todo limpio* borra historial, rutinas y grupos (queda sólo el catálogo). La prod no cambia. Verificación: dev recién instalada con 0 rutinas/0 grupos/0 sesiones; tras *Cargar datos dummies* quedó 6 rutinas / 2 grupos / 24 sesiones / 468 series; tras *Dejar todo limpio* volvió a 0/0/0.
 
 ![Diálogo guardar entreno libre](img/guardar-entreno-libre.png)
-- **Addendum 2026-11-29 (pedido del usuario):** se agregó "Saltear calentamiento" (borra los calentamientos pendientes y enfoca la primera efectiva), se reacomodó la card para que ocupe la altura con contenido más grande repartido (sin hueco vacío) y el carrusel quedó fijo abajo. Verificado en el Motorola Edge 60 Pro por ADB: banner "🔥 Calentamientos pendientes — Saltear" y tras tocar Saltear quedó en `Serie 1 de 8` con la sugerencia `85 kg × 7`.

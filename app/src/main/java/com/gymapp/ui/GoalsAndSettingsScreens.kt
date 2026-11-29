@@ -657,25 +657,25 @@ fun SettingsScreen(
                 ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = if (isEs) "Datos demo (solo desarrollo)" else "Demo data (dev only)",
+                            text = if (isEs) "Datos dummies (solo desarrollo)" else "Dummy data (dev only)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = if (isEs) {
-                                "Regenerar siembra 6 semanas de historial falso. Vaciar borra sesiones, notas, objetivos y recetas; las rutinas y el catálogo quedan."
+                                "La app de desarrollo arranca limpia (sin rutinas ni historial). Cargar datos dummies siembra tus rutinas, los grupos y 6 semanas de historial falso. Dejar todo limpio borra historial, rutinas y grupos; queda sólo el catálogo."
                             } else {
-                                "Reseed creates 6 weeks of fake history. Clear removes sessions, notes, goals and prescriptions; routines and catalog stay."
+                                "Dev starts clean (no routines or history). Load dummy data seeds your routines, groups and 6 weeks of fake history. Wipe all removes history, routines and groups; only the catalog stays."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { viewModel.clearTrainingData() }) {
-                                Text(if (isEs) "Vaciar historial" else "Clear history")
+                            OutlinedButton(onClick = { viewModel.wipeAllDemoData() }) {
+                                Text(if (isEs) "Dejar todo limpio" else "Wipe all")
                             }
-                            Button(onClick = { viewModel.reseedDemoData() }) {
-                                Text(if (isEs) "Regenerar demo" else "Reseed demo")
+                            Button(onClick = { viewModel.loadDummyData() }) {
+                                Text(if (isEs) "Cargar datos dummies" else "Load dummy data")
                             }
                         }
                     }

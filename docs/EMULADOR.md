@@ -140,15 +140,16 @@ adb -s emulator-5554 pull /sdcard/ui.xml ui.xml
 ## 8. Flujo de prueba completo
 
 ```powershell
-# 1. compilar y tests
-.\gradlew.bat testDebugUnitTest assembleDebug
+# 1. compilar y tests (flavor dev para probar con datos demo)
+.\gradlew.bat :app:testProdDebugUnitTest :app:assembleDevDebug
 
-# 2. instalar en emulador
-adb -s emulator-5554 install -r app\build\outputs\apk\debug\app-debug.apk
+# 2. instalar en emulador (GymApp Dev, se puede borrar/regenerar)
+adb -s emulator-5554 install -r app\build\outputs\apk\dev\debug\app-dev-debug.apk
 
-# 3. datos demo (opcional; ver §9)
+# 3. datos demo: se siembran solos al primer arranque del flavor dev
+#    (Ajustes -> Datos demo: regenerar / vaciar historial)
 # 4. abrir
-adb -s emulator-5554 shell am start -n com.gymapp/.MainActivity
+adb -s emulator-5554 shell am start -n com.gymapp.dev/com.gymapp.MainActivity
 
 # 5. capturar / automatizar
 adb -s emulator-5554 shell input tap <x> <y>
@@ -156,7 +157,7 @@ adb -s emulator-5554 shell input tap <x> <y>
 
 ## 9. Datos de demo
 
-Script: `tools/dev/seed_demo_data.py`.
+En el flavor **dev** ya no hace falta script: la app arranca limpia (sólo catálogo) y **Ajustes → Datos dummies** permite *Cargar datos dummies* (rutinas + grupos + 6 semanas de historial) o *Dejar todo limpio*. Para generar la base desde cero afuera de la app queda el script `tools/dev/seed_demo_data.py` (opcional).
 
 Genera 6 semanas de Push/Pull/Leg + Pecho+Tríceps con:
 - progresión de pesos (gráficos con 6 puntos),

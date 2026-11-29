@@ -679,14 +679,14 @@ class GymViewModel(
         }
     }
 
-    /** Sólo flavor dev: regenera 6 semanas de historial falso. */
-    fun reseedDemoData() {
+    /** Sólo flavor dev: carga rutinas + grupos + 6 semanas de historial falso. */
+    fun loadDummyData() {
         viewModelScope.launch { DevDemoSeeder.reseed(database.gymDao()) }
     }
 
-    /** Sólo flavor dev: borra el historial de entrenamiento (deja rutinas y catálogo). */
-    fun clearTrainingData() {
-        viewModelScope.launch { DevDemoSeeder.clearTrainingData(database.gymDao()) }
+    /** Sólo flavor dev: deja todo limpio (sin historial, rutinas ni grupos). */
+    fun wipeAllDemoData() {
+        viewModelScope.launch { DevDemoSeeder.wipeAll(database.gymDao()) }
     }
 
     fun deleteRoutine(routineId: Long) {

@@ -44,7 +44,7 @@ Dos flavors, instalables a la vez:
 ```
 
 - **prod** (`com.gymapp`): app principal limpia; siembra catálogo, tus 6 rutinas y los grupos de 4/5 días, sin historial. Los datos se conservan al actualizar (mismo `applicationId`, instalar con `adb install -r`).
-- **dev** (`com.gymapp.dev`, "GymApp Dev"): siembra 6 semanas de historial falso; en Ajustes tiene *Datos demo (solo desarrollo)* para regenerar o vaciar. Se puede desinstalar/borrar sin miedo.
+- **dev** (`com.gymapp.dev`, "GymApp Dev"): arranca **limpia** (sólo catálogo, sin rutinas ni historial). En Ajustes → *Datos dummies (solo desarrollo)*: **Cargar datos dummies** (rutinas + grupos + 6 semanas de historial falso) o **Dejar todo limpio**. Instalar siempre con `tools\dev\install_dev_clean.ps1` (borra datos antes).
 
 ```powershell
 adb install -r app\build\outputs\apk\prod\debug\app-prod-debug.apk
@@ -54,6 +54,8 @@ adb install -r app\build\outputs\apk\dev\debug\app-dev-debug.apk
 ## Documentación
 
 Estado, arquitectura, entorno de pruebas y backlog: [`docs/PROYECTO.md`](docs/PROYECTO.md).
+
+Runbook de operación (dos apps, datos, backups, actualización segura): [`docs/OPERACION.md`](docs/OPERACION.md).
 
 Roadmap priorizado con investigación científica y de apps, criterios de aceptación y prompts para las próximas iteraciones: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 

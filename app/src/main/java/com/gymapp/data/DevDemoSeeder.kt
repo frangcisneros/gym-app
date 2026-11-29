@@ -12,6 +12,13 @@ object DevDemoSeeder {
     private const val DAY_MILLIS = 86_400_000L
     private const val HOUR_MILLIS = 3_600_000L
 
+    /** Deja la app dev como recién instalada: sin historial, rutinas ni grupos (sólo catálogo). */
+    suspend fun wipeAll(dao: GymDao) {
+        clearTrainingData(dao)
+        dao.deleteAllRoutineGroups()
+        dao.deleteAllRoutines()
+    }
+
     suspend fun clearTrainingData(dao: GymDao) {
         dao.deleteAllSets()
         dao.deleteAllWorkouts()
@@ -23,6 +30,7 @@ object DevDemoSeeder {
     }
 
     suspend fun reseed(dao: GymDao) {
+        SeedCatalog.seedUserContentIfEmpty(dao)
         clearTrainingData(dao)
         val exercises = dao.getAllExercisesOnce().associateBy { it.slug }
         val routines = dao.getAllRoutinesOnce()

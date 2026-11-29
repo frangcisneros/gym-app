@@ -57,6 +57,8 @@ Se revisaron los pseudocódigos y la coherencia entre documentos. Aplicado:
 | Sesión corta (WP12) | domain/ShortSessionPlanner.kt, ui/WorkoutScreen.kt |
 | Notificación de descanso (WP10) | ui/RestTimerNotifications.kt, ui/WorkoutScreen.kt |
 | Gestión de rutinas y semanas de 3/4/5 días (WP13) | ui/RoutinesScreen.kt, ui/RoutineBuilderScreen.kt, ui/RoutineGroupsScreen.kt |
+| Dos apps prod/dev + datos demo bajo demanda (WP14) | app/build.gradle.kts, GymApplication.kt, data/DevDemoSeeder.kt, GoalsAndSettingsScreens.kt |
+| Entreno libre → rutina + descanso a pantalla completa (WP15) | ui/GymApp.kt, ui/GymViewModel.kt, ui/WorkoutScreen.kt |
 | Volumen, PRs, 1RM Epley, equivalencias divertidas, gráficos | domain/ |
 | Agenda adaptativa (días abiertos, overrides, déficit) | domain/AdaptiveScheduler.kt |
 | Sustitución de ejercicios por músculo/alternativas | domain/AlternativeExerciseEngine.kt |
@@ -262,6 +264,14 @@ Prompt:
 ### WP13 — Gestión de rutinas y semanas variables
 
 **Estado: implementado 2026-11-28.** Pedido de usuario fuera del roadmap original: pantalla `Rutinas` con editar/vaciar/borrar (conservando el historial de sesiones), builder en modo edición que mantiene el `routineId`, variantes de grupo de 3/4/5 días para semanas con feriado y chips de grupo activo en Home.
+
+### WP14 — Dos apps (principal y desarrollo) con datos demo a demanda
+
+**Estado: implementado 2026-11-29.** Flavors `prod` (`com.gymapp`) y `dev` (`com.gymapp.dev`, "GymApp Dev"), instalables a la vez. Prod arranca limpia (onboarding, catálogo, rutinas reales y grupos) sin nada de debug; dev arranca limpia (sólo catálogo) y tiene en Ajustes el botón **Cargar datos dummies** (rutinas + grupos + 6 semanas de historial) y **Dejar todo limpio**. La prod se actualiza con `adb install -r` conservando datos; la dev se instala siempre limpia con `tools/dev/install_dev_clean.ps1`.
+
+### WP15 — Entreno libre guardable como rutina + descanso a pantalla completa
+
+**Estado: implementado 2026-11-29.** Al finalizar un entreno libre se ofrece guardarlo como rutina con nombre editable (ejercicios en el orden real, series efectivas y calentamientos). En sesión, el descanso reemplaza la card por timer + ±15 s + Saltar y al saltarlo avanza a la serie siguiente; se eliminó el botón de "serie siguiente" (sólo se avanza con OK).
 
 ### WP10 — Timer de descanso en notificación
 

@@ -407,14 +407,16 @@ object SeedCatalog {
         )
     )
 
-    suspend fun ensureMetadataAndDefaults(database: GymDatabase) {
-        ensureMetadataAndDefaults(database.gymDao()) { block ->
+    suspend fun ensureMetadataAndDefaults(database: GymDatabase, seedRoutines: Boolean = true) {
+        ensureMetadataAndDefaults(database.gymDao(), seedRoutines) { block ->
             database.withTransaction { block() }
         }
     }
 
     suspend fun ensureMetadataAndDefaults(
         dao: GymDao,
+        /** En el flavor dev arranca sin rutinas: se cargan desde el botón de datos dummies. */
+        seedRoutines: Boolean = true,
         runInTransaction: suspend (suspend () -> Unit) -> Unit = { it() }
     ) {
         seedMutex.withLock {
@@ -425,7 +427,7 @@ object SeedCatalog {
                 if (existingExercises.isEmpty()) {
                     val ids = dao.insertExercises(builtIn)
                     val idBySlug = builtIn.mapIndexed { idx, item -> item.slug to ids[idx] }.toMap()
-                    if (dao.getAllRoutinesOnce().isEmpty()) {
+                    if (seedRoutines && dao.getAllRoutinesOnce().isEmpty()) {
                         seedUserRoutines(dao, idBySlug)
                     }
                 } else {
@@ -468,56 +470,13 @@ object SeedCatalog {
                     if (missingBuiltIns.isNotEmpty()) {
                         dao.insertExercises(missingBuiltIns)
                     }
-                    if (dao.getAllRoutinesOnce().isEmpty()) {
+                    if (seedRoutines && dao.getAllRoutinesOnce().isEmpty()) {
                         val refreshedBySlug = dao.getAllExercisesOnce().associate { it.slug to it.id }
                         seedUserRoutines(dao, refreshedBySlug)
                     }
                 }
 
-                var defaultGroupId: Long? = null
-                if (dao.countRoutineGroups() == 0) {
-                    val routines = dao.getAllRoutinesOnce()
-                    val byName = routines.associateBy { it.name }
-                    val fourDay = listOf("Push", "Pull", "Piernas", "Full Body").mapNotNull { byName[it] }
-                    val fiveDay = listOf("Push", "Pull", "Piernas", "Push B", "Pull B").mapNotNull { byName[it] }
-                    if (fourDay.size >= 3) {
-                        defaultGroupId = seedGroup(
-                            dao, "Semana 4 días",
-                            "Lunes Push · Martes Pull · Jueves Piernas · Viernes Full Body",
-                            listOf(1, 2, 4, 5), fourDay
-                        )
-                        if (fiveDay.size >= 5) {
-                            seedGroup(
-                                dao, "Semana 5 días",
-                                "Push · Pull · Piernas · Push B · Pull B",
-                                listOf(1, 2, 3, 4, 5), fiveDay
-                            )
-                        }
-                    } else {
-                        // Compatibilidad con instalaciones viejas (Push Day / Pull Day / Leg Day).
-                        val push = byName["Push Day"]
-                        val pull = byName["Pull Day"]
-                        val leg = byName["Leg Day"]
-                        val hasAnyStarter = push != null || pull != null || leg != null
-                        val assigned = if (hasAnyStarter) {
-                            listOfNotNull(push?.let { 1 to it }, pull?.let { 3 to it }, leg?.let { 5 to it })
-                        } else {
-                            listOf(1, 3, 5).zip(routines.take(3))
-                        }
-                        if (assigned.isNotEmpty()) {
-                            val groupName = if (hasAnyStarter) DEFAULT_GROUP_NAME else {
-                                val days = assigned.size
-                                "Plan semanal ($days ${if (days == 1) "día" else "días"})"
-                            }
-                            val description = if (hasAnyStarter) {
-                                "Lunes Push, Miércoles Pull, Viernes Leg"
-                            } else {
-                                assigned.joinToString(", ") { (dayIso, routine) -> "Día $dayIso ${routine.name}" }
-                            }
-                            defaultGroupId = seedGroup(dao, groupName, description, assigned.map { it.first }, assigned.map { it.second })
-                        }
-                    }
-                }
+                val defaultGroupId = if (seedRoutines) seedGroupsIfEmpty(dao) else null
 
                 val existingPrefs = dao.getPreferencesOnce()
                 if (existingPrefs == null) {
@@ -536,6 +495,79 @@ object SeedCatalog {
                 }
             }
         }
+    }
+
+    /**
+     * Siembra las rutinas del usuario y los grupos 4/5 días si la base está vacía.
+     * Lo usa el botón de datos dummies del flavor dev (que arranca sin rutinas).
+     */
+    suspend fun seedUserContentIfEmpty(
+        database: GymDatabase
+    ) {
+        seedUserContentIfEmpty(database.gymDao()) { block -> database.withTransaction { block() } }
+    }
+
+    suspend fun seedUserContentIfEmpty(
+        dao: GymDao,
+        runInTransaction: suspend (suspend () -> Unit) -> Unit = { it() }
+    ) {
+        seedMutex.withLock {
+            runInTransaction {
+                if (dao.getAllRoutinesOnce().isEmpty()) {
+                    val idBySlug = dao.getAllExercisesOnce().associate { it.slug to it.id }
+                    seedUserRoutines(dao, idBySlug)
+                }
+                val defaultGroupId = seedGroupsIfEmpty(dao)
+                val prefs = dao.getPreferencesOnce()
+                if (prefs != null && prefs.activeRoutineGroupId == null && defaultGroupId != null) {
+                    dao.updateActiveRoutineGroupId(defaultGroupId)
+                }
+            }
+        }
+    }
+
+    private suspend fun seedGroupsIfEmpty(dao: GymDao): Long? {
+        if (dao.countRoutineGroups() != 0) return null
+        val routines = dao.getAllRoutinesOnce()
+        val byName = routines.associateBy { it.name }
+        val fourDay = listOf("Push", "Pull", "Piernas", "Full Body").mapNotNull { byName[it] }
+        val fiveDay = listOf("Push", "Pull", "Piernas", "Push B", "Pull B").mapNotNull { byName[it] }
+        if (fourDay.size >= 3) {
+            val fourId = seedGroup(
+                dao, "Semana 4 días",
+                "Lunes Push · Martes Pull · Jueves Piernas · Viernes Full Body",
+                listOf(1, 2, 4, 5), fourDay
+            )
+            if (fiveDay.size >= 5) {
+                seedGroup(
+                    dao, "Semana 5 días",
+                    "Push · Pull · Piernas · Push B · Pull B",
+                    listOf(1, 2, 3, 4, 5), fiveDay
+                )
+            }
+            return fourId
+        }
+        // Compatibilidad con instalaciones viejas (Push Day / Pull Day / Leg Day).
+        val push = byName["Push Day"]
+        val pull = byName["Pull Day"]
+        val leg = byName["Leg Day"]
+        val hasAnyStarter = push != null || pull != null || leg != null
+        val assigned = if (hasAnyStarter) {
+            listOfNotNull(push?.let { 1 to it }, pull?.let { 3 to it }, leg?.let { 5 to it })
+        } else {
+            listOf(1, 3, 5).zip(routines.take(3))
+        }
+        if (assigned.isEmpty()) return null
+        val groupName = if (hasAnyStarter) DEFAULT_GROUP_NAME else {
+            val days = assigned.size
+            "Plan semanal ($days ${if (days == 1) "día" else "días"})"
+        }
+        val description = if (hasAnyStarter) {
+            "Lunes Push, Miércoles Pull, Viernes Leg"
+        } else {
+            assigned.joinToString(", ") { (dayIso, routine) -> "Día $dayIso ${routine.name}" }
+        }
+        return seedGroup(dao, groupName, description, assigned.map { it.first }, assigned.map { it.second })
     }
 
     private suspend fun seedGroup(
