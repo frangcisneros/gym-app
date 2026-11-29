@@ -32,6 +32,25 @@ class VolumeFunFactsTest {
 
     @Test
     fun describe_roundsLargeCountsToIntegers() {
-        assertEquals("Levantaste el equivalente a 10 elefantes", VolumeFunFacts.describe(40_000.0, AppLanguage.ES))
+        assertEquals("Levantaste el equivalente a 10 micros", VolumeFunFacts.describe(120_000.0, AppLanguage.ES))
+        assertEquals("Levantaste el equivalente a 3.3 micros", VolumeFunFacts.describe(40_000.0, AppLanguage.ES))
+    }
+
+    @Test
+    fun fact_includesEmojiForEachObject() {
+        assertEquals("🐘", VolumeFunFacts.fact(4_000.0, AppLanguage.ES)?.emoji)
+        assertEquals("🚤", VolumeFunFacts.fact(800.0, AppLanguage.ES)?.emoji)
+        assertEquals("🚗", VolumeFunFacts.fact(1_600.0, AppLanguage.ES)?.emoji)
+        assertEquals("🧊", VolumeFunFacts.fact(160.0, AppLanguage.ES)?.emoji)
+        assertEquals("🚌", VolumeFunFacts.fact(24_000.0, AppLanguage.ES)?.emoji)
+        assertEquals("🏋️", VolumeFunFacts.fact(5.0, AppLanguage.EN)?.emoji)
+    }
+
+    @Test
+    fun fact_textMatchesDescribe() {
+        assertEquals(
+            VolumeFunFacts.describe(2_000.0, AppLanguage.EN),
+            VolumeFunFacts.fact(2_000.0, AppLanguage.EN)?.text
+        )
     }
 }

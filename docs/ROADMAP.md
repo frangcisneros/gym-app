@@ -56,6 +56,7 @@ Se revisaron los pseudocódigos y la coherencia entre documentos. Aplicado:
 | Volumen semanal y descarga (WP8) | domain/WeeklyVolumeAdvisor.kt, ui/MainPanelScreen.kt |
 | Sesión corta (WP12) | domain/ShortSessionPlanner.kt, ui/WorkoutScreen.kt |
 | Notificación de descanso (WP10) | ui/RestTimerNotifications.kt, ui/WorkoutScreen.kt |
+| Gestión de rutinas y semanas de 3/4/5 días (WP13) | ui/RoutinesScreen.kt, ui/RoutineBuilderScreen.kt, ui/RoutineGroupsScreen.kt |
 | Volumen, PRs, 1RM Epley, equivalencias divertidas, gráficos | domain/ |
 | Agenda adaptativa (días abiertos, overrides, déficit) | domain/AdaptiveScheduler.kt |
 | Sustitución de ejercicios por músculo/alternativas | domain/AlternativeExerciseEngine.kt |
@@ -257,6 +258,10 @@ Aceptación: todos los ejercicios tienen los campos; el ranking de sustitutos y 
 
 Prompt:
     En gym-app implementá WP11b del ROADMAP: catálogo fino. Leé docs/ROADMAP.md (WP11b) y la tabla de slots de docs/research/03-ciencia-programacion.md. Agregá a ExerciseEntity plano, longitud, unilateral, perfil de resistencia, contraindicaciones y nivel técnico; completá el seed para todos los ejercicios; migración aditiva; mostralo en el detalle y usalo en el ranking de sustitutos. Tests del seed + E2E + docs.
+
+### WP13 — Gestión de rutinas y semanas variables
+
+**Estado: implementado 2026-11-28.** Pedido de usuario fuera del roadmap original: pantalla `Rutinas` con editar/vaciar/borrar (conservando el historial de sesiones), builder en modo edición que mantiene el `routineId`, variantes de grupo de 3/4/5 días para semanas con feriado y chips de grupo activo en Home.
 
 ### WP10 — Timer de descanso en notificación
 

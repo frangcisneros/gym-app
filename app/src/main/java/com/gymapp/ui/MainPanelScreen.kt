@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ShowChart
@@ -145,6 +146,7 @@ fun OnboardingScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainPanelScreen(
     state: GymUiState,
@@ -313,6 +315,35 @@ fun MainPanelScreen(
             }
         }
 
+        // Card 1.5: Rutinas (editar / vaciar / borrar)
+        item {
+            ElevatedCard(
+                onClick = { onNavigate(AppDestination.ROUTINES) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.FitnessCenter, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isEs) "Rutinas" else "Routines",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = if (isEs) {
+                            "${state.routines.size} rutinas • creá, editá, vaciá o borrá sin perder el historial"
+                        } else {
+                            "${state.routines.size} routines • create, edit, clear or delete without losing history"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
         // Card 2: Routine Groups & Weekly Schedule
         item {
             val activeGroup = state.routineGroups.firstOrNull {
@@ -381,6 +412,22 @@ fun MainPanelScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isToday) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                    if (state.routineGroups.size > 1) {
+                        Text(
+                            text = if (isEs) "Semana / grupo activo" else "Week / active group",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            state.routineGroups.forEach { group ->
+                                FilterChip(
+                                    selected = group.group.id == activeGroup?.group?.id,
+                                    onClick = { viewModel.setActiveRoutineGroup(group.group.id) },
+                                    label = { Text(group.group.name) }
                                 )
                             }
                         }

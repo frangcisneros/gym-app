@@ -100,6 +100,13 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **Sobrecarga progresiva asistida (v6)**: doble progresión por ejercicio; la sesión siguiente precarga lo hecho y muestra "Sugerencia: 62,5 kg × 8 · RIR 2" con `Usar`.
 - **Calentamiento automático por % (v6)**: rampa 45/70/85 % (compuestos) o 55 % (aislados) al iniciar la sesión, redondeada al escalón del equipo, si no hay calentamientos recordados.
 - **Backup (v6)**: exportar/importar toda la base en JSON versionado desde Ajustes, con confirmación destructiva.
+- **Rutinas editables (v7.1)**: pantalla `Rutinas` (Home → Rutinas) con Iniciar, Editar, Sesión corta, Vaciar ejercicios y Borrar; el builder en modo edición precarga nombre y ejercicios y guarda con el mismo id, así que el historial y las comparaciones se mantienen. Borrar/vaciar no toca sesiones pasadas (cada una guarda nombre y series).
+- **Semanas de 3/4/5 días**: en Grupos y Agenda, cada grupo tiene "Semana corta (feriado): 3/4/5 días", que crea una variante del mismo split sobre los primeros días abiertos; en Home se cambia el grupo activo con chips.
+- **Flujo de series claro (v7.1)**: la pill siguiente ya no agrega series (se oculta en la última); se agrega con `+ Serie` explícito o con `Serie extra` al terminar el ejercicio. Al completar todas las series la card se pinta verde con "Ejercicio terminado", `Siguiente ejercicio` y `Serie extra`.
+- **Modo calentamiento**: el pill `Calent.` es un modo; mientras está prendido, las series que se hacen se cargan como calentamiento (y se agregan automáticamente al seguir); al apagarlo vuelven a ser efectivas.
+- **Carga guiada**: peso/reps de la sesión anterior se muestran en gris como guía (no son texto real; hay que escribir o tocar `Usar`), y el RIR arranca con el valor que el usuario suele declarar (fallback 1), sin tener que marcarlo en cada serie.
+- **RM doble**: el pill muestra `RM auto <calculado>` siempre y, si hay RM manual, `RM <manual> · auto <calculado>`.
+- **Festejo con dibujos**: el resumen muestra el emoji del equivalente (elefante, lancha, heladera, auto...) bailando con fuegos artificiales; se puede apagar con "Festejos y animaciones".
 - **Día perdido (v7)**: si quedó una sesión pendiente, Home pregunta "no fui / me olvidé / ya lo hice"; si no fuiste ofrece 3 planes de recuperación (frecuencia 2, full body corto o frecuencia 1 con más volumen) con recomendación y costo.
 - **Memoria del orden (v7)**: si cambiaste el orden 2 de las últimas 3 sesiones, al finalizar propone guardarlo en la rutina (con silencio de 4 semanas).
 - **Sustitutos por defecto (v7)**: el diálogo de alternativa recuerda cuántas veces usaste ese reemplazo y permite hacerlo permanente en la rutina.
@@ -137,6 +144,11 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **Volumen semanal (WP8)** = `WeeklyVolumeAdvisor` sobre los últimos 7 días lógicos: bandas sobre series **directas** (LOW <6, OK 6-20, HIGH >20) y aviso aparte si el conteo fraccional supera 24; descarga sistémica sólo con 2+ criterios (fallos de piso, sesiones estancadas, reps cayendo + RIR ≤1, dolor). Aplicarla pone `deloadPending` y la próxima rutina usa la mitad de las series (misma carga).
 - **Sesión corta (WP12)** = `ShortSessionPlanner`: compuestos primero sin repetir slot, 3-5 ejercicios, 2 series si <30 min; `lostWorkingSets` estima lo que se pierde.
 - **Descanso en notificación (WP10)**: notificación con cronómetro y acciones que hablan con el ViewModel por `RestTimerBridge`; el estado real sigue en el ViewModel (si el proceso muere, las acciones no hacen nada).
+- **Edición de rutinas**: `updateRoutine` conserva el `routineId` (historial y comparación por rutina siguen); `clearRoutine` deja la rutina sin ejercicios; `deleteRoutine` no toca `workouts`/`workout_sets` (cada sesión guarda `title` y sus series) y los slots del grupo quedan sin asignar.
+- **Variantes de grupo**: `createGroupVariant` reparte las rutinas del grupo (en orden) sobre los primeros N días abiertos y la deja inactiva con nombre `· Nd`; activarla cambia la agenda de la semana.
+- **Modo calentamiento**: transitorio por sesión (`warmupMode`), no se persiste; al completar en modo ON convierte/marca la serie como calentamiento y avanza o agrega otra; al apagarlo la serie actual vuelve a efectiva.
+- **RIR por defecto**: `learnedRir()` = valor más frecuente declarado en las últimas series (fallback 1); se precarga en las series nuevas.
+- **Placeholders**: las series nuevas se crean con peso/reps 0; la card muestra la sesión anterior en gris (30sp, alfa 0.45) y sólo se guarda lo que el usuario escribe o aplica con `Usar`.
 
 ## 7. Iteración 2026-11-28 (este cambio)
 
@@ -281,6 +293,7 @@ Verificado en el emulador `gym_default` (visual + ADB) y en Motorola Edge 60 Pro
 | 2026-11-28 (3) | Revisión de especificaciones: corregidas R2/R3/R4 de sobrecarga (3 estados, RIR vs objetivo, deload 2+ criterios, guarda de Epley), R1/R2/R3/R5/R6/R7 de programación (unilateral, faltantes sólo con redundancia, tope de la opción C, piso de equipo, deload) y roadmap reordenado (WP9 primero, WP11a/WP11b, RIR con chips, equipo/escalones, versiones de migración sin hardcodear). |
 | 2026-11-28 (4) | Iteración A: backup JSON (WP9), catálogo con slot/equipo (WP11a), sobrecarga progresiva con RIR chips y equipamiento (WP1), calentamiento automático por % (WP2); DB v6 + migración 5→6; E2E en emulador incluyendo export/import real y migración con datos. |
 | 2026-11-28 (5) | Iteraciones B/C/D: día perdido (WP3), memoria de orden (WP4), sustitutos por defecto (WP5), cobertura de rutina (WP6), récords y festejos (WP7), volumen semanal y descarga (WP8), notificación de descanso (WP10), catálogo fino (WP11b), sesión corta (WP12); DB v7 + migración 6→7. |
+| 2026-11-28 (6) | Gestión de rutinas (ver/editar/vaciar/borrar + builder en edición), semanas de 3/4/5 días con grupo activo, flujo de series claro (sin +Serie accidental, card terminada verde, serie extra explícita), modo calentamiento, placeholders grises, RIR aprendido, RM auto/manual, layout con carrusel abajo y festejo con emoji + fuegos artificiales. |
 
 
 ## 11. Bitácora de la sesión 2026-11-28
@@ -483,3 +496,59 @@ Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 
 - `Récords` muestra el PR actual; no guarda el PR anterior (el "anterior" requiere historial por ejercicio y quedó para otra iteración).
 - La descarga sistémica sólo aparece con 2+ criterios reales (fallos de piso registrados + estancamiento), así que con datos normales puede no verse nunca.
 - Con la metadata fina del catálogo, la redundancia real (≥3 en el mismo bucket) es poco frecuente: el panel informativo siempre muestra la cobertura, las alertas sólo cuando corresponde.
+
+---
+
+## 15. Iteración 2026-11-28/29 (gestión de rutinas + claridad del flujo de series)
+
+### Pedido
+
+1. Poder ver, editar, vaciar y borrar rutinas (hoy sólo se podían crear), sin perder el historial (nombre + ejercicios de cada sesión).
+2. Poder tener semanas de 3/4/5 días y controlar el grupo activo ante un feriado.
+3. Que no se sumen series sin querer (el "+ Serie" de la pill siguiente se confundía), que el ejercicio se dé por terminado visualmente y que agregar serie sea explícito.
+4. Prellenado como guía gris (no texto real) para no confirmar sin querer.
+5. RM doble: automático etiquetado y manual cuando existe.
+6. Calentamiento como modo continuo, no por serie suelta.
+7. RIR automático (0/1) aprendido del usuario.
+8. Card más grande, carrusel abajo junto a la barra de navegación (sin hueco negro).
+9. Festejo con dibujos (elefante, lancha, heladera...) y fuegos artificiales, apagable.
+
+### Diseño aplicado
+
+- **Nueva pantalla Rutinas** (`ui/RoutinesScreen.kt`) accesible desde Home, con Iniciar / Editar / Sesión corta / Vaciar ejercicios / Borrar y aviso de que el historial no se toca.
+- **Builder en modo edición**: `RoutineBuilderScreen(editingRoutineId=…)` precarga nombre, ejercicios, orden, series, calentamientos y RIR; guarda con `updateRoutine` conservando el id (las comparaciones con sesiones anteriores siguen funcionando). Botón `Vaciar ejercicios de esta rutina` y `Guardar cambios`.
+- **Borrar/vaciar** no tocan `workouts`/`workout_sets`; la sesión guarda su `title` y sus series, y los días del grupo quedan sin asignar (FK `SET_NULL`).
+- **Variantes de semana**: `createGroupVariant(sourceGroupId, days)` crea un grupo `· 3d/4d/5d` repartiendo las rutinas en los primeros días abiertos; Home muestra chips para cambiar el grupo activo.
+- **Flujo de series**: la pill siguiente se oculta en la última serie; `+ Serie` y `Serie extra` son acciones explícitas. Al terminar todas las series la card queda verde con `Ejercicio terminado`, `Siguiente ejercicio` y `Serie extra` fijos al pie de la card.
+- **Modo calentamiento**: `warmupMode` transitorio; convertir la actual y las siguientes; al apagarlo la actual vuelve a efectiva; los calentamientos no disparan descanso.
+- **Carga guiada**: las series nuevas se crean en 0 y la card muestra la sesión anterior en gris (placeholder); `Usar` aplica la sugerencia. RIR precargado con `learnedRir()` (moda de las últimas 40 series, fallback 1).
+- **RM**: `RM auto <Epley>` siempre; si hay manual, `RM <manual> · auto <calculado>`.
+- **Layout**: la card ocupa la altura disponible (con scroll interno) y el carrusel quedó fijo abajo, junto a la barra de navegación.
+- **Festejo**: `VolumeFunFacts.fact()` devuelve texto + emoji (13 equivalencias: micro, elefante, auto, jirafa, lancha, vaca, oso, moto, heladera, persona, bolsa, disco, kilo) y `Celebration` muestra el emoji bailando con fuegos artificiales en loop; respeta el toggle de festejos.
+
+### Verificación (emulador `medium_phone`, API 35, headless)
+
+- [x] Rutinas: crear una rutina de prueba, editarla (precarga nombre y ejercicio), renombrarla a "Pecho Test", vaciarla (queda `0 ejercicios`) y borrarla; el Historial siguió con 5 sesiones.
+- [x] Variantes: `4 días` creó `Push / Pull / Legs (3 días) · 4d` con 4 días asignados; al activarla Home mostró el grupo activo y los chips de semana.
+- [x] Series: la pill siguiente se oculta en la última; `+ Serie` no aparece en la navegación; terminar el ejercicio pinta la card verde con "Ejercicio terminado" y los dos botones fijos.
+- [x] Prellenado: la serie efectiva arranca vacía con "60" y "10" en gris; el RIR aparece preseleccionado en 2 (valor aprendido) y `RM auto -`.
+- [x] Modo calentamiento: al prenderlo y completar 3 calentamientos agregó `Calent. 4 de 4` y se mantuvo ahí; al apagarlo volvió a `Serie 1 de 3`.
+- [x] Al aplicar `Usar` en 3 series y completarlas, el resumen mostró 1980 kg y el festejo con 🚗 "1.4 autos" + fuegos artificiales.
+- [x] `./gradlew testDebugUnitTest assembleDebug` OK: **189 tests, 0 fallos** (nuevos de emoji/equivalencias).
+
+### Evidencia visual
+
+| Rutinas | Semanas de 4 días | Card nueva / placeholders |
+| --- | --- | --- |
+| ![Rutinas](img/rutinas.png) | ![Grupos](img/grupos-variantes.png) | ![Placeholders](img/sesion-placeholders.png) |
+
+| Modo calentamiento | Ejercicio terminado | Festejo |
+| --- | --- | --- |
+| ![Calentamiento](img/modo-calentamiento.png) | ![Terminado](img/ejercicio-terminado.png) | ![Festejo](img/festejo.png) |
+
+### Límites / deuda
+
+- El "Enter" del teclado en REPS no completa la serie (hay que tocar OK); queda como mejora de 1 toque.
+- Las variantes de grupo se crean con nombre `· Nd`; si se crean dos con los mismos días quedan duplicadas hasta borrarlas desde Grupos.
+- El festejo usa emojis del sistema (no arte propio); se puede reemplazar por imágenes/GIF cuando haya assets.
+- Borrar una rutina deja los `workouts.routineId` apuntando a un id inexistente (no rompe nada, sólo no hay comparación por rutina en esas sesiones).

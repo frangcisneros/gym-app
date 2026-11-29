@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gymapp.data.AppLanguage
@@ -47,6 +48,7 @@ enum class AppDestination {
     ACTIVE_WORKOUT,
     ROUTINE_BUILDER,
     ROUTINE_GROUPS,
+    ROUTINES,
     HISTORY,
     GOALS_NOTES,
     SETTINGS
@@ -58,6 +60,7 @@ fun GymApp(viewModel: GymViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val elapsedSeconds by viewModel.elapsedSeconds.collectAsStateWithLifecycle()
     var destination by rememberSaveable { mutableStateOf(AppDestination.HOME) }
+    var editingRoutineId by rememberSaveable { mutableStateOf(0L) }
     val lang = state.language
     val isEs = lang == AppLanguage.ES
 
@@ -102,6 +105,7 @@ fun GymApp(viewModel: GymViewModel) {
                             ?: (if (isEs) "Entreno" else "Workout")
                         AppDestination.ROUTINE_BUILDER -> if (isEs) "Crear Rutina" else "Routine Builder"
                         AppDestination.ROUTINE_GROUPS -> if (isEs) "Grupos y Agenda" else "Routine Groups"
+                        AppDestination.ROUTINES -> if (isEs) "Rutinas" else "Routines"
                         AppDestination.HISTORY -> if (isEs) "Historial y Gráficos" else "History & Charts"
                         AppDestination.GOALS_NOTES -> if (isEs) "Objetivos y Notas" else "Goals & Notes"
                         AppDestination.SETTINGS -> if (isEs) "Ajustes" else "Settings"
@@ -177,12 +181,31 @@ fun GymApp(viewModel: GymViewModel) {
                 AppDestination.ROUTINE_BUILDER -> RoutineBuilderScreen(
                     state = state,
                     viewModel = viewModel,
-                    onSaved = { destination = AppDestination.HOME }
+                    onSaved = {
+                        editingRoutineId = 0L
+                        destination = AppDestination.ROUTINES
+                    },
+                    editingRoutineId = editingRoutineId.takeIf { it > 0L }
                 )
                 AppDestination.ROUTINE_GROUPS -> RoutineGroupsScreen(
                     state = state,
                     viewModel = viewModel,
-                    onOpenRoutineBuilder = { destination = AppDestination.ROUTINE_BUILDER }
+                    onOpenRoutineBuilder = {
+                        editingRoutineId = 0L
+                        destination = AppDestination.ROUTINE_BUILDER
+                    }
+                )
+                AppDestination.ROUTINES -> RoutinesScreen(
+                    state = state,
+                    viewModel = viewModel,
+                    onEditRoutine = { routineId ->
+                        editingRoutineId = routineId
+                        destination = AppDestination.ROUTINE_BUILDER
+                    },
+                    onCreateRoutine = {
+                        editingRoutineId = 0L
+                        destination = AppDestination.ROUTINE_BUILDER
+                    }
                 )
                 AppDestination.HISTORY -> HistoryScreen(state = state)
                 AppDestination.GOALS_NOTES -> GoalsAndNotesScreen(state = state, viewModel = viewModel)
@@ -238,13 +261,18 @@ fun GymApp(viewModel: GymViewModel) {
                         },
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    if (state.preferences.celebrationsEnabled) VolumeFunFacts.describe(summary.totalVolumeKg, lang)?.let { fact ->
-                        Text(
-                            text = fact,
-                            color = GymColors.CompletedGreen,
-                            fontWeight = FontWeight.Bold,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                    if (state.preferences.celebrationsEnabled) {
+                        VolumeFunFacts.fact(summary.totalVolumeKg, lang)?.let { funFact ->
+                            Celebration(emoji = funFact.emoji, modifier = Modifier.fillMaxWidth())
+                            Text(
+                                text = funFact.text,
+                                color = GymColors.CompletedGreen,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                     summary.byMuscle.values.sortedByDescending { it.effectiveSets }.forEach { m ->
                         Text(

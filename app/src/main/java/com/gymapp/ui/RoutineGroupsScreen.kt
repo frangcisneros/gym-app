@@ -205,6 +205,23 @@ fun RoutineGroupsScreen(
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
+                    Text(
+                        text = if (isEs) "Semana corta (feriado):" else "Short week (holiday):",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(3, 4, 5).forEach { days ->
+                            OutlinedButton(onClick = {
+                                viewModel.createGroupVariant(groupWithSlots.group.id, days)
+                            }) {
+                                Text(
+                                    if (isEs) "$days días" else "$days days",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

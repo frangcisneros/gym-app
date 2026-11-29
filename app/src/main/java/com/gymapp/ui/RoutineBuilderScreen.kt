@@ -29,10 +29,12 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +63,8 @@ import com.gymapp.domain.RoutineOrderer
 fun RoutineBuilderScreen(
     state: GymUiState,
     viewModel: GymViewModel,
-    onSaved: () -> Unit
+    onSaved: () -> Unit,
+    editingRoutineId: Long? = null
 ) {
     val lang = state.language
     val isEs = lang == AppLanguage.ES
@@ -71,6 +74,34 @@ fun RoutineBuilderScreen(
     var activeMuscle by remember { mutableStateOf<MuscleGroup?>(null) }
     val draftItems = remember { mutableStateListOf<RoutineDraftItem>() }
     var selectedPreset by remember { mutableStateOf(OrderPreset.MANUAL) }
+    var initializedFromRoutine by remember(editingRoutineId) { mutableStateOf(false) }
+
+    LaunchedEffect(editingRoutineId, state.routines) {
+        if (editingRoutineId == null || initializedFromRoutine) return@LaunchedEffect
+        val routine = state.routines.firstOrNull { it.routine.id == editingRoutineId }
+            ?: return@LaunchedEffect
+        routineName = routine.routine.name
+        draftItems.clear()
+        draftItems.addAll(
+            routine.items.sortedBy { it.sortOrder }.map { item ->
+                RoutineDraftItem(
+                    exerciseId = item.exerciseId,
+                    defaultSets = item.defaultSets,
+                    restSeconds = item.restSeconds,
+                    targetRir = item.targetRir,
+                    muscleBlockOrder = item.muscleBlockOrder,
+                    warmupSets = item.warmupSets
+                )
+            }
+        )
+        muscleSequence.clear()
+        for (item in routine.items.sortedBy { it.sortOrder }) {
+            val exercise = state.exerciseMap[item.exerciseId] ?: continue
+            val muscle = VolumeCalculator.resolvePrimaryMuscles(exercise).firstOrNull() ?: continue
+            if (muscle !in muscleSequence) muscleSequence.add(muscle)
+        }
+        initializedFromRoutine = true
+    }
 
     fun applyOrder(preset: OrderPreset) {
         selectedPreset = preset
@@ -334,6 +365,18 @@ fun RoutineBuilderScreen(
             }
         }
 
+        if (editingRoutineId != null) {
+            item {
+                OutlinedButton(
+                    onClick = { draftItems.clear() },
+                    enabled = draftItems.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isEs) "Vaciar ejercicios de esta rutina" else "Clear this routine's exercises")
+                }
+            }
+        }
+
         item {
             Spacer(Modifier.height(4.dp))
             Button(
@@ -343,7 +386,11 @@ fun RoutineBuilderScreen(
                             if (isEs) "Mi Rutina" else "My Routine"
                         }
                     }
-                    viewModel.createGuidedRoutine(autoName, draftItems.toList())
+                    if (editingRoutineId != null) {
+                        viewModel.updateRoutine(editingRoutineId, autoName, draftItems.toList())
+                    } else {
+                        viewModel.createGuidedRoutine(autoName, draftItems.toList())
+                    }
                     onSaved()
                 },
                 enabled = draftItems.isNotEmpty(),
@@ -351,7 +398,14 @@ fun RoutineBuilderScreen(
                     .fillMaxWidth()
                     .height(50.dp)
             ) {
-                Text(if (isEs) "Guardar Rutina" else "Save Routine", fontWeight = FontWeight.Bold)
+                Text(
+                    if (editingRoutineId != null) {
+                        if (isEs) "Guardar cambios" else "Save changes"
+                    } else {
+                        if (isEs) "Guardar Rutina" else "Save Routine"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
