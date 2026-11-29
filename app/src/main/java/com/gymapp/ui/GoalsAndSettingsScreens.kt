@@ -1,5 +1,6 @@
 package com.gymapp.ui
 
+import com.gymapp.BuildConfig
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -644,6 +645,37 @@ fun SettingsScreen(
                         OutlinedButton(onClick = { viewModel.shiftDebugDay(-1) }) { Text("-1 día") }
                         OutlinedButton(onClick = { viewModel.shiftDebugDay(1) }) { Text("+1 día") }
                         OutlinedButton(onClick = { viewModel.resetDebugDay() }) { Text("Reset") }
+                    }
+                }
+            }
+        }
+
+        if (BuildConfig.FLAVOR == "dev") {
+            item {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = if (isEs) "Datos demo (solo desarrollo)" else "Demo data (dev only)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (isEs) {
+                                "Regenerar siembra 6 semanas de historial falso. Vaciar borra sesiones, notas, objetivos y recetas; las rutinas y el catálogo quedan."
+                            } else {
+                                "Reseed creates 6 weeks of fake history. Clear removes sessions, notes, goals and prescriptions; routines and catalog stay."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { viewModel.clearTrainingData() }) {
+                                Text(if (isEs) "Vaciar historial" else "Clear history")
+                            }
+                            Button(onClick = { viewModel.reseedDemoData() }) {
+                                Text(if (isEs) "Regenerar demo" else "Reseed demo")
+                            }
+                        }
                     }
                 }
             }

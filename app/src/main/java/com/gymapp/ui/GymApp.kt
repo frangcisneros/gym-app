@@ -214,16 +214,16 @@ fun GymApp(viewModel: GymViewModel) {
         }
     }
 
-    state.orderSuggestion?.let { suggestion ->
+    state.orderSuggestion?.takeIf { state.lastFinishedSummary == null }?.let { suggestion ->
         AlertDialog(
             onDismissRequest = { viewModel.dismissOrderSuggestion() },
             title = { Text(if (isEs) "¿Guardar el orden?" else "Save this order?") },
             text = {
                 Text(
                     if (isEs) {
-                        "Cambiaste el orden seguido en esta rutina. ¿Guardar el orden que usaste para la próxima?"
+                        "Cambiaste el orden en esta sesión. ¿Mantener el orden que usaste para la próxima?"
                     } else {
-                        "You changed the order repeatedly. Save the order you used for next time?"
+                        "You changed the order in this session. Keep the order you used next time?"
                     }
                 )
             },

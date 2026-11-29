@@ -20,6 +20,7 @@ enum class MuscleGroup(
     QUADS("Cuádriceps", "Quads", "Legs", "Piernas"),
     HAMSTRINGS("Isquiotibiales", "Hamstrings", "Legs", "Piernas"),
     GLUTES("Glúteos", "Glutes", "Glutes", "Glúteos"),
+    ADDUCTORS("Aductores", "Adductors", "Legs", "Piernas"),
     CALVES("Gemelos", "Calves", "Legs", "Piernas"),
     SHOULDERS("Hombros", "Shoulders", "Shoulders", "Hombros"),
     BICEPS("Bíceps", "Biceps", "Arms", "Brazos"),
@@ -75,6 +76,7 @@ enum class MovementSlot(val labelEs: String, val labelEn: String) {
     HIP_HINGE("Bisagra de cadera", "Hip hinge"),
     HIP_EXT("Extensión de cadera", "Hip extension"),
     KNEE_FLEX("Flexión de rodilla", "Knee flexion"),
+    HIP_ADD("Aducción de cadera", "Hip adduction"),
     PLANTARFLEX("Flexión plantar", "Plantarflexion"),
     CORE_EXT("Core anti-extensión", "Core anti-extension"),
     CORE_FLEX("Flexión de core", "Core flexion"),
@@ -338,7 +340,7 @@ data class UserPreferencesEntity(
     }
 
     companion object {
-        const val DEFAULT_OPEN_DAYS_MASK: Int = 0b0111111
+        const val DEFAULT_OPEN_DAYS_MASK: Int = 0b0011111
     }
 }
 

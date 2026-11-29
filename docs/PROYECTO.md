@@ -1,14 +1,14 @@
 # GymApp — Documento de proyecto
 
 > Estado vivo del proyecto. Actualizar este archivo en cada iteración, el mismo día.
-> Última actualización: **2026-11-28**
+> Última actualización: **2026-11-29**
 
 ## 1. Qué es
 
 Tracker de entrenamientos offline-first para Android, inspirado en Hevy. Kotlin + Jetpack Compose + Material 3, Room para persistencia local. Sin backend ni cuentas.
 
 - Repo: `C:\\Users\\Francisco\\Documents\\Github\\gym-app`
-- APK debug: `app\\build\\outputs\\apk\\debug\\app-debug.apk`
+- APKs debug: `app\\build\\outputs\\apk\\prod\\debug\\app-prod-debug.apk` (principal) y `app\\build\\outputs\\apk\\dev\\debug\\app-dev-debug.apk` (desarrollo con datos demo)
 - Dispositivo de prueba: Motorola Edge 60 Pro por ADB inalámbrico (`adb devices`)
 
 ## 2. Stack y comandos
@@ -19,14 +19,17 @@ Tracker de entrenamientos offline-first para Android, inspirado en Hevy. Kotlin 
 | --- | --- |
 | Kotlin | 2.x, JVM 21 |
 | Compose BOM | Material 3, Compose UI |
-| Room | KSP, DB version **5** |
+| Room | KSP, DB version **7** |
 | Coil | GIFs locales de `assets/exercises` |
 | minSdk / targetSdk | 26 / 35 |
 
 ```powershell
-.\gradlew.bat testDebugUnitTest assembleDebug
-adb install -r app\build\outputs\apk\debug\app-debug.apk
+.\gradlew.bat :app:testProdDebugUnitTest :app:assembleProdDebug :app:assembleDevDebug
+adb install -r app\build\outputs\apk\prod\debug\app-prod-debug.apk   # principal, actualiza sin borrar datos
+adb install -r app\build\outputs\apk\dev\debug\app-dev-debug.apk     # desarrollo, datos demo
 ```
+
+**Flavors:** `prod` = `com.gymapp` (uso diario; arranca sin historial, con las 6 rutinas y los grupos de 4/5 días); `dev` = `com.gymapp.dev` "GymApp Dev" (siembra 6 semanas de historial falso y tiene en Ajustes *Datos demo* para regenerar/vaciar). Se pueden instalar a la vez y actualizar por separado.
 
 ## 3. Arquitectura
 
@@ -554,4 +557,43 @@ Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 
 - Las variantes de grupo se crean con nombre `· Nd`; si se crean dos con los mismos días quedan duplicadas hasta borrarlas desde Grupos.
 - El festejo usa emojis del sistema (no arte propio); se puede reemplazar por imágenes/GIF cuando haya assets.
 - Borrar una rutina deja los `workouts.routineId` apuntando a un id inexistente (no rompe nada, sólo no hay comparación por rutina en esas sesiones).
+
+---
+
+## 16. Iteración 2026-11-29 (dos apps: principal y desarrollo + rutinas reales + descanso a pantalla completa)
+
+### Pedido
+
+1. Tener **dos apps instaladas**: `GymApp` de uso diario (limpia, la inicializa el usuario, no se le borran datos al actualizar) y `GymApp Dev` para pruebas (se puede vaciar/regenerar).
+2. Cargar la **rutina real** en ambas: 4 días (Push lunes, Pull martes, Piernas jueves, Full Body viernes) y una variante de 5 días (Push/Pull/Legs/Push B/Pull B), con el gimnasio abierto lunes a viernes.
+3. Al editar una rutina, poder ordenarla manualmente o aceptar una recomendación; que al terminar una sesión con orden distinto pregunte si mantenerlo.
+4. En el descanso, mostrar **sólo el timer y saltar** (sin peso/reps ni acciones), que saltar pase a la serie siguiente y que no aparezca timer cuando no se descansa.
+5. Sacar el botón de "serie siguiente": sólo se avanza con OK.
+
+### Implementado
+
+- **Flavors Gradle** `prod`/`dev` con `applicationId` distinto (`com.gymapp` / `com.gymapp.dev`) y label "GymApp Dev"; `BuildConfig.FLAVOR` decide el seeding.
+- **Seed de rutinas** (`SeedCatalog.seedUserRoutines`): Push (intercalado pecho/tríceps/hombro: banca, pushdown, lateral polea, inclinado, tríceps sobre cabeza, pec deck), Pull, Piernas (con aductor), Full Body (9 ejercicios) y variantes Push B/Pull B; grupos **Semana 4 días** (Lun/Mar/Jue/Vie, activo) y **Semana 5 días** (Lun–Vie). Días abiertos por defecto lun–vie (`DEFAULT_OPEN_DAYS_MASK = 0b0011111`).
+- **Catálogo 38** ejercicios: se agregaron Pec Deck, Press de Pecho en Máquina, Elevaciones Laterales en Polea, Extensión de Tríceps sobre la Cabeza (Soga), Curl en Polea y Aductor en Máquina (nuevo grupo `ADDUCTORS` y slot `HIP_ADD`). Los GIF de los nuevos reutilizan animaciones parecidas hasta tener arte propio.
+- **Datos demo dev** (`DevDemoSeeder`): 24 sesiones de 6 semanas, 468 series, RIR/Fallo variables, nota y objetivo; se siembra al primer arranque del flavor dev y desde Ajustes → *Datos demo (solo desarrollo)* se puede **regenerar** o **vaciar historial** sin tocar rutinas/catálogo.
+- **Memoria de orden**: ahora alcanza con que la última sesión tenga un orden distinto para preguntar "¿Mantener el orden que usaste?"; el diálogo aparece después de cerrar el resumen.
+- **Descanso a pantalla completa**: al completar una serie de trabajo la card muestra sólo `DESCANSO`, timer grande, `-15 s`, `+15 s` y `Saltar descanso`; al saltar/terminar avanza a la siguiente serie pendiente. Cuando no hay descanso no se muestra timer.
+- **Sin botón "serie siguiente"**: se avanza únicamente con OK (y con `Saltar descanso` al terminar el descanso); queda `Serie anterior` para volver.
+
+### Verificación
+
+- [x] `:app:testProdDebugUnitTest` → **189 tests, 0 fallos**; `assembleProdDebug` y `assembleDevDebug` OK.
+- [x] **Prod** instalada limpia en el Motorola: 38 ejercicios, rutinas `Push/Pull/Piernas/Full Body/Push B/Pull B`, grupos `Semana 4 días` y `Semana 5 días`, **0 sesiones**, onboarding pendiente para que la inicialice el usuario.
+- [x] **Dev** instalada junto a la principal: 24 sesiones, 468 series, 6 rutinas, 2 grupos, 1 nota y 1 objetivo demo sembrados; onboarding completado en la prueba.
+- [x] Descanso E2E en dev: al completar una serie sólo quedaron `DESCANSO 01:25`, `-15 s`, `+15 s` y `Saltar descanso`; al saltar pasó a `Serie 3 de 3` y reaparecieron peso/reps. El pill de serie siguiente ya no existe.
+
+### Evidencia visual
+
+![Descanso a pantalla completa](img/descanso-card.png)
+
+### Límites / deuda
+
+- Los GIF de los 6 ejercicios nuevos reutilizan animaciones existentes (placeholder); reemplazar cuando haya arte.
+- El orden sugerido se prueba por dominio; en UI se verifica al terminar una sesión con ejercicios hechos en otro orden.
+- `dev` y `prod` comparten código y Room schema; cambiar el schema requiere migración para `prod` (los datos reales). `dev` puede borrarse y reinstalarse.
 - **Addendum 2026-11-29 (pedido del usuario):** se agregó "Saltear calentamiento" (borra los calentamientos pendientes y enfoca la primera efectiva), se reacomodó la card para que ocupe la altura con contenido más grande repartido (sin hueco vacío) y el carrusel quedó fijo abajo. Verificado en el Motorola Edge 60 Pro por ADB: banner "🔥 Calentamientos pendientes — Saltear" y tras tocar Saltear quedó en `Serie 1 de 8` con la sugerencia `85 kg × 7`.

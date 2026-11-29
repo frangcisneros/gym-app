@@ -90,16 +90,17 @@ class Migration2To3Test {
     @Test
     fun userPreferences_openDaysBitmaskHandlesAllWeekdaysAndBoundaries() {
         val defaultPrefs = UserPreferencesEntity()
-        for (day in 1..6) {
+        for (day in 1..5) {
             assertTrue("Expected day $day open by default", defaultPrefs.isGymOpenOn(day))
         }
+        assertFalse("Expected Saturday (6) closed by default", defaultPrefs.isGymOpenOn(6))
         assertFalse("Expected Sunday (7) closed by default", defaultPrefs.isGymOpenOn(7))
         assertFalse(defaultPrefs.isGymOpenOn(0))
         assertFalse(defaultPrefs.isGymOpenOn(8))
 
         val withSunday = defaultPrefs.withGymOpenOn(7, open = true)
         assertTrue(withSunday.isGymOpenOn(7))
-        assertEquals(0b1111111, withSunday.openDaysMask)
+        assertEquals(0b1011111, withSunday.openDaysMask)
 
         val withoutWed = withSunday.withGymOpenOn(3, open = false)
         assertFalse(withoutWed.isGymOpenOn(3))

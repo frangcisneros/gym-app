@@ -7,6 +7,7 @@ import com.gymapp.data.AppClock
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.DayOverrideEntity
 import com.gymapp.data.BackupRepository
+import com.gymapp.data.DevDemoSeeder
 import com.gymapp.data.ExerciseEntity
 import com.gymapp.data.ExercisePrescriptionEntity
 import com.gymapp.data.ExerciseSubstitutionEntity
@@ -663,6 +664,16 @@ class GymViewModel(
             }
             dao.insertRoutineExercises(items)
         }
+    }
+
+    /** Sólo flavor dev: regenera 6 semanas de historial falso. */
+    fun reseedDemoData() {
+        viewModelScope.launch { DevDemoSeeder.reseed(database.gymDao()) }
+    }
+
+    /** Sólo flavor dev: borra el historial de entrenamiento (deja rutinas y catálogo). */
+    fun clearTrainingData() {
+        viewModelScope.launch { DevDemoSeeder.clearTrainingData(database.gymDao()) }
     }
 
     fun deleteRoutine(routineId: Long) {

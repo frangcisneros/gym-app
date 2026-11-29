@@ -260,6 +260,9 @@ private fun ActiveWorkoutView(
     var rmEditSet by remember { mutableStateOf<WorkoutSetEntity?>(null) }
     var focusedExerciseId by remember(workout.id) { mutableStateOf<Long?>(null) }
     var focusedSetIndex by remember(workout.id) { mutableStateOf(0) }
+    // Avance pendiente: mientras corre el descanso la card muestra sólo el timer.
+    var pendingRestNextIndex by remember(workout.id) { mutableStateOf<Int?>(null) }
+    var restWasRunning by remember(workout.id) { mutableStateOf(false) }
 
     val lang = state.language
     val isEs = lang == AppLanguage.ES
@@ -287,7 +290,12 @@ private fun ActiveWorkoutView(
     }
     var notificationAsked by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(context) {
-        RestTimerBridge.onSkip = { viewModel.skipRestTimer() }
+        RestTimerBridge.onSkip = {
+            viewModel.skipRestTimer()
+            pendingRestNextIndex?.let { focusedSetIndex = it }
+            pendingRestNextIndex = null
+            restWasRunning = false
+        }
         RestTimerBridge.onAdjust = { delta -> viewModel.adjustRestTimer(delta) }
         onDispose {
             RestTimerBridge.onSkip = null
@@ -312,6 +320,19 @@ private fun ActiveWorkoutView(
         focusedSetIndex = focusedSets.indexOfFirst { !it.isCompleted }
             .takeIf { it >= 0 }
             ?: focusedSets.lastIndex.coerceAtLeast(0)
+        pendingRestNextIndex = null
+        restWasRunning = false
+    }
+
+    // Al terminar (o saltar) el descanso, pasa a la serie que seguía.
+    LaunchedEffect(state.restRemainingSeconds, pendingRestNextIndex) {
+        if (state.restRemainingSeconds > 0) {
+            restWasRunning = true
+        } else if (restWasRunning && pendingRestNextIndex != null) {
+            focusedSetIndex = pendingRestNextIndex!!
+            pendingRestNextIndex = null
+            restWasRunning = false
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -417,7 +438,12 @@ private fun ActiveWorkoutView(
                     restRemaining = state.restRemainingSeconds,
                     restTotal = state.restTotalSeconds,
                     onAdjustRest = { viewModel.adjustRestTimer(it) },
-                    onSkipRest = { viewModel.skipRestTimer() },
+                    onSkipRest = {
+                        viewModel.skipRestTimer()
+                        pendingRestNextIndex?.let { focusedSetIndex = it }
+                        pendingRestNextIndex = null
+                        restWasRunning = false
+                    },
                     onOpenDetail = { detailExercise = focusedExercise },
                     onOpenAlternative = { replaceTargetExercise = focusedExercise },
                     onOpenPlateCalc = {
@@ -426,9 +452,7 @@ private fun ActiveWorkoutView(
                     },
                     warmupMode = state.warmupMode,
                     onPreviousSet = { focusedSetIndex = (safeSetIndex - 1).coerceAtLeast(0) },
-                    onNextSet = {
-                        if (safeSetIndex < focusedSets.lastIndex) focusedSetIndex = safeSetIndex + 1
-                    },
+
                     onToggleWarmupMode = {
                         viewModel.setWarmupMode(!state.warmupMode, focusedSets.getOrNull(safeSetIndex))
                     },
@@ -461,7 +485,7 @@ private fun ActiveWorkoutView(
                                     viewModel.addSet(focusedId, warmup = true)
                                     focusedSetIndex = focusedSets.size
                                 }
-                            } else if (state.preferences.autoAdvanceOnComplete) {
+                            } else {
                                 val currentIndex = focusedSets.indexOfFirst { it.id == set.id }
                                 val nextIndex = focusedSets.withIndex()
                                     .firstOrNull { (i, s) -> i > currentIndex && !s.isCompleted && s.id != set.id }
@@ -469,10 +493,15 @@ private fun ActiveWorkoutView(
                                     ?: focusedSets.withIndex()
                                         .firstOrNull { (_, s) -> !s.isCompleted && s.id != set.id }
                                         ?.index
-                                if (nextIndex != null) {
-                                    focusedSetIndex = nextIndex
-                                } else if (focusedSets.none { !it.isCompleted && it.id != set.id }) {
-                                    focusedExerciseId = null
+                                if (state.preferences.autoAdvanceOnComplete && set.isWorkingSet() && nextIndex != null) {
+                                    // El descanso ocupa toda la card; al saltarlo o terminar pasa a la siguiente serie.
+                                    pendingRestNextIndex = nextIndex
+                                } else if (state.preferences.autoAdvanceOnComplete) {
+                                    if (nextIndex != null) {
+                                        focusedSetIndex = nextIndex
+                                    } else if (focusedSets.none { !it.isCompleted && it.id != set.id }) {
+                                        focusedExerciseId = null
+                                    }
                                 }
                             }
                         }
@@ -636,7 +665,6 @@ private fun FocusedExerciseCard(
     onOpenAlternative: () -> Unit,
     onOpenPlateCalc: () -> Unit,
     onPreviousSet: () -> Unit,
-    onNextSet: () -> Unit,
     onToggleCompleted: (WorkoutSetEntity) -> Unit,
     onUpdateSet: (WorkoutSetEntity) -> Unit,
     warmupMode: Boolean = false,
@@ -693,19 +721,20 @@ private fun FocusedExerciseCard(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
-                // Con contenido grande, repartir llena la card; en pantallas chicas scroll.
+                val restingNow = restRemaining > 0
                 val roomy = maxHeight > 560.dp
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (roomy) Modifier else Modifier.verticalScroll(rememberScrollState())
+                            if (roomy || restingNow) Modifier
+                            else Modifier.verticalScroll(rememberScrollState())
                         )
                         .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = if (roomy) {
-                        Arrangement.SpaceBetween
-                    } else {
-                        Arrangement.spacedBy(10.dp)
+                    verticalArrangement = when {
+                        restingNow -> Arrangement.SpaceEvenly
+                        roomy -> Arrangement.SpaceBetween
+                        else -> Arrangement.spacedBy(10.dp)
                     }
                 ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -740,6 +769,14 @@ private fun FocusedExerciseCard(
                 ExerciseGifThumb(gifAsset = exercise?.gifAsset ?: "", size = 58.dp)
             }
 
+            if (restRemaining > 0) {
+                RestPanel(
+                    restRemaining = restRemaining,
+                    isEs = isEs,
+                    onAdjustRest = onAdjustRest,
+                    onSkipRest = onSkipRest
+                )
+            } else {
             ExerciseComparisonBanner(comparison = comparison, exerciseMap = exerciseMap, isEs = isEs)
 
             if (exerciseFinished) {
@@ -822,15 +859,7 @@ private fun FocusedExerciseCard(
                         maxLines = 1
                     )
                 }
-                nextSet?.let { next ->
-                    NavPill(
-                        label = WorkoutMath.setPositionLabel(next, sets, isEs, includeTotal = false),
-                        left = false,
-                        isEs = isEs,
-                        modifier = Modifier.weight(1f),
-                        onClick = onNextSet
-                    )
-                }
+
                 WarmupPill(
                     active = warmupMode,
                     isEs = isEs,
@@ -892,47 +921,6 @@ private fun FocusedExerciseCard(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .clip(RoundedCornerShape(32.dp))
-                    .background(GymColors.SurfaceVariant)
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (isEs) "DESCANSO" else "REST",
-                        color = GymColors.TextSecondary,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = WorkoutMath.formatDuration(restRemaining.toLong()),
-                        color = if (restRemaining > 0) GymColors.Primary else GymColors.TextSecondary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                if (restRemaining > 0) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        MiniTimerButton("-15", width = 38.dp) { onAdjustRest(-15) }
-                        MiniTimerButton("+15", width = 38.dp) { onAdjustRest(15) }
-                        MiniTimerButton(
-                            if (isEs) "Saltar" else "Skip",
-                            width = 52.dp,
-                            highlighted = true,
-                            onClick = onSkipRest
-                        )
-                    }
-                }
-            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1030,6 +1018,7 @@ private fun FocusedExerciseCard(
                     onSelect = { rir -> onSetRir(currentSet, rir) }
                 )
             }
+            }
         }
             }
         if (exerciseFinished) {
@@ -1049,6 +1038,47 @@ private fun FocusedExerciseCard(
         }
     }
 }
+}
+
+/** Descanso a pantalla completa de la card: sólo timer y botón de saltar. */
+@Composable
+private fun RestPanel(
+    restRemaining: Int,
+    isEs: Boolean,
+    onAdjustRest: (Int) -> Unit,
+    onSkipRest: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Text(
+            text = if (isEs) "DESCANSO" else "REST",
+            color = GymColors.TextSecondary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = WorkoutMath.formatDuration(restRemaining.toLong()),
+            color = GymColors.Primary,
+            fontSize = 76.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { onAdjustRest(-15) }) { Text("-15 s") }
+            OutlinedButton(onClick = { onAdjustRest(15) }) { Text("+15 s") }
+        }
+        Button(
+            onClick = onSkipRest,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = GymColors.Primary)
+        ) {
+            Text(if (isEs) "Saltar descanso" else "Skip rest", fontWeight = FontWeight.Bold)
+        }
+    }
 }
 
 @Composable

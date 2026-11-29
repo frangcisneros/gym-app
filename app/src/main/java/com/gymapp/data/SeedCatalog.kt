@@ -343,6 +343,67 @@ object SeedCatalog {
             secondaryMuscles = "",
             movementPattern = "ISOLATION",
             alternativeSlugs = "hanging_leg_raise,plank"
+        ),
+        // Ejercicios agregados para las rutinas del usuario (2026-11-29)
+        ex(
+            "pec_deck", "Pec Deck Machine", "Aperturas en Máquina (Pec Deck)",
+            "Chest", "Pecho", "Machine", "Máquina",
+            "Sit tall with elbows slightly bent, bring pads together squeezing the chest.",
+            "Sentado con codos semiflexionados, juntá las almohadillas apretando el pecho.",
+            primaryMuscles = "CHEST",
+            secondaryMuscles = "SHOULDERS",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "cable_fly,incline_db_press"
+        ),
+        ex(
+            "machine_chest_press", "Machine Chest Press", "Press de Pecho en Máquina",
+            "Chest", "Pecho", "Machine", "Máquina",
+            "Press handles forward without locking elbows, keep shoulder blades retracted.",
+            "Empujá las manijas sin bloquear los codos, manteniendo las escápulas retraídas.",
+            primaryMuscles = "CHEST",
+            secondaryMuscles = "TRICEPS,SHOULDERS",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "bench_press,push_up,pec_deck"
+        ),
+        ex(
+            "cable_lateral_raise", "Cable Lateral Raise", "Elevaciones Laterales en Polea",
+            "Shoulders", "Hombros", "Cable", "Polea",
+            "Raise the handle to shoulder height leading with the elbow, no swinging.",
+            "Subí la manija hasta la altura del hombro guiando con el codo, sin balancearte.",
+            primaryMuscles = "SHOULDERS",
+            secondaryMuscles = "",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "lateral_raise,face_pull"
+        ),
+        ex(
+            "overhead_rope_triceps", "Overhead Rope Triceps Extension", "Extensión de Tríceps sobre la Cabeza (Soga)",
+            "Triceps", "Tríceps", "Cable", "Polea",
+            "Face away from the stack, extend the rope overhead keeping elbows close to the head.",
+            "De espaldas a la polea, extendé la soga sobre la cabeza con codos cerca de la cabeza.",
+            primaryMuscles = "TRICEPS",
+            secondaryMuscles = "SHOULDERS",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "skullcrusher,tricep_pushdown"
+        ),
+        ex(
+            "cable_curl", "Cable Biceps Curl", "Curl de Bíceps en Polea",
+            "Biceps", "Bíceps", "Cable", "Polea",
+            "Curl the bar up with elbows pinned to the sides, lower under control.",
+            "Flexioná la barra con codos pegados al torso y bajá controlado.",
+            primaryMuscles = "BICEPS",
+            secondaryMuscles = "",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "db_bicep_curl,hammer_curl"
+        ),
+        ex(
+            "adductor_machine", "Adductor Machine", "Aductor en Máquina",
+            "Adductors", "Aductores", "Machine", "Máquina",
+            "Sit with pads on inner thighs, squeeze legs together then open slowly.",
+            "Sentate con las almohadillas en la cara interna de los muslos, cerrá las piernas y abrí lento.",
+            primaryMuscles = "ADDUCTORS",
+            secondaryMuscles = "GLUTES",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "leg_press,walking_lunge"
         )
     )
 
@@ -365,7 +426,7 @@ object SeedCatalog {
                     val ids = dao.insertExercises(builtIn)
                     val idBySlug = builtIn.mapIndexed { idx, item -> item.slug to ids[idx] }.toMap()
                     if (dao.getAllRoutinesOnce().isEmpty()) {
-                        seedStarterRoutines(dao, idBySlug)
+                        seedUserRoutines(dao, idBySlug)
                     }
                 } else {
                     val existingBySlug = existingExercises.associateBy { it.slug }
@@ -409,67 +470,52 @@ object SeedCatalog {
                     }
                     if (dao.getAllRoutinesOnce().isEmpty()) {
                         val refreshedBySlug = dao.getAllExercisesOnce().associate { it.slug to it.id }
-                        seedStarterRoutines(dao, refreshedBySlug)
+                        seedUserRoutines(dao, refreshedBySlug)
                     }
                 }
 
                 var defaultGroupId: Long? = null
                 if (dao.countRoutineGroups() == 0) {
                     val routines = dao.getAllRoutinesOnce()
-                    val push = routines.firstOrNull { it.name == "Push Day" }
-                    val pull = routines.firstOrNull { it.name == "Pull Day" }
-                    val leg = routines.firstOrNull { it.name == "Leg Day" }
-
-                    val hasAllStarters = push != null && pull != null && leg != null
-                    val hasAnyStarter = push != null || pull != null || leg != null
-                    val assigned = if (hasAnyStarter) {
-                        listOfNotNull(
-                            push?.let { 1 to it },
-                            pull?.let { 3 to it },
-                            leg?.let { 5 to it }
+                    val byName = routines.associateBy { it.name }
+                    val fourDay = listOf("Push", "Pull", "Piernas", "Full Body").mapNotNull { byName[it] }
+                    val fiveDay = listOf("Push", "Pull", "Piernas", "Push B", "Pull B").mapNotNull { byName[it] }
+                    if (fourDay.size >= 3) {
+                        defaultGroupId = seedGroup(
+                            dao, "Semana 4 días",
+                            "Lunes Push · Martes Pull · Jueves Piernas · Viernes Full Body",
+                            listOf(1, 2, 4, 5), fourDay
                         )
+                        if (fiveDay.size >= 5) {
+                            seedGroup(
+                                dao, "Semana 5 días",
+                                "Push · Pull · Piernas · Push B · Pull B",
+                                listOf(1, 2, 3, 4, 5), fiveDay
+                            )
+                        }
                     } else {
-                        listOf(1, 3, 5).zip(routines.take(3))
-                    }
-
-                    if (assigned.isNotEmpty()) {
-                        val routineByDay = assigned.associate { (dayIso, routine) -> dayIso to routine.id }
-                        val groupName = if (hasAllStarters) {
-                            DEFAULT_GROUP_NAME
+                        // Compatibilidad con instalaciones viejas (Push Day / Pull Day / Leg Day).
+                        val push = byName["Push Day"]
+                        val pull = byName["Pull Day"]
+                        val leg = byName["Leg Day"]
+                        val hasAnyStarter = push != null || pull != null || leg != null
+                        val assigned = if (hasAnyStarter) {
+                            listOfNotNull(push?.let { 1 to it }, pull?.let { 3 to it }, leg?.let { 5 to it })
                         } else {
-                            val days = assigned.size
-                            "Plan semanal ($days ${if (days == 1) "día" else "días"})"
+                            listOf(1, 3, 5).zip(routines.take(3))
                         }
-                        val description = if (hasAllStarters) {
-                            "Lunes Push, Miércoles Pull, Viernes Leg"
-                        } else {
-                            assigned.joinToString(", ") { (dayIso, routine) ->
-                                val dayName = when (dayIso) {
-                                    1 -> "Lunes"
-                                    3 -> "Miércoles"
-                                    5 -> "Viernes"
-                                    else -> "Día $dayIso"
-                                }
-                                "$dayName ${routine.name}"
+                        if (assigned.isNotEmpty()) {
+                            val groupName = if (hasAnyStarter) DEFAULT_GROUP_NAME else {
+                                val days = assigned.size
+                                "Plan semanal ($days ${if (days == 1) "día" else "días"})"
                             }
+                            val description = if (hasAnyStarter) {
+                                "Lunes Push, Miércoles Pull, Viernes Leg"
+                            } else {
+                                assigned.joinToString(", ") { (dayIso, routine) -> "Día $dayIso ${routine.name}" }
+                            }
+                            defaultGroupId = seedGroup(dao, groupName, description, assigned.map { it.first }, assigned.map { it.second })
                         }
-
-                        val groupId = dao.insertRoutineGroup(
-                            RoutineGroupEntity(
-                                name = groupName,
-                                description = description,
-                                targetDaysPerWeek = assigned.size
-                            )
-                        )
-                        defaultGroupId = groupId
-                        val slots = (1..7).map { dayIso ->
-                            RoutineGroupSlotEntity(
-                                groupId = groupId,
-                                dayOfWeekIso = dayIso,
-                                routineId = routineByDay[dayIso]
-                            )
-                        }
-                        dao.insertRoutineGroupSlots(slots)
                     }
                 }
 
@@ -492,36 +538,71 @@ object SeedCatalog {
         }
     }
 
-    private suspend fun seedStarterRoutines(dao: GymDao, idBySlug: Map<String, Long>) {
-        val pushId = dao.insertRoutine(RoutineEntity(name = "Push Day"))
-        dao.insertRoutineExercises(
-            listOf("bench_press", "overhead_press", "incline_db_press", "lateral_raise", "tricep_pushdown")
-                .mapIndexedNotNull { idx, slug ->
-                    idBySlug[slug]?.let {
-                        RoutineExerciseEntity(routineId = pushId, exerciseId = it, sortOrder = idx, defaultSets = 3)
-                    }
-                }
+    private suspend fun seedGroup(
+        dao: GymDao,
+        name: String,
+        description: String,
+        days: List<Int>,
+        routines: List<RoutineEntity>
+    ): Long {
+        val groupId = dao.insertRoutineGroup(
+            RoutineGroupEntity(name = name, description = description, targetDaysPerWeek = days.size)
         )
+        val byDay = days.zip(routines).toMap()
+        dao.insertRoutineGroupSlots(
+            (1..7).map { day ->
+                RoutineGroupSlotEntity(groupId = groupId, dayOfWeekIso = day, routineId = byDay[day]?.id)
+            }
+        )
+        return groupId
+    }
 
-        val pullId = dao.insertRoutine(RoutineEntity(name = "Pull Day"))
-        dao.insertRoutineExercises(
-            listOf("barbell_row", "lat_pulldown", "seated_cable_row", "face_pull", "db_bicep_curl")
-                .mapIndexedNotNull { idx, slug ->
+    /**
+     * Rutinas del usuario (pedido 2026-11-29): Push/Pull/Piernas/Full Body y variantes B para la
+     * semana de 5 días. El orden de los slugs es el orden de la sesión.
+     */
+    private suspend fun seedUserRoutines(dao: GymDao, idBySlug: Map<String, Long>) {
+        val definitions = listOf(
+            "Push" to listOf(
+                "bench_press", "tricep_pushdown", "cable_lateral_raise",
+                "incline_db_press", "overhead_rope_triceps", "pec_deck"
+            ),
+            "Pull" to listOf(
+                "barbell_row", "lat_pulldown", "seated_cable_row", "db_bicep_curl", "hammer_curl"
+            ),
+            "Piernas" to listOf(
+                "back_squat", "leg_curl", "leg_extension", "adductor_machine", "calf_raise"
+            ),
+            "Full Body" to listOf(
+                "incline_db_press", "lat_pulldown", "tricep_pushdown", "db_bicep_curl",
+                "machine_chest_press", "seated_cable_row", "hammer_curl",
+                "overhead_rope_triceps", "lateral_raise"
+            ),
+            "Push B" to listOf(
+                "machine_chest_press", "bench_press", "cable_fly",
+                "overhead_rope_triceps", "skullcrusher", "lateral_raise"
+            ),
+            "Pull B" to listOf(
+                "db_row", "pull_up", "seated_cable_row", "cable_curl", "hammer_curl", "face_pull"
+            )
+        )
+        for ((name, slugs) in definitions) {
+            val routineId = dao.insertRoutine(RoutineEntity(name = name))
+            dao.insertRoutineExercises(
+                slugs.mapIndexedNotNull { idx, slug ->
                     idBySlug[slug]?.let {
-                        RoutineExerciseEntity(routineId = pullId, exerciseId = it, sortOrder = idx, defaultSets = 3)
+                        RoutineExerciseEntity(
+                            routineId = routineId,
+                            exerciseId = it,
+                            sortOrder = idx,
+                            defaultSets = 3,
+                            restSeconds = 90,
+                            targetRir = 1
+                        )
                     }
                 }
-        )
-
-        val legId = dao.insertRoutine(RoutineEntity(name = "Leg Day"))
-        dao.insertRoutineExercises(
-            listOf("back_squat", "romanian_deadlift", "leg_press", "hip_thrust", "calf_raise")
-                .mapIndexedNotNull { idx, slug ->
-                    idBySlug[slug]?.let {
-                        RoutineExerciseEntity(routineId = legId, exerciseId = it, sortOrder = idx, defaultSets = 3)
-                    }
-                }
-        )
+            )
+        }
     }
 
     /** Slot de patrón/ángulo por slug (WP11a). Un ejercicio custom puede no tener slot. */
@@ -557,7 +638,13 @@ object SeedCatalog {
         "skullcrusher" to MovementSlot.ELBOW_EXT_OVER,
         "plank" to MovementSlot.CORE_EXT,
         "hanging_leg_raise" to MovementSlot.CORE_FLEX,
-        "cable_crunch" to MovementSlot.CORE_FLEX
+        "cable_crunch" to MovementSlot.CORE_FLEX,
+        "pec_deck" to MovementSlot.PUSH_H,
+        "machine_chest_press" to MovementSlot.PUSH_H,
+        "cable_lateral_raise" to MovementSlot.SH_ABD,
+        "overhead_rope_triceps" to MovementSlot.ELBOW_EXT_OVER,
+        "cable_curl" to MovementSlot.ELBOW_FLEX_SUP,
+        "adductor_machine" to MovementSlot.HIP_ADD
     )
 
     private data class ExtraMeta(
@@ -587,6 +674,7 @@ object SeedCatalog {
         MovementSlot.HIP_HINGE to "SAGITTAL",
         MovementSlot.HIP_EXT to "SAGITTAL",
         MovementSlot.KNEE_FLEX to "SAGITTAL",
+        MovementSlot.HIP_ADD to "FRONTAL",
         MovementSlot.PLANTARFLEX to "SAGITTAL",
         MovementSlot.CORE_EXT to "SAGITTAL",
         MovementSlot.CORE_FLEX to "SAGITTAL",
@@ -623,7 +711,13 @@ object SeedCatalog {
         "chest_dips" to ExtraMeta(level = 2, contraindications = "shoulder"),
         "hammer_curl" to ExtraMeta(length = "SHORT"),
         "db_bicep_curl" to ExtraMeta(length = "SHORT"),
-        "barbell_curl" to ExtraMeta(length = "SHORT")
+        "barbell_curl" to ExtraMeta(length = "SHORT"),
+        "pec_deck" to ExtraMeta(length = "SHORT", profile = "DESCENDING"),
+        "machine_chest_press" to ExtraMeta(),
+        "cable_lateral_raise" to ExtraMeta(length = "SHORT", profile = "DESCENDING"),
+        "overhead_rope_triceps" to ExtraMeta(length = "SHORT", level = 2, contraindications = "elbow"),
+        "cable_curl" to ExtraMeta(length = "SHORT"),
+        "adductor_machine" to ExtraMeta(length = "SHORT")
     )
 
     private fun ex(

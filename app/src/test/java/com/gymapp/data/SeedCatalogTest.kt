@@ -15,10 +15,10 @@ class SeedCatalogTest {
     @Test
     fun builtInCatalog_has32ValidExercisesDisjointMusclesAllMuscleGroupsAndValidAlternatives() {
         val exercises = SeedCatalog.builtInExercises()
-        assertEquals(32, exercises.size)
+        assertEquals(38, exercises.size)
 
         val slugs = exercises.map { it.slug }
-        assertEquals(32, slugs.distinct().size)
+        assertEquals(38, slugs.distinct().size)
         val slugSet = slugs.toSet()
 
         val coveredPrimaryMuscles = mutableSetOf<MuscleGroup>()
@@ -70,7 +70,7 @@ class SeedCatalogTest {
         val gifFiles = assetsDir!!.listFiles { f -> f.isFile && f.extension.equals("gif", ignoreCase = true) }
             ?.associateBy { it.name }
             .orEmpty()
-        assertEquals(32, gifFiles.size)
+        assertEquals(38, gifFiles.size)
 
         for (ex in SeedCatalog.builtInExercises()) {
             val file = gifFiles[ex.gifAsset]
@@ -86,29 +86,38 @@ class SeedCatalogTest {
         SeedCatalog.ensureMetadataAndDefaults(dao)
         SeedCatalog.ensureMetadataAndDefaults(dao)
 
-        assertEquals(32, dao.exercises.size)
-        assertEquals(3, dao.routines.size)
-        assertEquals(15, dao.routineExercises.size)
-        assertEquals(1, dao.routineGroups.size)
-        assertEquals(SeedCatalog.DEFAULT_GROUP_NAME, dao.routineGroups.single().name)
-        assertEquals(7, dao.routineGroupSlots.size)
+        assertEquals(38, dao.exercises.size)
+        assertEquals(6, dao.routines.size)
+        assertEquals(37, dao.routineExercises.size)
+        assertEquals(2, dao.routineGroups.size)
+        assertEquals(14, dao.routineGroupSlots.size)
 
-        val slotsByDay = dao.routineGroupSlots.associateBy { it.dayOfWeekIso }
         val routineByName = dao.routines.associateBy { it.name }
-        assertEquals(routineByName["Push Day"]!!.id, slotsByDay[1]?.routineId)
-        assertEquals(null, slotsByDay[2]?.routineId)
-        assertEquals(routineByName["Pull Day"]!!.id, slotsByDay[3]?.routineId)
-        assertEquals(null, slotsByDay[4]?.routineId)
-        assertEquals(routineByName["Leg Day"]!!.id, slotsByDay[5]?.routineId)
-        assertEquals(null, slotsByDay[6]?.routineId)
-        assertEquals(null, slotsByDay[7]?.routineId)
+        val groupByName = dao.routineGroups.associateBy { it.name }
+        val fourDay = groupByName["Semana 4 días"]!!
+        val fiveDay = groupByName["Semana 5 días"]!!
+        assertEquals(4, fourDay.targetDaysPerWeek)
+        assertEquals(5, fiveDay.targetDaysPerWeek)
+
+        fun slotsFor(groupId: Long) =
+            dao.routineGroupSlots.filter { it.groupId == groupId }.associateBy { it.dayOfWeekIso }
+        val fourSlots = slotsFor(fourDay.id)
+        assertEquals(routineByName["Push"]!!.id, fourSlots[1]?.routineId)
+        assertEquals(routineByName["Pull"]!!.id, fourSlots[2]?.routineId)
+        assertEquals(null, fourSlots[3]?.routineId)
+        assertEquals(routineByName["Piernas"]!!.id, fourSlots[4]?.routineId)
+        assertEquals(routineByName["Full Body"]!!.id, fourSlots[5]?.routineId)
+        assertEquals(null, fourSlots[6]?.routineId)
+        val fiveSlots = slotsFor(fiveDay.id)
+        assertEquals(routineByName["Push B"]!!.id, fiveSlots[4]?.routineId)
+        assertEquals(routineByName["Pull B"]!!.id, fiveSlots[5]?.routineId)
 
         val prefs = dao.preferences
         assertNotNull(prefs)
         assertEquals(AppLanguage.ES, prefs!!.language)
         assertEquals(false, prefs.onboardingCompleted)
         assertEquals(UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK, prefs.openDaysMask)
-        assertEquals(dao.routineGroups.single().id, prefs.activeRoutineGroupId)
+        assertEquals(fourDay.id, prefs.activeRoutineGroupId)
         assertEquals(0, prefs.debugDayOffsetDays)
     }
 
@@ -157,7 +166,7 @@ class SeedCatalogTest {
         SeedCatalog.ensureMetadataAndDefaults(dao)
         SeedCatalog.ensureMetadataAndDefaults(dao)
 
-        assertEquals(33, dao.exercises.size)
+        assertEquals(39, dao.exercises.size)
         val benchAfter = dao.exercises.first { it.slug == "bench_press" }
         assertEquals(ids.first(), benchAfter.id)
         assertEquals("CHEST", benchAfter.primaryMuscles)
@@ -427,5 +436,15 @@ class SeedCatalogTest {
         override suspend fun setGoalActive(goalId: Long, isActive: Boolean) {}
         override suspend fun deleteGoal(goalId: Long) {}
         override suspend fun getCompletedWorkoutsInRange(startEpochDay: Long, endEpochDay: Long): List<WorkoutEntity> = emptyList()
+
+        override suspend fun getAllRoutineExercisesOnce(): List<RoutineExerciseEntity> = routineExercises.toList()
+        override suspend fun countWorkouts(): Int = 0
+        override suspend fun deleteAllSets() {}
+        override suspend fun deleteAllWorkouts() {}
+        override suspend fun deleteAllSessionNotes() {}
+        override suspend fun deleteAllDayOverrides() {}
+        override suspend fun deleteAllGoals() {}
+        override suspend fun deleteAllPrescriptions() {}
+        override suspend fun deleteAllSubstitutions() {}
     }
 }

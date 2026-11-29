@@ -76,7 +76,7 @@ class AdaptiveSchedulerTest {
         val twoDay = twoDayGroup()
         val eval = AdaptiveScheduler.evaluateWeek(
             today = fri,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK, // Mon-Sat
+            openDaysMask = 0b0111111, // Mon-Sat
             activeGroup = null,
             allGroups = listOf(ppl, twoDay),
             completedWorkouts = emptyList(),
@@ -93,7 +93,7 @@ class AdaptiveSchedulerTest {
         val ppl = pplGroup()
         val pendingEval = AdaptiveScheduler.evaluateWeek(
             today = mon,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = emptyList(),
@@ -108,7 +108,7 @@ class AdaptiveSchedulerTest {
 
         val doneEval = AdaptiveScheduler.evaluateWeek(
             today = mon,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = listOf(completedOn(mon, pushId)),
@@ -126,7 +126,7 @@ class AdaptiveSchedulerTest {
         val ppl = pplGroup()
         val restEval = AdaptiveScheduler.evaluateWeek(
             today = tue,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = listOf(completedOn(mon, pushId)),
@@ -137,7 +137,7 @@ class AdaptiveSchedulerTest {
 
         val sundayClosed = AdaptiveScheduler.evaluateWeek(
             today = sun,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = listOf(
@@ -153,7 +153,7 @@ class AdaptiveSchedulerTest {
 
         val wedClosedOverride = AdaptiveScheduler.evaluateWeek(
             today = wed,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = listOf(completedOn(mon, pushId)),
@@ -171,7 +171,7 @@ class AdaptiveSchedulerTest {
         val ppl = pplGroup()
         val eval = AdaptiveScheduler.evaluateWeek(
             today = tue,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = emptyList(), // missed Monday Push
@@ -230,7 +230,7 @@ class AdaptiveSchedulerTest {
         // SKIPPED_MISSED on Mon waives missed Push -> Wed is ON_TRACK with Pull suggested
         val skippedEval = AdaptiveScheduler.evaluateWeek(
             today = wed,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = emptyList(),
@@ -243,7 +243,7 @@ class AdaptiveSchedulerTest {
         // REST_MANUAL on Wed when Fri/Sat still cover remaining 2 sessions -> REST_DAY, 2 pending
         val manualRestEval = AdaptiveScheduler.evaluateWeek(
             today = wed,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = listOf(completedOn(mon, pushId)),
@@ -256,7 +256,7 @@ class AdaptiveSchedulerTest {
         // FORCED_ROUTINE on closed Sunday when Fri Leg was missed -> opens Sun & suggests Leg without inflating deficit
         val forcedSunEval = AdaptiveScheduler.evaluateWeek(
             today = sun,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = listOf(completedOn(mon, pushId), completedOn(wed, pullId)),
@@ -284,7 +284,7 @@ class AdaptiveSchedulerTest {
 
         val wedEval = AdaptiveScheduler.evaluateWeek(
             today = wed,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = listOf(
@@ -311,7 +311,7 @@ class AdaptiveSchedulerTest {
         )
         val thuEval = AdaptiveScheduler.evaluateWeek(
             today = thu,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = fullBodyGroup,
             allGroups = listOf(fullBodyGroup),
             completedWorkouts = listOf(completedOn(mon, fullBodyId)),
@@ -346,7 +346,7 @@ class AdaptiveSchedulerTest {
         // 2. REST_MANUAL on Wed with Mon-Sat open, evaluated on Thu -> RECOVERABLE_WITHOUT_REST with Wed Pull missed
         val thuAfterWedManualRest = AdaptiveScheduler.evaluateWeek(
             today = thu,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = listOf(completedOn(mon, pushId)),
@@ -375,7 +375,7 @@ class AdaptiveSchedulerTest {
         // 4. FORCED_ROUTINE with routineId == null on closed Sunday stays GYM_CLOSED_TODAY
         val forcedNullOnSun = AdaptiveScheduler.evaluateWeek(
             today = sun,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = listOf(
@@ -392,7 +392,7 @@ class AdaptiveSchedulerTest {
         // 5. FORCED_ROUTINE when a free workout (routineId == null) is already completed today -> no duplicate suggestion
         val forcedWithFreeWorkoutDone = AdaptiveScheduler.evaluateWeek(
             today = tue,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = listOf(
@@ -407,7 +407,7 @@ class AdaptiveSchedulerTest {
         // 6. SKIPPED_MISSED on today clears scheduledTodayRoutineId consistently
         val skippedToday = AdaptiveScheduler.evaluateWeek(
             today = mon,
-            openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
+            openDaysMask = 0b0111111,
             activeGroup = ppl,
             allGroups = listOf(ppl),
             completedWorkouts = emptyList(),

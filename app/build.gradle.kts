@@ -10,11 +10,24 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.gymapp"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+    }
+
+    flavorDimensions += "build"
+    productFlavors {
+        create("prod") {
+            dimension = "build"
+            applicationId = "com.gymapp"
+        }
+        create("dev") {
+            dimension = "build"
+            applicationId = "com.gymapp.dev"
+            versionNameSuffix = "-dev"
+            resValue("string", "app_name", "GymApp Dev")
+        }
     }
 
     buildTypes {
@@ -35,6 +48,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

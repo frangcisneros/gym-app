@@ -40,17 +40,18 @@ class OrderMemoryTest {
     }
 
     @Test
-    fun onlyOneChanged_returnsNull() {
-        // Cambió sólo la más reciente: no hay patrón repetido.
-        assertNull(suggest(sessions(routine, routine, altered)))
-        // Cambió una vieja pero la más reciente volvió al orden de la rutina.
+    fun oneChangedSession_suggestsThatOrder() {
+        // Con una sesión con orden distinto ya se pregunta al terminar.
+        assertEquals(altered, suggest(sessions(routine, routine, altered))!!.suggestedOrder)
+        // Si la más reciente volvió al orden de la rutina, no se pregunta.
         assertNull(suggest(sessions(altered, routine, routine)))
     }
 
     @Test
-    fun differentChangeEachTime_returnsNull() {
-        assertNull(
-            suggest(sessions(listOf(30L, 20L, 10L), listOf(20L, 30L, 10L), altered))
+    fun differentChangeEachTime_suggestsLatest() {
+        assertEquals(
+            altered,
+            suggest(sessions(listOf(30L, 20L, 10L), listOf(20L, 30L, 10L), altered))!!.suggestedOrder
         )
     }
 

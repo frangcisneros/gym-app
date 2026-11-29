@@ -13,10 +13,10 @@ data class OrderSuggestion(
 /**
  * Memoria del orden real (WP4).
  *
- * Compara el orden realizado en las últimas [MAX_SESSIONS] sesiones (ignorando ejercicios que no
- * están en la rutina) contra [routineOrder]. Si la sesión más reciente cambió el orden y al menos
- * 2 sesiones repiten ese mismo orden, sugiere adoptarlo. Un "No"/"Nunca" del usuario silencia la
- * sugerencia durante [DISMISS_DAYS] días.
+ * Compara el orden realizado en la sesión más reciente (ignorando ejercicios que no están en la
+ * rutina) contra [routineOrder]. Si cambió, sugiere adoptarlo para la próxima (pedido del usuario:
+ * preguntar al terminar la primera sesión con orden distinto). Un "No" silencia la sugerencia
+ * durante [DISMISS_DAYS] días.
  */
 object OrderMemory {
 
@@ -59,8 +59,8 @@ object OrderMemory {
 
         val latest = recent.first()
         if (!changed(latest)) return null
+        // Alcanza con una sesión con orden distinto: el usuario espera poder guardarlo al terminar.
         val pattern = actualOrder(latest)
-        if (recent.count { actualOrder(it) == pattern } < 2) return null
 
         // Los ejercicios que la sesión más reciente no hizo se conservan al final, en orden de rutina.
         val missing = current.filter { it !in pattern.toSet() }
