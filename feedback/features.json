@@ -1,11 +1,18 @@
 {
-  "updated": "2026-11-28",
+  "updated": "2026-11-29",
   "features": [
     {
       "id": "agrupar-rutinas-por-grupo",
       "text": "Agrupar las rutinas por grupo",
       "from": "owner",
       "date": "2026-11-28",
+      "status": "done"
+    },
+    {
+      "id": "ejercicio-propio-como-idea",
+      "text": "Enviar un ejercicio personalizado como idea para sumarlo al catálogo y generarle un gif",
+      "from": "owner",
+      "date": "2026-11-29",
       "status": "done"
     }
   ]

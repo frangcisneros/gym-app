@@ -25,6 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -36,17 +37,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gymapp.BuildConfig
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.ExerciseEntity
+import com.gymapp.data.FeedbackSender
+import com.gymapp.data.OwnerMode
 import com.gymapp.domain.WorkoutMath
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -72,6 +79,8 @@ fun ExercisesScreen(state: GymUiState, viewModel: GymViewModel) {
     val lang = state.language
     val isEs = lang == AppLanguage.ES
     val chartDateFormat = remember { SimpleDateFormat("d/M", Locale.getDefault()) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     val filtered = remember(state.exercises, search, selectedMuscleKey) {
         state.exercises.filter { ex ->
@@ -214,8 +223,26 @@ fun ExercisesScreen(state: GymUiState, viewModel: GymViewModel) {
         CreateExerciseDialog(
             isEs = isEs,
             onDismiss = { showCreateDialog = false },
-            onSave = { name, muscle, equipment ->
+            onSave = { name, muscle, equipment, asIdea ->
                 viewModel.createCustomExercise(name, muscle, equipment)
+                if (asIdea) {
+                    scope.launch {
+                        val sent = FeedbackSender.send(
+                            kind = "idea",
+                            message = "Ejercicio personalizado: $name ($muscle, $equipment). " +
+                                "Sumarlo al catálogo y generar su gif.",
+                            contact = "",
+                            ownerToken = OwnerMode.token(context)
+                        ).isSuccess
+                        val text = when {
+                            sent && isEs -> "Idea enviada. ¡Gracias!"
+                            sent -> "Idea sent. Thanks!"
+                            isEs -> "No se pudo enviar la idea."
+                            else -> "Could not send the idea."
+                        }
+                        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
                 showCreateDialog = false
             }
         )
@@ -244,11 +271,12 @@ fun LanguagePill(language: AppLanguage, onClick: () -> Unit) {
 private fun CreateExerciseDialog(
     isEs: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit
+    onSave: (String, String, String, Boolean) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var muscle by remember { mutableStateOf(if (isEs) "Pecho" else "Chest") }
     var equipment by remember { mutableStateOf(if (isEs) "Mancuernas" else "Dumbbell") }
+    var asIdea by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -282,11 +310,28 @@ private fun CreateExerciseDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (BuildConfig.FEEDBACK_KEY.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = asIdea, onCheckedChange = { asIdea = it })
+                        Column {
+                            Text(
+                                if (isEs) "Enviar como idea" else "Send as idea",
+                                color = GymColors.TextPrimary
+                            )
+                            Text(
+                                if (isEs) "Para sumarlo al catálogo y generarle un gif."
+                                else "So it can join the catalog and get a gif.",
+                                color = GymColors.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(name, muscle, equipment) },
+                onClick = { onSave(name, muscle, equipment, asIdea) },
                 enabled = name.isNotBlank()
             ) {
                 Text(if (isEs) "Agregar" else "Add")
