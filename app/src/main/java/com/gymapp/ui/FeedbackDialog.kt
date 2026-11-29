@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -60,11 +61,42 @@ fun FeedbackDialog(isEs: Boolean, initialKind: String = "bug", onDismiss: () -> 
                     .imePadding()
                     .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
-                Text(
-                    text = if (isEs) "Enviar feedback" else "Send feedback",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isEs) "Enviar feedback" else "Send feedback",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onDismiss) {
+                        Text(if (sent || !configured) (if (isEs) "Cerrar" else "Close") else (if (isEs) "Cancelar" else "Cancel"))
+                    }
+                    if (configured && !sent) {
+                        Button(
+                            enabled = !sending,
+                            onClick = {
+                                if (message.isBlank()) {
+                                    status = if (isEs) "Escribí un mensaje primero." else "Write a message first."
+                                    return@Button
+                                }
+                                sending = true
+                                status = null
+                                scope.launch {
+                                    FeedbackSender.send(kind, message.trim(), contact.trim(), ownerToken = ownerToken).fold(
+                                        onSuccess = { status = if (isEs) "Enviado. ¡Gracias!" else "Sent. Thanks!" },
+                                        onFailure = { status = (if (isEs) "No se pudo enviar: " else "Could not send: ") + it.message }
+                                    )
+                                    sending = false
+                                }
+                            }
+                        ) {
+                            Text(if (sending) (if (isEs) "Enviando…" else "Sending…") else (if (isEs) "Enviar" else "Send"))
+                        }
+                    }
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -126,36 +158,6 @@ fun FeedbackDialog(isEs: Boolean, initialKind: String = "bug", onDismiss: () -> 
                                     MaterialTheme.colorScheme.error
                                 }
                             )
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(if (sent || !configured) (if (isEs) "Cerrar" else "Close") else (if (isEs) "Cancelar" else "Cancel"))
-                    }
-                    if (configured && !sent) {
-                        Button(
-                            enabled = !sending,
-                            onClick = {
-                                if (message.isBlank()) {
-                                    status = if (isEs) "Escribí un mensaje primero." else "Write a message first."
-                                    return@Button
-                                }
-                                sending = true
-                                status = null
-                                scope.launch {
-                                    FeedbackSender.send(kind, message.trim(), contact.trim(), ownerToken = ownerToken).fold(
-                                        onSuccess = { status = if (isEs) "Enviado. ¡Gracias!" else "Sent. Thanks!" },
-                                        onFailure = { status = (if (isEs) "No se pudo enviar: " else "Could not send: ") + it.message }
-                                    )
-                                    sending = false
-                                }
-                            }
-                        ) {
-                            Text(if (sending) (if (isEs) "Enviando…" else "Sending…") else (if (isEs) "Enviar" else "Send"))
                         }
                     }
                 }
