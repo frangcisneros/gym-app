@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-29",
+  "updated": "2026-12-01",
   "features": [
     {
       "id": "agrupar-rutinas-por-grupo",
@@ -40,6 +40,46 @@
       "from": "owner",
       "date": "2026-11-29",
       "status": "done"
+    },
+    {
+      "id": "ejercicio-remo-t",
+      "type": "idea",
+      "text": "Ejercicio personalizado: Remo T (espalda, máquina). Sumarlo al catálogo y generar su GIF.",
+      "from": "anon",
+      "date": "2026-11-30",
+      "status": "pending"
+    },
+    {
+      "id": "ejercicio-remo-pecho-apoyado",
+      "type": "idea",
+      "text": "Ejercicio personalizado: Remo Pecho Apoyado (espalda, mancuernas). Sumarlo al catálogo y generar su GIF.",
+      "from": "anon",
+      "date": "2026-11-30",
+      "status": "pending"
+    },
+    {
+      "id": "ejercicio-pullover",
+      "type": "idea",
+      "text": "Ejercicio personalizado: Pullover (espalda, polea). Sumarlo al catálogo y generar su GIF.",
+      "from": "anon",
+      "date": "2026-11-30",
+      "status": "pending"
+    },
+    {
+      "id": "ejercicio-press-inclinado",
+      "type": "idea",
+      "text": "Ejercicio personalizado: Press Inclinado (pecho, barra). Sumarlo al catálogo y generar su GIF.",
+      "from": "anon",
+      "date": "2026-11-30",
+      "status": "pending"
+    },
+    {
+      "id": "ejercicio-rueda-abdominal",
+      "type": "idea",
+      "text": "Ejercicio personalizado: Rueda Abdominal (abdomen). Sumarlo al catálogo y generar su GIF.",
+      "from": "anon",
+      "date": "2026-11-30",
+      "status": "pending"
     }
   ]
 }
