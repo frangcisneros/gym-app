@@ -949,6 +949,113 @@ def pose_cable_crunch(s):
     return make_camera(45, 18, 3.8, v3(0.0, 0.72, -0.1)), pose, extra, v3(0.0, 0.0, 0.0)
 
 
+def pose_incline_barbell_press(s):
+    cam, pose, _, shadow_c = pose_incline_db_press(s)
+    l_t = pose["l_sh"] + v3(-0.08, lerp(0.14, 0.48, s), lerp(0.12, 0.14, s))
+    r_t = pose["r_sh"] + v3(0.08, lerp(0.14, 0.48, s), lerp(0.12, 0.14, s))
+    apply_arms_ik(pose, l_t, r_t, v3(-0.7, -0.3, -0.3), v3(0.7, -0.3, -0.3))
+
+    def extra(img, zbuf, cam_in, p):
+        draw_bench(img, zbuf, cam_in, y_top=0.45, incline_deg=38.0, z_center=0.1)
+        draw_barbell(img, zbuf, cam_in, p["l_wrist"], p["r_wrist"], plate_r=0.14)
+
+    return cam, pose, extra, shadow_c
+
+
+def pose_t_bar_row(s):
+    pose = default_standing_pose(hip_y=0.82, torso_lean_deg=50.0)
+    apply_legs_ik(pose, v3(-0.15, 0.05, 0.04), v3(0.15, 0.05, 0.04))
+    bar_y = lerp(0.54, 0.86, s)
+    bar_z = lerp(0.32, 0.14, s)
+    apply_arms_ik(pose, v3(-0.18, bar_y, bar_z), v3(0.18, bar_y, bar_z), v3(-0.2, 0.4, -0.8), v3(0.2, 0.4, -0.8))
+
+    def extra(img, zbuf, cam, p):
+        mid_h = 0.5 * (p["l_wrist"] + p["r_wrist"])
+        pivot = v3(0.0, 0.06, 1.05)
+        draw_capsule(img, zbuf, cam, pivot, mid_h, 0.018, BAR_COLOR, 0.5)
+        draw_capsule(img, zbuf, cam, p["l_wrist"], p["r_wrist"], 0.018, BAR_COLOR, 0.5)
+        draw_capsule(img, zbuf, cam, mid_h + v3(-0.08, 0.0, 0.12), mid_h + v3(0.08, 0.0, 0.12), 0.12, PLATE_COLOR, 0.4)
+
+    return make_camera(38, 17, 3.9, v3(0.0, 0.82, 0.10)), pose, extra, v3(0.0, 0.0, 0.0)
+
+
+def pose_chest_supported_db_row(s):
+    y_b = 0.50
+    ang = math.radians(38.0)
+    up = v3(0.0, math.sin(ang), math.cos(ang))
+    pelvis = v3(0.0, y_b, -0.08)
+    pose = {
+        "pelvis": pelvis,
+        "mid_spine": pelvis + up * 0.23,
+        "chest": pelvis + up * 0.46,
+        "neck": pelvis + up * 0.57,
+        "head": pelvis + up * 0.71,
+        "l_hip": pelvis + v3(-0.10, -0.02, -0.03),
+        "r_hip": pelvis + v3(0.10, -0.02, -0.03),
+        "l_knee": v3(-0.16, 0.30, -0.34),
+        "r_knee": v3(0.16, 0.30, -0.34),
+        "l_ankle": v3(-0.16, 0.05, -0.52),
+        "r_ankle": v3(0.16, 0.05, -0.52),
+    }
+    pose["l_sh"] = pose["chest"] + v3(-0.20, 0.02, -0.02)
+    pose["r_sh"] = pose["chest"] + v3(0.20, 0.02, -0.02)
+    l_t = pose["l_sh"] + v3(-0.03, lerp(-0.52, -0.18, s), lerp(0.08, -0.10, s))
+    r_t = pose["r_sh"] + v3(0.03, lerp(-0.52, -0.18, s), lerp(0.08, -0.10, s))
+    apply_arms_ik(pose, l_t, r_t, v3(-0.4, 0.4, -0.8), v3(0.4, 0.4, -0.8))
+
+    def extra(img, zbuf, cam, p):
+        draw_bench(img, zbuf, cam, y_top=y_b - 0.05, incline_deg=-38.0, z_center=-0.05)
+        draw_dumbbell(img, zbuf, cam, p["l_wrist"], v3(0.2, 0.0, 1.0))
+        draw_dumbbell(img, zbuf, cam, p["r_wrist"], v3(-0.2, 0.0, 1.0))
+
+    return make_camera(38, 18, 3.6, v3(0.0, 0.72, 0.0)), pose, extra, v3(0.0, 0.0, 0.0)
+
+
+def pose_cable_pullover(s):
+    pose = default_standing_pose(hip_y=0.90, torso_lean_deg=26.0)
+    apply_legs_ik(pose, v3(-0.14, 0.05, -0.04), v3(0.14, 0.05, -0.04))
+    hand_y = lerp(1.52, 0.84, s)
+    hand_z = lerp(0.56, 0.24, s)
+    apply_arms_ik(pose, v3(-0.20, hand_y, hand_z), v3(0.20, hand_y, hand_z), v3(-0.2, -0.5, 0.4), v3(0.2, -0.5, 0.4))
+
+    def extra(img, zbuf, cam, p):
+        pulley = v3(0.0, 1.95, 0.78)
+        draw_cable_tower(img, zbuf, cam, pulley, [0.5 * (p["l_wrist"] + p["r_wrist"])], 0.84, 0.0)
+        draw_capsule(img, zbuf, cam, p["l_wrist"] - v3(0.08, 0.0, 0.0), p["r_wrist"] + v3(0.08, 0.0, 0.0), 0.018, BAR_COLOR, 0.5)
+
+    return make_camera(42, 16, 4.0, v3(0.0, 1.02, 0.15)), pose, extra, v3(0.0, 0.0, 0.0)
+
+
+def pose_ab_wheel_rollout(s):
+    chest_z = lerp(0.18, 0.56, s)
+    chest_y = lerp(0.54, 0.24, s)
+    pelvis = v3(0.0, lerp(0.46, 0.22, s), lerp(-0.18, -0.02, s))
+    chest = v3(0.0, chest_y, chest_z)
+    pose = {
+        "pelvis": pelvis,
+        "mid_spine": lerp(pelvis, chest, 0.5),
+        "chest": chest,
+        "neck": chest + v3(0.0, 0.05, 0.10),
+        "head": chest + v3(0.0, 0.10, 0.22),
+        "l_sh": chest + v3(-0.18, -0.02, 0.0),
+        "r_sh": chest + v3(0.18, -0.02, 0.0),
+        "l_hip": pelvis + v3(-0.10, -0.01, 0.0),
+        "r_hip": pelvis + v3(0.10, -0.01, 0.0),
+        "l_knee": v3(-0.12, 0.08, -0.32),
+        "r_knee": v3(0.12, 0.08, -0.32),
+        "l_ankle": v3(-0.12, 0.06, -0.66),
+        "r_ankle": v3(0.12, 0.06, -0.66),
+    }
+    wheel_z = lerp(0.32, 0.88, s)
+    apply_arms_ik(pose, v3(-0.14, 0.14, wheel_z), v3(0.14, 0.14, wheel_z), v3(-0.3, 0.4, -0.3), v3(0.3, 0.4, -0.3))
+
+    def extra(img, zbuf, cam, p):
+        draw_capsule(img, zbuf, cam, p["l_wrist"], p["r_wrist"], 0.018, BAR_COLOR, 0.5)
+        draw_capsule(img, zbuf, cam, v3(-0.02, 0.14, wheel_z), v3(0.02, 0.14, wheel_z), 0.11, PLATE_COLOR, 0.4)
+
+    return make_camera(42, 18, 3.6, v3(0.0, 0.30, 0.05)), pose, extra, v3(0.0, 0.0, 0.0)
+
+
 EXERCISES = [
     ("bench_press", "Chest", pose_bench_press),
     ("incline_db_press", "Chest", pose_incline_db_press),
@@ -982,6 +1089,11 @@ EXERCISES = [
     ("plank", "Core", pose_plank),
     ("hanging_leg_raise", "Core", pose_hanging_leg_raise),
     ("cable_crunch", "Core", pose_cable_crunch),
+    ("incline_barbell_press", "Chest", pose_incline_barbell_press),
+    ("t_bar_row", "Back", pose_t_bar_row),
+    ("chest_supported_db_row", "Back", pose_chest_supported_db_row),
+    ("cable_pullover", "Back", pose_cable_pullover),
+    ("ab_wheel_rollout", "Core", pose_ab_wheel_rollout),
 ]
 
 
@@ -1018,11 +1130,15 @@ def build_gif(slug, muscle_group, pose_fn, save_contact=False):
 
 
 def main():
+    import sys
+    only = set(sys.argv[1:])
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     contact_slugs = {"bench_press", "back_squat", "pull_up", "db_bicep_curl"}
     total_bytes = 0
     sizes = []
     for slug, muscle, fn in EXERCISES:
+        if only and slug not in only:
+            continue
         sz = build_gif(slug, muscle, fn, save_contact=(slug in contact_slugs))
         total_bytes += sz
         sizes.append((slug, sz))

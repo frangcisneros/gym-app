@@ -47,7 +47,7 @@
       "text": "Ejercicio personalizado: Remo T (espalda, máquina). Sumarlo al catálogo y generar su GIF.",
       "from": "anon",
       "date": "2026-11-30",
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "ejercicio-remo-pecho-apoyado",
@@ -55,7 +55,7 @@
       "text": "Ejercicio personalizado: Remo Pecho Apoyado (espalda, mancuernas). Sumarlo al catálogo y generar su GIF.",
       "from": "anon",
       "date": "2026-11-30",
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "ejercicio-pullover",
@@ -63,7 +63,7 @@
       "text": "Ejercicio personalizado: Pullover (espalda, polea). Sumarlo al catálogo y generar su GIF.",
       "from": "anon",
       "date": "2026-11-30",
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "ejercicio-press-inclinado",
@@ -71,7 +71,7 @@
       "text": "Ejercicio personalizado: Press Inclinado (pecho, barra). Sumarlo al catálogo y generar su GIF.",
       "from": "anon",
       "date": "2026-11-30",
-      "status": "pending"
+      "status": "done"
     },
     {
       "id": "ejercicio-rueda-abdominal",
@@ -79,7 +79,7 @@
       "text": "Ejercicio personalizado: Rueda Abdominal (abdomen). Sumarlo al catálogo y generar su GIF.",
       "from": "anon",
       "date": "2026-11-30",
-      "status": "pending"
+      "status": "done"
     }
   ]
 }

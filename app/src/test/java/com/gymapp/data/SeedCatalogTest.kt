@@ -15,10 +15,10 @@ class SeedCatalogTest {
     @Test
     fun builtInCatalog_has32ValidExercisesDisjointMusclesAllMuscleGroupsAndValidAlternatives() {
         val exercises = SeedCatalog.builtInExercises()
-        assertEquals(38, exercises.size)
+        assertEquals(43, exercises.size)
 
         val slugs = exercises.map { it.slug }
-        assertEquals(38, slugs.distinct().size)
+        assertEquals(43, slugs.distinct().size)
         val slugSet = slugs.toSet()
 
         val coveredPrimaryMuscles = mutableSetOf<MuscleGroup>()
@@ -70,7 +70,7 @@ class SeedCatalogTest {
         val gifFiles = assetsDir!!.listFiles { f -> f.isFile && f.extension.equals("gif", ignoreCase = true) }
             ?.associateBy { it.name }
             .orEmpty()
-        assertEquals(38, gifFiles.size)
+        assertEquals(43, gifFiles.size)
 
         for (ex in SeedCatalog.builtInExercises()) {
             val file = gifFiles[ex.gifAsset]
@@ -86,7 +86,7 @@ class SeedCatalogTest {
         SeedCatalog.ensureMetadataAndDefaults(dao)
         SeedCatalog.ensureMetadataAndDefaults(dao)
 
-        assertEquals(38, dao.exercises.size)
+        assertEquals(43, dao.exercises.size)
         assertEquals(6, dao.routines.size)
         assertEquals(37, dao.routineExercises.size)
         assertEquals(2, dao.routineGroups.size)
@@ -166,7 +166,7 @@ class SeedCatalogTest {
         SeedCatalog.ensureMetadataAndDefaults(dao)
         SeedCatalog.ensureMetadataAndDefaults(dao)
 
-        assertEquals(39, dao.exercises.size)
+        assertEquals(44, dao.exercises.size)
         val benchAfter = dao.exercises.first { it.slug == "bench_press" }
         assertEquals(ids.first(), benchAfter.id)
         assertEquals("CHEST", benchAfter.primaryMuscles)
@@ -188,6 +188,54 @@ class SeedCatalogTest {
         assertEquals(0b0011111, prefsAfter.openDaysMask)
         assertEquals(dao.routineGroups.single().id, prefsAfter.activeRoutineGroupId)
         assertEquals(2, prefsAfter.debugDayOffsetDays)
+    }
+
+    @Test
+    fun ensureMetadataAndDefaults_mergesMatchingCustomExerciseIntoNewBuiltInPreservingId() = runTest {
+        val dao = FakeGymDao()
+        val existingBuiltIns = SeedCatalog.builtInExercises().filterNot {
+            it.slug in setOf("chest_supported_db_row", "cable_pullover")
+        }
+        dao.insertExercises(existingBuiltIns)
+        val customRowId = dao.insertExercise(
+            ExerciseEntity(
+                slug = "custom_remo_pecho",
+                nameEn = "Remo Pecho Apoyado",
+                nameEs = "Remo Pecho Apoyado",
+                muscleGroupEn = "Back",
+                muscleGroupEs = "Espalda",
+                equipmentEn = "Mancuernas",
+                equipmentEs = "Mancuernas",
+                isCustom = true,
+                primaryMuscles = "BACK"
+            )
+        )
+        val customPulloverId = dao.insertExercise(
+            ExerciseEntity(
+                slug = "custom_pullover",
+                nameEn = "Pullover",
+                nameEs = "Pullover",
+                muscleGroupEn = "Back",
+                muscleGroupEs = "Espalda",
+                equipmentEn = "Polea",
+                equipmentEs = "Polea",
+                isCustom = true,
+                primaryMuscles = "BACK"
+            )
+        )
+
+        SeedCatalog.ensureMetadataAndDefaults(dao)
+
+        assertEquals(43, dao.exercises.size)
+        val mergedRow = dao.exercises.single { it.slug == "chest_supported_db_row" }
+        assertEquals(customRowId, mergedRow.id)
+        assertEquals(false, mergedRow.isCustom)
+        assertEquals("chest_supported_db_row.gif", mergedRow.gifAsset)
+
+        val mergedPullover = dao.exercises.single { it.slug == "cable_pullover" }
+        assertEquals(customPulloverId, mergedPullover.id)
+        assertEquals(false, mergedPullover.isCustom)
+        assertEquals("cable_pullover.gif", mergedPullover.gifAsset)
     }
 
     @Test
@@ -260,6 +308,12 @@ class SeedCatalogTest {
             exercises.add(assigned)
             exercisesFlow.value = exercises.toList()
             return assigned.id
+        }
+
+        override suspend fun updateExercise(exercise: ExerciseEntity) {
+            val idx = exercises.indexOfFirst { it.id == exercise.id }
+            if (idx >= 0) exercises[idx] = exercise
+            exercisesFlow.value = exercises.toList()
         }
 
         override suspend fun insertRoutine(routine: RoutineEntity): Long {

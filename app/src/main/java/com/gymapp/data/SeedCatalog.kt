@@ -3,6 +3,7 @@ package com.gymapp.data
 import androidx.room.withTransaction
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.text.Normalizer
 
 object SeedCatalog {
 
@@ -404,6 +405,56 @@ object SeedCatalog {
             secondaryMuscles = "GLUTES",
             movementPattern = "ISOLATION",
             alternativeSlugs = "leg_press,walking_lunge"
+        ),
+        ex(
+            "incline_barbell_press", "Incline Barbell Press", "Press Inclinado (Barra)",
+            "Chest", "Pecho", "Barbell", "Barra",
+            "Bench at 30–45°, lower bar to upper chest with controlled elbows, press up.",
+            "Banco a 30–45°, bajá la barra al pecho alto con codos controlados y empujá.",
+            primaryMuscles = "CHEST",
+            secondaryMuscles = "SHOULDERS,TRICEPS",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "incline_db_press,bench_press,machine_chest_press"
+        ),
+        ex(
+            "t_bar_row", "T-Bar Row", "Remo T",
+            "Back", "Espalda", "Machine", "Máquina",
+            "Brace chest or hinge hips, pull handles toward lower chest squeezing shoulder blades.",
+            "Afirmá el pecho o incliná el torso, tirá los agarres al pecho bajo y juntá escápulas.",
+            primaryMuscles = "BACK",
+            secondaryMuscles = "BICEPS,SHOULDERS",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "barbell_row,seated_cable_row,chest_supported_db_row"
+        ),
+        ex(
+            "chest_supported_db_row", "Chest-Supported Dumbbell Row", "Remo Pecho Apoyado (Mancuernas)",
+            "Back", "Espalda", "Dumbbell", "Mancuernas",
+            "Lie prone on an incline bench, row dumbbells toward hips keeping chest planted.",
+            "Apoyá el pecho en banco inclinado y llevá las mancuernas hacia la cadera sin despegar el torso.",
+            primaryMuscles = "BACK",
+            secondaryMuscles = "BICEPS,SHOULDERS",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "db_row,t_bar_row,seated_cable_row"
+        ),
+        ex(
+            "cable_pullover", "Straight-Arm Cable Pullover", "Pullover en Polea",
+            "Back", "Espalda", "Cable", "Polea",
+            "Hinge slightly at hips with soft elbows, sweep bar down to thighs using lats.",
+            "Incliná apenas el torso con codos semiflexionados y bajá la barra hasta los muslos con dorsales.",
+            primaryMuscles = "BACK",
+            secondaryMuscles = "CORE",
+            movementPattern = "ISOLATION",
+            alternativeSlugs = "lat_pulldown,pull_up,seated_cable_row"
+        ),
+        ex(
+            "ab_wheel_rollout", "Ab Wheel Rollout", "Rueda Abdominal",
+            "Core", "Abdomen", "Bodyweight", "Peso corporal",
+            "Kneel bracing core, roll wheel forward without arching lower back, pull back with abs.",
+            "Arrodillado con core firme, rodá adelante sin quebrar la cintura y volvé contrayendo el abdomen.",
+            primaryMuscles = "CORE",
+            secondaryMuscles = "SHOULDERS,BACK",
+            movementPattern = "COMPOUND",
+            alternativeSlugs = "plank,hanging_leg_raise,cable_crunch"
         )
     )
 
@@ -430,11 +481,18 @@ object SeedCatalog {
                     }
                 } else {
                     val existingBySlug = existingExercises.associateBy { it.slug }
+                    val customPool = existingExercises.filter { it.isCustom }.toMutableList()
                     val missingBuiltIns = mutableListOf<ExerciseEntity>()
                     for (spec in builtIn) {
                         val current = existingBySlug[spec.slug]
                         if (current == null) {
-                            missingBuiltIns.add(spec)
+                            val customMatch = findMatchingCustom(spec, customPool)
+                            if (customMatch != null) {
+                                customPool.remove(customMatch)
+                                dao.updateExercise(spec.copy(id = customMatch.id))
+                            } else {
+                                missingBuiltIns.add(spec)
+                            }
                         } else if (!current.isCustom && (
                                 current.primaryMuscles != spec.primaryMuscles ||
                                     current.secondaryMuscles != spec.secondaryMuscles ||
@@ -645,7 +703,12 @@ object SeedCatalog {
         "cable_lateral_raise" to MovementSlot.SH_ABD,
         "overhead_rope_triceps" to MovementSlot.ELBOW_EXT_OVER,
         "cable_curl" to MovementSlot.ELBOW_FLEX_SUP,
-        "adductor_machine" to MovementSlot.HIP_ADD
+        "adductor_machine" to MovementSlot.HIP_ADD,
+        "incline_barbell_press" to MovementSlot.PUSH_H_INC,
+        "t_bar_row" to MovementSlot.PULL_H,
+        "chest_supported_db_row" to MovementSlot.PULL_H,
+        "cable_pullover" to MovementSlot.SH_EXT,
+        "ab_wheel_rollout" to MovementSlot.CORE_EXT
     )
 
     private data class ExtraMeta(
@@ -718,8 +781,32 @@ object SeedCatalog {
         "cable_lateral_raise" to ExtraMeta(length = "SHORT", profile = "DESCENDING"),
         "overhead_rope_triceps" to ExtraMeta(length = "SHORT", level = 2, contraindications = "elbow"),
         "cable_curl" to ExtraMeta(length = "SHORT"),
-        "adductor_machine" to ExtraMeta(length = "SHORT")
+        "adductor_machine" to ExtraMeta(length = "SHORT"),
+        "incline_barbell_press" to ExtraMeta(level = 2),
+        "cable_pullover" to ExtraMeta(length = "LONG"),
+        "ab_wheel_rollout" to ExtraMeta(length = "LONG", level = 2, contraindications = "lower_back")
     )
+
+    private fun findMatchingCustom(spec: ExerciseEntity, customPool: List<ExerciseEntity>): ExerciseEntity? {
+        val specNames = setOf(normalizeName(spec.nameEs), normalizeName(spec.nameEn)).filter { it.isNotEmpty() }
+        val candidates = customPool.filter { custom ->
+            normalizeName(custom.nameEs) in specNames || normalizeName(custom.nameEn) in specNames
+        }
+        if (candidates.size <= 1) return candidates.firstOrNull()
+        val specEquips = setOf(normalizeName(spec.equipmentEs), normalizeName(spec.equipmentEn))
+        return candidates.firstOrNull {
+            normalizeName(it.equipmentEs) in specEquips || normalizeName(it.equipmentEn) in specEquips
+        } ?: candidates.first()
+    }
+
+    private fun normalizeName(raw: String): String {
+        val noAccents = Normalizer.normalize(raw, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        return noAccents.lowercase()
+            .replace(Regex("\\([^)]*\\)"), " ")
+            .replace(Regex("\\b(en|con)\\s+(polea|maquina|barra|mancuernas?)\\b"), " ")
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+    }
 
     private fun ex(
         slug: String,
