@@ -1,0 +1,41 @@
+name: Feedback Queue
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: feedback-queue
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  enqueue:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Enqueue public feedback
+        env:
+          GYMAPP_FEEDBACK_EMAIL: ${{ secrets.GYMAPP_FEEDBACK_EMAIL }}
+          GYMAPP_FEEDBACK_PASSWORD: ${{ secrets.GYMAPP_FEEDBACK_PASSWORD }}
+          GYMAPP_OWNER_TOKEN: ${{ secrets.GYMAPP_OWNER_TOKEN }}
+        run: python tools/feedback/fetch_feedback.py --queue
+
+      - name: Commit and push if updated
+        run: |
+          if ! git diff --quiet feedback/features.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add feedback/features.json
+            git commit -m "chore: agrega feedback publico a la cola"
+            git pull --rebase
+            git push
+          fi

@@ -3,6 +3,7 @@
 
   python tools/feedback/fetch_feedback.py            # todo lo nuevo (corrida diaria)
   python tools/feedback/fetch_feedback.py --trigger  # ¿hay que despertar al agente ya?
+  python tools/feedback/fetch_feedback.py --queue    # agrega feedback público a feedback/features.json
   python tools/feedback/fetch_feedback.py --selftest
 
 Credenciales en tools/feedback/.env (EMAIL, APP_PASSWORD, OWNER_TOKEN) o en
@@ -19,14 +20,20 @@ import sys
 from datetime import datetime, timedelta
 from email import policy
 from email.header import decode_header, make_header
+from email.utils import parsedate_to_datetime
 from pathlib import Path
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 SEEN = HERE / "seen.json"
 TRIGGERED = HERE / "triggered.json"
+FEATURES = HERE.parent.parent / "feedback" / "features.json"
 MAX_FETCH = 200
 FOLDERS = ["INBOX", "[Gmail]/Spam"]
 TRIGGER_KINDS = ("bug", "idea", "other", "owner-develop", "owner-discard")
+PUBLIC_KINDS = ("bug", "idea", "other")
+# shortcut: ignores emails before mailId tracking started (already queued manually)
+QUEUE_START_DATE = "2026-12-01"
 
 
 def load_config():
@@ -127,6 +134,66 @@ def trigger():
     print(json.dumps({"trigger": bool(fired), "items": fired}, ensure_ascii=False, indent=2))
 
 
+def _slugify(text, existing_ids):
+    base = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:48].strip("-") or "feedback"
+    candidate, n = base, 2
+    while candidate in existing_ids:
+        candidate = f"{base}-{n}"
+        n += 1
+    return candidate
+
+
+def _item_date(raw_date):
+    try:
+        return parsedate_to_datetime(raw_date).astimezone().strftime("%Y-%m-%d")
+    except (TypeError, ValueError):
+        return datetime.now().strftime("%Y-%m-%d")
+
+
+def enqueue_public(items=None, features_path=FEATURES, owner_token=None):
+    if items is None:
+        config, items = fetch_all(days=7)
+        owner_token = config["OWNER_TOKEN"]
+    elif owner_token is None:
+        owner_token = load_config()["OWNER_TOKEN"]
+
+    data = json.loads(features_path.read_text(encoding="utf-8")) if features_path.exists() else {"updated": "", "features": []}
+    features = data.setdefault("features", [])
+    known_mail_ids = {f.get("mailId") for f in features if f.get("mailId")}
+    existing_ids = {f.get("id") for f in features if f.get("id")}
+    added = []
+
+    for item in items:
+        if not item["id"] or not item["message"] or item["kind"] not in PUBLIC_KINDS:
+            continue
+        if owner_token and item["owner"] == owner_token:
+            continue
+        if item["id"] in known_mail_ids:
+            continue
+        date_str = _item_date(item["date"])
+        if date_str < QUEUE_START_DATE:
+            continue
+        fid = _slugify(item["message"], existing_ids)
+        entry = {
+            "id": fid,
+            "type": "bug" if item["kind"] == "bug" else "idea",
+            "text": item["message"].strip(),
+            "from": "anon",
+            "date": date_str,
+            "status": "pending",
+            "mailId": item["id"],
+        }
+        features.append(entry)
+        existing_ids.add(fid)
+        known_mail_ids.add(item["id"])
+        added.append(entry)
+
+    if added:
+        data["updated"] = datetime.now().strftime("%Y-%m-%d")
+        features_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return added
+
+
 def selftest():
     raw = (
         b"Subject: GymApp bug: no guarda\r\n"
@@ -140,6 +207,17 @@ def selftest():
     assert item["message"] == "no guarda", item
     assert item["version"] == "0.2.0 (200)", item
     assert item["id"] == "<x@y>", item
+
+    with tempfile.TemporaryDirectory() as tmp:
+        fpath = Path(tmp) / "features.json"
+        sample = [
+            {"id": "<old>", "date": "Mon, 30 Nov 2026 17:00:00 +0000", "kind": "idea", "message": "vieja", "owner": ""},
+            {"id": "<own>", "date": "Tue, 01 Dec 2026 12:00:00 +0000", "kind": "idea", "message": "propia", "owner": "tok"},
+            {"id": "<pub>", "date": "Tue, 01 Dec 2026 12:00:00 +0000", "kind": "idea", "message": "Nueva idea!", "owner": ""},
+        ]
+        added = enqueue_public(sample, features_path=fpath, owner_token="tok")
+        assert len(added) == 1 and added[0]["id"] == "nueva-idea", added
+        assert enqueue_public(sample, features_path=fpath, owner_token="tok") == []
     print("selftest ok")
 
 
@@ -149,5 +227,7 @@ if __name__ == "__main__":
         selftest()
     elif "--trigger" in sys.argv:
         trigger()
+    elif "--queue" in sys.argv:
+        print(json.dumps({"added": enqueue_public()}, ensure_ascii=False, indent=2))
     else:
         fetch_new()
