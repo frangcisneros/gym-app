@@ -40,7 +40,7 @@ SELECTORS: dict[str, str] = {
     "top_exercises_btn": r"^ejercicios$|compendio\s+de\s+ejercicios|ejercicios",
     "hero_today_routine": r"rutina\s+de\s+hoy",
     "hero_start_cta": r"iniciar|entrenar|reanudar|entreno\s+libre",
-    "card_routine_groups": r"grupos(\s+de\s+rutinas)?|calendario",
+    "card_routine_groups": r"rutinas\s+y\s+agenda|grupos(\s+de\s+rutinas)?|calendario",
     "card_routine_builder": r"constructor|nueva\s+rutina|crear\s+rutina|armar\s+rutina",
     "card_history": r"historial|gr[aá]ficos",
     "card_goals": r"objetivos|metas",
@@ -591,7 +591,9 @@ class E2EFlowRunner:
             self.driver.wait_for(SELECTORS["bench_press"])
             h_filtered = self.driver.dump_hierarchy()
             assert not h_filtered.find_nodes(SELECTORS["back_squat"]), "Squat should be filtered out for 'Banca'"
-            self.driver.enter_text(h_filtered.find_nodes(SELECTORS["search_box"])[0], "")
+            editable_nodes = [n for n in h_filtered.all_nodes if n.editable]
+            if editable_nodes:
+                self.driver.enter_text(editable_nodes[0], "")
         self.driver.tap_text(SELECTORS["chip_chest"], scroll_if_needed=False)
         self.driver.wait_for(SELECTORS["bench_press"])
         if self.driver.dump_hierarchy().find_nodes(SELECTORS["chip_all"]):
@@ -647,6 +649,9 @@ class E2EFlowRunner:
 
     def flow_active_workout(self) -> None:
         self.driver.tap_text(SELECTORS["hero_start_cta"])
+        h_pre = self.driver.dump_hierarchy()
+        if h_pre.find_nodes(r"antes\s+de\s+arrancar|before\s+you\s+start"):
+            self.driver.tap_text(r"omitir|skip", scroll_if_needed=False)
         self.driver.wait_for(SELECTORS["live_volume_bar"])
         h = self.driver.dump_hierarchy()
         # Cycle set type genuinely on Row 0 (WORKING -> WARMUP -> FEEDER -> WORKING) before logging working sets
@@ -1299,7 +1304,7 @@ def main() -> int:
     parser.add_argument(
         "--apk",
         type=Path,
-        default=Path("app/build/outputs/apk/debug/app-debug.apk"),
+        default=Path("app/build/outputs/apk/prod/debug/app-prod-debug.apk"),
         help="Path to debug APK",
     )
     parser.add_argument("--skip-install", action="store_true", help="Launch existing installed com.gymapp without installing APK")
