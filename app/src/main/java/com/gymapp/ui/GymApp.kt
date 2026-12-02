@@ -5,12 +5,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -254,54 +258,13 @@ fun GymApp(viewModel: GymViewModel) {
     }
 
     if (state.weightModeMigrationVisible) {
-        var dbMode by remember { mutableStateOf(LoadVariant.DUMBBELL_TOTAL) }
-        var bbMode by remember { mutableStateOf(LoadVariant.BARBELL_WITH_BAR) }
-        var cableMode by remember { mutableStateOf(LoadVariant.CABLE_TOTAL) }
-        var plateKgText by remember { mutableStateOf(WorkoutMath.formatWeight(state.preferences.defaultCablePlateKg)) }
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text(if (isEs) "¿Cómo cargabas tus pesos?" else "How did you log your weights?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        if (isEs) "Elegí cómo anotaste tus series anteriores para normalizar tu historial:"
-                        else "Pick how you logged previous sets so we can normalize your history:",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(if (isEs) "Mancuernas:" else "Dumbbells:", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(LoadVariant.DUMBBELL_PER_HAND, LoadVariant.DUMBBELL_TOTAL).forEach { v ->
-                            FilterChip(selected = dbMode == v, onClick = { dbMode = v }, label = { Text(v.label(lang)) })
-                        }
-                    }
-                    Text(if (isEs) "Barra:" else "Barbell:", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(LoadVariant.BARBELL_PER_SIDE, LoadVariant.BARBELL_NO_BAR, LoadVariant.BARBELL_WITH_BAR).forEach { v ->
-                            FilterChip(selected = bbMode == v, onClick = { bbMode = v }, label = { Text(v.label(lang)) })
-                        }
-                    }
-                    Text(if (isEs) "Polea:" else "Cable:", fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(LoadVariant.CABLE_PLATES, LoadVariant.CABLE_TOTAL).forEach { v ->
-                            FilterChip(selected = cableMode == v, onClick = { cableMode = v }, label = { Text(v.label(lang)) })
-                        }
-                    }
-                    OutlinedTextField(
-                        value = plateKgText,
-                        onValueChange = { plateKgText = it },
-                        label = { Text(if (isEs) "Kg por plaquita (polea)" else "Kg per cable plate") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val plateKg = plateKgText.replace(',', '.').toDoubleOrNull() ?: 5.0
-                    viewModel.applyWeightModeMigration(dbMode, bbMode, cableMode, plateKg)
-                }) {
-                    Text(if (isEs) "Aplicar" else "Apply")
-                }
+        WeightModeMigrationDialog(
+            state = state,
+            lang = lang,
+            isEs = isEs,
+            onApply = { dbMode, bbMode, cableMode, plateKg, barKg ->
+                viewModel.setBarWeightKg(barKg)
+                viewModel.applyWeightModeMigration(dbMode, bbMode, cableMode, plateKg)
             }
         )
     }
@@ -419,4 +382,138 @@ fun GymApp(viewModel: GymViewModel) {
             }
         )
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WeightModeMigrationDialog(
+    state: GymUiState,
+    lang: AppLanguage,
+    isEs: Boolean,
+    onApply: (LoadVariant, LoadVariant, LoadVariant, Double, Double) -> Unit
+) {
+    val examplesByEquip = remember(state.completedWorkouts, state.exerciseMap, lang) {
+        val map = mutableMapOf<String, List<String>>()
+        val seen = mutableSetOf<Long>()
+        for (w in state.completedWorkouts) {
+            for (s in w.sets) {
+                if (!s.isCompleted || s.weightKg <= 0.0 || !seen.add(s.exerciseId)) continue
+                val ex = state.exerciseMap[s.exerciseId] ?: continue
+                val key = when {
+                    ex.equipmentEn.equals("Dumbbell", ignoreCase = true) -> "Dumbbell"
+                    ex.equipmentEn.equals("Barbell", ignoreCase = true) -> "Barbell"
+                    ex.equipmentEn.equals("Cable", ignoreCase = true) -> "Cable"
+                    else -> continue
+                }
+                val list = map[key].orEmpty()
+                if (list.size < 2) {
+                    map[key] = list + "${ex.displayName(lang)} (${WorkoutMath.formatWeight(s.weightKg)} kg)"
+                }
+            }
+        }
+        map
+    }
+    var dbMode by remember { mutableStateOf(LoadVariant.DUMBBELL_TOTAL) }
+    var bbMode by remember { mutableStateOf(LoadVariant.BARBELL_WITH_BAR) }
+    var cableMode by remember { mutableStateOf(LoadVariant.CABLE_TOTAL) }
+    var plateKgText by remember { mutableStateOf(WorkoutMath.formatWeight(state.preferences.defaultCablePlateKg)) }
+    var barKgText by remember { mutableStateOf(WorkoutMath.formatWeight(state.preferences.barWeightKg)) }
+
+    AlertDialog(
+        onDismissRequest = {},
+        title = { Text(if (isEs) "¿Cómo cargabas tus pesos?" else "How did you log your weights?") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    if (isEs) "Elegí cómo anotaste tus series anteriores para normalizar tu historial:"
+                    else "Pick how you logged previous sets so we can normalize your history:",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if ("Dumbbell" in examplesByEquip || examplesByEquip.isEmpty()) {
+                    Text(if (isEs) "Mancuernas" else "Dumbbells", fontWeight = FontWeight.SemiBold)
+                    examplesByEquip["Dumbbell"]?.let { exs ->
+                        Text(
+                            (if (isEs) "Ej: " else "e.g. ") + exs.joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(LoadVariant.DUMBBELL_PER_HAND, LoadVariant.DUMBBELL_TOTAL).forEach { v ->
+                            FilterChip(selected = dbMode == v, onClick = { dbMode = v }, label = { Text(v.label(lang)) })
+                        }
+                    }
+                }
+                if ("Barbell" in examplesByEquip || examplesByEquip.isEmpty()) {
+                    Text(if (isEs) "Barra" else "Barbell", fontWeight = FontWeight.SemiBold)
+                    examplesByEquip["Barbell"]?.let { exs ->
+                        Text(
+                            (if (isEs) "Ej: " else "e.g. ") + exs.joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(LoadVariant.BARBELL_PER_SIDE, LoadVariant.BARBELL_NO_BAR, LoadVariant.BARBELL_WITH_BAR).forEach { v ->
+                            FilterChip(selected = bbMode == v, onClick = { bbMode = v }, label = { Text(v.label(lang)) })
+                        }
+                    }
+                    if (bbMode != LoadVariant.BARBELL_WITH_BAR) {
+                        OutlinedTextField(
+                            value = barKgText,
+                            onValueChange = { barKgText = it },
+                            label = { Text(if (isEs) "Peso de tu barra (kg)" else "Bar weight (kg)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                if ("Cable" in examplesByEquip || examplesByEquip.isEmpty()) {
+                    Text(if (isEs) "Polea" else "Cable", fontWeight = FontWeight.SemiBold)
+                    examplesByEquip["Cable"]?.let { exs ->
+                        Text(
+                            (if (isEs) "Ej: " else "e.g. ") + exs.joinToString(", "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(LoadVariant.CABLE_PLATES, LoadVariant.CABLE_TOTAL).forEach { v ->
+                            FilterChip(selected = cableMode == v, onClick = { cableMode = v }, label = { Text(v.label(lang)) })
+                        }
+                    }
+                    if (cableMode == LoadVariant.CABLE_PLATES) {
+                        OutlinedTextField(
+                            value = plateKgText,
+                            onValueChange = { plateKgText = it },
+                            label = { Text(if (isEs) "Kg por plaquita (polea)" else "Kg per cable plate") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val plateKg = plateKgText.replace(',', '.').toDoubleOrNull() ?: 5.0
+                val barKg = barKgText.replace(',', '.').toDoubleOrNull() ?: 20.0
+                onApply(dbMode, bbMode, cableMode, plateKg, barKg)
+            }) {
+                Text(if (isEs) "Aplicar" else "Apply")
+            }
+        }
+    )
 }
