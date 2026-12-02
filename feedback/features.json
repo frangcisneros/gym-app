@@ -82,78 +82,13 @@
       "status": "done"
     },
     {
-      "id": "la-primera-vez-al-entrar-a-la-app-te-pone-una-pa",
-      "type": "bug",
-      "text": "La primera vez al entrar a la app te pone una pantalla de que te faltó un ejercicio cuando se supone que recién instalas la app y no has configurado nada, habría que ver eso",
-      "from": "anon",
-      "date": "2026-12-01",
-      "status": "pending",
-      "mailId": "<010001a23371526b-9eb68d77-77dd-48a7-9042-c3cdb29c9b58-000000@email.amazonses.com>",
-      "issueNumber": 19,
-      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/19"
-    },
-    {
-      "id": "algunas-cosas-se-aprietan-y-no-hacen-nada-simple",
-      "type": "bug",
-      "text": "Algunas cosas se aprietan y no hacen nada, simplemente quedan en gris",
-      "from": "anon",
-      "date": "2026-12-01",
-      "status": "pending",
-      "mailId": "<010001a23374cfb3-960268f8-617a-48a0-8228-d8a022f7a727-000000@email.amazonses.com>",
-      "issueNumber": 20,
-      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/20"
-    },
-    {
       "id": "snjsjsks",
       "type": "bug",
       "text": "Reporte sin contenido (snjsjsks). No accionable.",
       "from": "anon",
       "date": "2026-12-01",
-      "status": "rejected"
-    },
-    {
-      "id": "cuando-termino-las-series-de-un-ej-y-salta-al-ot",
-      "type": "bug",
-      "text": "Cuando termino las series de un ej y salta al otro no cambia el icono",
-      "from": "owner",
-      "date": "2026-12-01",
-      "status": "pending",
-      "mailId": "<010001a233aec41b-db12eb06-fc9e-435a-807c-5bf14cf5b502-000000@email.amazonses.com>",
-      "issueNumber": 22,
-      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/22"
-    },
-    {
-      "id": "cuando-subo-feedback-no-cierra-la-ventana-o-me-d",
-      "type": "bug",
-      "text": "Cuando subo feedback no cierra la ventana o me deja enviar otro, tengo que cerrarla manualmente",
-      "from": "owner",
-      "date": "2026-12-01",
-      "status": "pending",
-      "mailId": "<010001a233af350c-2185f051-2bbe-483b-ba3a-f03235f89e80-000000@email.amazonses.com>",
-      "issueNumber": 23,
-      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/23"
-    },
-    {
-      "id": "que-funcione-como-google-maps-cuando-tenes-fijad",
-      "type": "idea",
-      "text": "Que funcione como google maps cuando tenes fijada una ruta, que me muestre y deje interactuar desde el bloqueo del teléfono sin desbloquear el telefono",
-      "from": "owner",
-      "date": "2026-12-01",
-      "status": "pending",
-      "mailId": "<010001a233afb2aa-c085be91-64bd-4ab7-b58e-d13321daaca3-000000@email.amazonses.com>",
-      "issueNumber": 24,
-      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/24"
-    },
-    {
-      "id": "que-al-inicio-de-la-rutina-te-pregunte-si-tomast",
-      "type": "idea",
-      "text": "Que al inicio de la rutina te pregunte si tomaste café y si te sentis descansado, despues quedan como notas",
-      "from": "owner",
-      "date": "2026-12-01",
-      "status": "pending",
-      "mailId": "<010001a233b5aeda-69619136-9eca-4668-a8a6-9ad4bdf563d3-000000@email.amazonses.com>",
-      "issueNumber": 25,
-      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/25"
+      "status": "rejected",
+      "mailId": "<010001a233759f76-5d7d4a11-2646-4105-ab01-2f39c19ce6ab-000000@email.amazonses.com>"
     },
     {
       "id": "primer-inicio-sesion-salteada",
@@ -161,7 +96,8 @@
       "text": "Al instalar, la app muestra la pantalla de sesión salteada sin haber configurado nada. Ocultar hasta que exista historial.",
       "from": "anon",
       "date": "2026-12-01",
-      "status": "pending"
+      "status": "pending",
+      "mailId": "<010001a23371526b-9eb68d77-77dd-48a7-9042-c3cdb29c9b58-000000@email.amazonses.com>"
     },
     {
       "id": "botones-grises-sin-accion",
@@ -169,7 +105,8 @@
       "text": "Algunos controles se aprietan y no hacen nada; quedan en gris. Falta detalle de qué pantalla y qué botón.",
       "from": "anon",
       "date": "2026-12-01",
-      "status": "pending"
+      "status": "pending",
+      "mailId": "<010001a23374cfb3-960268f8-617a-48a0-8228-d8a022f7a727-000000@email.amazonses.com>"
     },
     {
       "id": "icono-ejercicio-completado",
@@ -177,7 +114,8 @@
       "text": "Al terminar las series de un ejercicio y saltar al siguiente, el icono no cambia. Ahora el check usa solo series efectivas.",
       "from": "owner",
       "date": "2026-12-01",
-      "status": "done"
+      "status": "done",
+      "mailId": "<010001a233aec41b-db12eb06-fc9e-435a-807c-5bf14cf5b502-000000@email.amazonses.com>"
     },
     {
       "id": "feedback-no-cierra",
@@ -185,7 +123,8 @@
       "text": "Al enviar feedback la ventana no se cierra. Ahora se cierra sola al confirmar el envío.",
       "from": "owner",
       "date": "2026-12-01",
-      "status": "done"
+      "status": "done",
+      "mailId": "<010001a233af350c-2185f051-2bbe-483b-ba3a-f03235f89e80-000000@email.amazonses.com>"
     },
     {
       "id": "pantalla-bloqueo",
@@ -193,7 +132,8 @@
       "text": "Mostrar e interactuar con el entreno desde la pantalla de bloqueo, como Google Maps con una ruta.",
       "from": "owner",
       "date": "2026-12-01",
-      "status": "done"
+      "status": "done",
+      "mailId": "<010001a233afb2aa-c085be91-64bd-4ab7-b58e-d13321daaca3-000000@email.amazonses.com>"
     },
     {
       "id": "cafe-descanso-inicio",
@@ -201,7 +141,8 @@
       "text": "Preguntar al inicio de la rutina si tomaste café y si te sentís descansado; guardarlo como notas.",
       "from": "owner",
       "date": "2026-12-01",
-      "status": "done"
+      "status": "done",
+      "mailId": "<010001a233b5aeda-69619136-9eca-4668-a8a6-9ad4bdf563d3-000000@email.amazonses.com>"
     }
   ]
 }
