@@ -1561,7 +1561,8 @@ private fun ExerciseCarousel(
                 val done = sets.count { it.isCompleted }
                 val isFocused = exerciseId == focusedId
                 val isCurrent = exerciseId == currentExerciseId
-                val isCompleted = sets.isNotEmpty() && done == sets.size
+                val workingSets = sets.filter { it.isWorkingSet() }
+                val isCompleted = workingSets.isNotEmpty() && workingSets.all { it.isCompleted }
                 val hasWarning = warningByExercise[exerciseId] == true
                 Card(
                     modifier = Modifier

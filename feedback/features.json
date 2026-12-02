@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-01",
+  "updated": "2026-12-02",
   "features": [
     {
       "id": "agrupar-rutinas-por-grupo",
@@ -79,6 +79,62 @@
       "text": "Ejercicio personalizado: Rueda Abdominal (abdomen). Sumarlo al catálogo y generar su GIF.",
       "from": "anon",
       "date": "2026-11-30",
+      "status": "done"
+    },
+    {
+      "id": "primer-inicio-sesion-salteada",
+      "type": "bug",
+      "text": "Al instalar, la app muestra la pantalla de sesión salteada sin haber configurado nada. Ocultar hasta que exista historial.",
+      "from": "anon",
+      "date": "2026-12-01",
+      "status": "pending"
+    },
+    {
+      "id": "botones-grises-sin-accion",
+      "type": "bug",
+      "text": "Algunos controles se aprietan y no hacen nada; quedan en gris. Falta detalle de qué pantalla y qué botón.",
+      "from": "anon",
+      "date": "2026-12-01",
+      "status": "pending"
+    },
+    {
+      "id": "snjsjsks",
+      "type": "bug",
+      "text": "Reporte sin contenido (snjsjsks). No accionable.",
+      "from": "anon",
+      "date": "2026-12-01",
+      "status": "rejected"
+    },
+    {
+      "id": "icono-ejercicio-completado",
+      "type": "bug",
+      "text": "Al terminar las series de un ejercicio y saltar al siguiente, el icono no cambia. Ahora el check usa solo series efectivas.",
+      "from": "owner",
+      "date": "2026-12-01",
+      "status": "done"
+    },
+    {
+      "id": "feedback-no-cierra",
+      "type": "bug",
+      "text": "Al enviar feedback la ventana no se cierra. Ahora se cierra sola al confirmar el envío.",
+      "from": "owner",
+      "date": "2026-12-01",
+      "status": "done"
+    },
+    {
+      "id": "pantalla-bloqueo",
+      "type": "idea",
+      "text": "Mostrar e interactuar con el entreno desde la pantalla de bloqueo, como Google Maps con una ruta.",
+      "from": "owner",
+      "date": "2026-12-01",
+      "status": "done"
+    },
+    {
+      "id": "cafe-descanso-inicio",
+      "type": "idea",
+      "text": "Preguntar al inicio de la rutina si tomaste café y si te sentís descansado; guardarlo como notas.",
+      "from": "owner",
+      "date": "2026-12-01",
       "status": "done"
     }
   ]

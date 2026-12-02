@@ -112,7 +112,7 @@ fun FeedbackDialog(
                                         ownerToken = ownerToken,
                                         usageStats = if (includeUsage) usageStats else ""
                                     ).fold(
-                                        onSuccess = { status = if (isEs) "Enviado. ¡Gracias!" else "Sent. Thanks!" },
+                                        onSuccess = { onDismiss() },
                                         onFailure = { status = (if (isEs) "No se pudo enviar: " else "Could not send: ") + it.message }
                                     )
                                     sending = false
