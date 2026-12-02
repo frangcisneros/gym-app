@@ -106,13 +106,10 @@
     {
       "id": "snjsjsks",
       "type": "bug",
-      "text": "snjsjsks",
+      "text": "Reporte sin contenido (snjsjsks). No accionable.",
       "from": "anon",
       "date": "2026-12-01",
-      "status": "pending",
-      "mailId": "<010001a233759f76-5d7d4a11-2646-4105-ab01-2f39c19ce6ab-000000@email.amazonses.com>",
-      "issueNumber": 21,
-      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/21"
+      "status": "rejected"
     },
     {
       "id": "cuando-termino-las-series-de-un-ej-y-salta-al-ot",
@@ -157,6 +154,54 @@
       "mailId": "<010001a233b5aeda-69619136-9eca-4668-a8a6-9ad4bdf563d3-000000@email.amazonses.com>",
       "issueNumber": 25,
       "issueUrl": "https://github.com/frangcisneros/gym-app/issues/25"
+    },
+    {
+      "id": "primer-inicio-sesion-salteada",
+      "type": "bug",
+      "text": "Al instalar, la app muestra la pantalla de sesión salteada sin haber configurado nada. Ocultar hasta que exista historial.",
+      "from": "anon",
+      "date": "2026-12-01",
+      "status": "pending"
+    },
+    {
+      "id": "botones-grises-sin-accion",
+      "type": "bug",
+      "text": "Algunos controles se aprietan y no hacen nada; quedan en gris. Falta detalle de qué pantalla y qué botón.",
+      "from": "anon",
+      "date": "2026-12-01",
+      "status": "pending"
+    },
+    {
+      "id": "icono-ejercicio-completado",
+      "type": "bug",
+      "text": "Al terminar las series de un ejercicio y saltar al siguiente, el icono no cambia. Ahora el check usa solo series efectivas.",
+      "from": "owner",
+      "date": "2026-12-01",
+      "status": "done"
+    },
+    {
+      "id": "feedback-no-cierra",
+      "type": "bug",
+      "text": "Al enviar feedback la ventana no se cierra. Ahora se cierra sola al confirmar el envío.",
+      "from": "owner",
+      "date": "2026-12-01",
+      "status": "done"
+    },
+    {
+      "id": "pantalla-bloqueo",
+      "type": "idea",
+      "text": "Mostrar e interactuar con el entreno desde la pantalla de bloqueo, como Google Maps con una ruta.",
+      "from": "owner",
+      "date": "2026-12-01",
+      "status": "done"
+    },
+    {
+      "id": "cafe-descanso-inicio",
+      "type": "idea",
+      "text": "Preguntar al inicio de la rutina si tomaste café y si te sentís descansado; guardarlo como notas.",
+      "from": "owner",
+      "date": "2026-12-01",
+      "status": "done"
     }
   ]
 }
