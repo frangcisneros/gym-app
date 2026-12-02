@@ -29,7 +29,10 @@ data class ProgressionInput(
     /** Escalón del equipo elegido por el usuario (ej. 2.5). */
     val incrementKg: Double,
     /** La sesión anterior falló el piso del rango: a las 2 seguidas se baja 5% [R2]. */
-    val falloPisoPrevSession: Boolean = false
+    val falloPisoPrevSession: Boolean = false,
+    val isSmallMuscle: Boolean = false,
+    val recommendRirToFailure: Boolean = false,
+    val recommendSmallMuscleDropWeight: Boolean = true
 )
 
 /**
@@ -94,6 +97,14 @@ object ProgressionEngine {
         val metTarget = sets.all { it.reps >= target.repsMin } && rirOk
         val missedFloor = sets.last().reps < target.repsMin
 
+        smallMuscleDropAdvice(input)?.let { droppedWeight ->
+            return target.copy(
+                weightKg = droppedWeight,
+                repsMin = 12,
+                repsMax = ISOLATION_REPS_MAX
+            )
+        }
+
         // Estancamiento local: recién la 2ª sesión seguida bajo el piso justifica bajar carga [R2].
         if (missedFloor && input.falloPisoPrevSession && target.weightKg > 0.0) {
             return target.copy(weightKg = round(input, target.weightKg * 0.95))
@@ -110,6 +121,20 @@ object ProgressionEngine {
                 )
             }
         }
+        if (input.recommendRirToFailure && sets.all { it.rir != null && it.rir >= 2 && it.reps >= target.repsMin }) {
+            val avgRir = sets.mapNotNull { it.rir }.average().toInt().coerceAtLeast(2)
+            val suggested = recommendWeightForFailure(
+                weightKg = target.weightKg,
+                reps = sets.map { it.reps }.average().toInt().coerceAtLeast(1),
+                rir = avgRir,
+                equipment = input.equipment,
+                incrementKg = input.incrementKg,
+                barWeightKg = input.barWeightKg
+            )
+            if (suggested > target.weightKg) {
+                return target.copy(weightKg = suggested)
+            }
+        }
         if (metTarget) {
             return target.copy(repsMin = minOf(target.repsMin + 1, target.repsMax))
         }
@@ -124,6 +149,41 @@ object ProgressionEngine {
         } else {
             target
         }
+    }
+
+    /**
+     * Evidencia científica (Schoenfeld et al.): en aislamiento de músculos chicos (deltoides lateral,
+     * bíceps, tríceps, gemelos), bajar de 10 reps compromete técnica/articulaciones; se sugiere
+     * bajar carga para trabajar entre 10 y 20 reps cerca del fallo.
+     */
+    fun smallMuscleDropAdvice(input: ProgressionInput): Double? {
+        if (!input.recommendSmallMuscleDropWeight || input.isCompound || !input.isSmallMuscle) return null
+        val working = input.lastWorkingSets.filter { it.weightKg > 0.0 && it.reps > 0 }
+        if (working.isEmpty()) return null
+        val lowRepHardSet = working.lastOrNull { it.reps < ISOLATION_REPS_MIN && (it.rir == null || it.rir <= 2) }
+            ?: return null
+        val e1rm = WorkoutMath.estimatedOneRepMax(lowRepHardSet.weightKg, lowRepHardSet.reps)
+        val idealFor12 = e1rm / (1.0 + 12.0 / 30.0)
+        val rounded = round(input, idealFor12)
+        val step = input.incrementKg.coerceAtLeast(0.5)
+        val capped = minOf(rounded, round(input, lowRepHardSet.weightKg - step))
+        return capped.takeIf { it > 0.0 && it < lowRepHardSet.weightKg }
+    }
+
+    /** Estima el peso necesario para alcanzar RIR 0 (fallo) manteniendo las mismas repeticiones. */
+    fun recommendWeightForFailure(
+        weightKg: Double,
+        reps: Int,
+        rir: Int,
+        equipment: EquipmentKind,
+        incrementKg: Double,
+        barWeightKg: Double
+    ): Double {
+        if (weightKg <= 0.0 || reps <= 0 || rir <= 0) return weightKg
+        val e1rm = WorkoutMath.estimatedOneRepMax(weightKg, reps + rir)
+        val targetWeight = e1rm / (1.0 + reps / 30.0)
+        val rounded = roundWeight(targetWeight, equipment, incrementKg, barWeightKg)
+        return maxOf(rounded, roundWeight(weightKg + incrementKg, equipment, incrementKg, barWeightKg))
     }
 
     /**

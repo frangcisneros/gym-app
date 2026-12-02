@@ -1056,7 +1056,56 @@ def pose_ab_wheel_rollout(s):
     return make_camera(42, 18, 3.6, v3(0.0, 0.30, 0.05)), pose, extra, v3(0.0, 0.0, 0.0)
 
 
+def pose_pec_deck(s):
+    pose = default_standing_pose(hip_y=0.50, torso_lean_deg=0.0)
+    pose["l_ankle"] = v3(-0.14, 0.05, 0.28)
+    pose["r_ankle"] = v3(0.14, 0.05, 0.28)
+    apply_legs_ik(pose, pose["l_ankle"], pose["r_ankle"])
+    spread = lerp(0.50, 0.09, s)
+    fwd = lerp(0.10, 0.44, s)
+    l_t = pose["chest"] + v3(-spread, 0.02, fwd)
+    r_t = pose["chest"] + v3(spread, 0.02, fwd)
+    apply_arms_ik(pose, l_t, r_t, v3(-0.6, 0.0, -0.3), v3(0.6, 0.0, -0.3))
+
+    def extra(img, zbuf, cam, p):
+        # Machine seat + vertical backrest + plate-loaded lever arms
+        draw_capsule(img, zbuf, cam, v3(0.0, 0.46, -0.08), v3(0.0, 0.46, 0.22), 0.14, BENCH_COLOR)
+        draw_capsule(img, zbuf, cam, v3(0.0, 0.48, -0.14), v3(0.0, 1.05, -0.14), 0.11, BENCH_COLOR)
+        draw_capsule(img, zbuf, cam, v3(0.0, 0.05, -0.22), v3(0.0, 1.35, -0.22), 0.04, FRAME_COLOR)
+        # Overhead pivot arms + vertical pads + weight plates on rear post
+        draw_capsule(img, zbuf, cam, v3(-0.22, 1.30, -0.18), p["l_wrist"] + v3(0.0, 0.20, 0.0), 0.025, FRAME_COLOR)
+        draw_capsule(img, zbuf, cam, v3(0.22, 1.30, -0.18), p["r_wrist"] + v3(0.0, 0.20, 0.0), 0.025, FRAME_COLOR)
+        draw_capsule(img, zbuf, cam, p["l_wrist"] + v3(0.0, -0.10, 0.0), p["l_wrist"] + v3(0.0, 0.22, 0.0), 0.032, HIGHLIGHT_COLOR)
+        draw_capsule(img, zbuf, cam, p["r_wrist"] + v3(0.0, -0.10, 0.0), p["r_wrist"] + v3(0.0, 0.22, 0.0), 0.032, HIGHLIGHT_COLOR)
+        draw_capsule(img, zbuf, cam, v3(-0.16, 0.55, -0.28), v3(-0.16, 0.55, -0.36), 0.14, PLATE_COLOR)
+        draw_capsule(img, zbuf, cam, v3(0.16, 0.55, -0.28), v3(0.16, 0.55, -0.36), 0.14, PLATE_COLOR)
+
+    return make_camera(36, 18, 3.8, v3(0.0, 0.78, 0.0)), pose, extra, v3(0.0, 0.0, 0.0)
+
+
+def pose_overhead_rope_triceps(s):
+    pose = default_standing_pose(hip_y=0.92, torso_lean_deg=18.0)
+    el_l = pose["l_sh"] + v3(-0.02, 0.22, 0.10)
+    el_r = pose["r_sh"] + v3(0.02, 0.22, 0.10)
+    pose["l_elbow"] = el_l
+    pose["r_elbow"] = el_r
+    ang = math.radians(lerp(145.0, 20.0, s))
+    pose["l_wrist"] = el_l + v3(-0.03, 0.26 * math.cos(ang), 0.26 * math.sin(ang))
+    pose["r_wrist"] = el_r + v3(0.03, 0.26 * math.cos(ang), 0.26 * math.sin(ang))
+
+    def extra(img, zbuf, cam, p):
+        pulley = v3(0.0, 1.55, -0.68)
+        mid = 0.5 * (p["l_wrist"] + p["r_wrist"])
+        draw_cable_tower(img, zbuf, cam, pulley, [mid], -0.72, 0.0)
+        draw_capsule(img, zbuf, cam, mid, p["l_wrist"], 0.020, HIGHLIGHT_COLOR)
+        draw_capsule(img, zbuf, cam, mid, p["r_wrist"], 0.020, HIGHLIGHT_COLOR)
+
+    return make_camera(52, 16, 4.0, v3(0.0, 1.15, 0.0)), pose, extra, v3(0.0, 0.0, 0.0)
+
+
 EXERCISES = [
+    ("pec_deck", "Chest", pose_pec_deck),
+    ("overhead_rope_triceps", "Triceps", pose_overhead_rope_triceps),
     ("bench_press", "Chest", pose_bench_press),
     ("incline_db_press", "Chest", pose_incline_db_press),
     ("cable_fly", "Chest", pose_cable_fly),

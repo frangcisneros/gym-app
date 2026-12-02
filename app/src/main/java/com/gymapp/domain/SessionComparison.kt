@@ -1,5 +1,7 @@
 package com.gymapp.domain
 
+import com.gymapp.data.SessionContextTag
+import com.gymapp.data.SessionNoteEntity
 import com.gymapp.data.WorkoutSetEntity
 
 /**
@@ -70,5 +72,51 @@ object SessionComparison {
                 differentOrder = lastPosition != null && lastPosition != currentPosition[exerciseId]
             )
         }
+    }
+
+    data class ExerciseSessionDelta(
+        val exerciseId: Long,
+        val currentOrder: Int,
+        val previousOrder: Int?,
+        val maxWeightDeltaKg: Double,
+        val e1rmDeltaKg: Double,
+        val avgRirDelta: Double?,
+        val currentTags: List<SessionContextTag>,
+        val previousTags: List<SessionContextTag>
+    )
+
+    fun compareExerciseDelta(
+        exerciseId: Long,
+        currentSets: List<WorkoutSetEntity>,
+        previousSets: List<WorkoutSetEntity>,
+        currentNotes: List<SessionNoteEntity> = emptyList(),
+        previousNotes: List<SessionNoteEntity> = emptyList()
+    ): ExerciseSessionDelta? {
+        val currWorking = currentSets.filter { it.exerciseId == exerciseId && it.isCompleted && it.isWorkingSet() && it.weightKg > 0.0 }
+        val prevWorking = previousSets.filter { it.exerciseId == exerciseId && it.isCompleted && it.isWorkingSet() && it.weightKg > 0.0 }
+        if (currWorking.isEmpty() || prevWorking.isEmpty()) return null
+
+        val currOrder = sessionOrder(currentSets).indexOf(exerciseId).let { if (it >= 0) it + 1 else 1 }
+        val prevOrder = sessionOrder(previousSets).indexOf(exerciseId).let { if (it >= 0) it + 1 else null }
+        val currMaxW = currWorking.maxOf { it.weightKg }
+        val prevMaxW = prevWorking.maxOf { it.weightKg }
+        val currRm = currWorking.maxOf { WorkoutMath.effectiveRmKg(it) }
+        val prevRm = prevWorking.maxOf { WorkoutMath.effectiveRmKg(it) }
+        val currRirs = currWorking.mapNotNull { WorkoutMath.effectiveRir(it) }
+        val prevRirs = prevWorking.mapNotNull { WorkoutMath.effectiveRir(it) }
+        val avgRirDelta = if (currRirs.isNotEmpty() && prevRirs.isNotEmpty()) {
+            currRirs.average() - prevRirs.average()
+        } else null
+
+        return ExerciseSessionDelta(
+            exerciseId = exerciseId,
+            currentOrder = currOrder,
+            previousOrder = prevOrder,
+            maxWeightDeltaKg = currMaxW - prevMaxW,
+            e1rmDeltaKg = currRm - prevRm,
+            avgRirDelta = avgRirDelta,
+            currentTags = currentNotes.flatMap { SessionContextTag.parseCsv(it.tagsCsv) }.distinct(),
+            previousTags = previousNotes.flatMap { SessionContextTag.parseCsv(it.tagsCsv) }.distinct()
+        )
     }
 }

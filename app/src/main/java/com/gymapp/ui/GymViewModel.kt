@@ -1,5 +1,6 @@
 package com.gymapp.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -23,6 +24,7 @@ import com.gymapp.data.RoutineGroupEntity
 import com.gymapp.data.RoutineGroupSlotEntity
 import com.gymapp.data.RoutineGroupWithSlots
 import com.gymapp.data.RoutineWithExercises
+import com.gymapp.data.SessionContextTag
 import com.gymapp.data.SessionNoteEntity
 import com.gymapp.data.SetType
 import com.gymapp.data.SystemAppClock
@@ -104,6 +106,10 @@ data class GymUiState(
     val lastRoutineSession: WorkoutWithSets? = null,
     val restRemainingSeconds: Int = 0,
     val restTotalSeconds: Int = 90,
+    val restEndTimeMillis: Long = 0L,
+    val usuallyTrainsToFailure: Boolean = false,
+    val pendingPreWorkoutCheckIn: Boolean = false,
+    val weightModeMigrationVisible: Boolean = false,
     val previousSetsByExercise: Map<Long, List<WorkoutSetEntity>> = emptyMap(),
     val completedWorkouts: List<WorkoutWithSets> = emptyList(),
     val bestPrByExercise: Map<Long, Double> = emptyMap(),
@@ -137,19 +143,29 @@ data class GymUiState(
 class GymViewModel(
     private val dao: GymDao,
     private val database: GymDatabase,
-    private val baseClock: AppClock = SystemAppClock()
+    private val baseClock: AppClock = SystemAppClock(),
+    private val appContext: Context? = null
 ) : ViewModel() {
 
-    private val defaultRestSeconds = 90
     private val backupRepository = BackupRepository(database)
     private val _restRemainingSeconds = MutableStateFlow(0)
-    private val _restTotalSeconds = MutableStateFlow(defaultRestSeconds)
+    private val _restTotalSeconds = MutableStateFlow(90)
+    private val _restEndTimeMillis = MutableStateFlow(0L)
     private val _recentPrAlert = MutableStateFlow<PrAchievement?>(null)
     private val _lastFinishedSummary = MutableStateFlow<Pair<WorkoutEntity, SessionVolumeSummary>?>(null)
     private val _orderSuggestion = MutableStateFlow<OrderSuggestion?>(null)
     private val _warmupMode = MutableStateFlow(false)
     private val _freeWorkoutSavePrompt = MutableStateFlow<FreeWorkoutSavePrompt?>(null)
+    private val _pendingPreWorkoutCheckIn = MutableStateFlow(false)
     private var restJob: Job? = null
+    private var restNetAdjustmentInSession = 0
+    private var restAdjustedCount = 0
+
+    init {
+        RestTimerBridge.onSkip = { skipRestTimer() }
+        RestTimerBridge.onAdjust = { delta -> adjustRestTimer(delta) }
+        RestTimerBridge.onCompleteSet = { completeNextUncompletedSetFromLockscreen() }
+    }
 
     private val activeWorkoutFlow = dao.observeActiveWorkout()
 
@@ -241,15 +257,21 @@ class GymViewModel(
         combine(
             _restRemainingSeconds,
             _restTotalSeconds,
+            _restEndTimeMillis,
             _recentPrAlert,
-            _lastFinishedSummary,
-            _orderSuggestion
-        ) { restRem, restTot, prAlert, finishedSummary, orderSuggestion ->
-            listOf<Any?>(restRem, restTot, prAlert, finishedSummary, orderSuggestion)
+            _lastFinishedSummary
+        ) { restRem, restTot, restEnd, prAlert, finishedSummary ->
+            listOf<Any?>(restRem, restTot, restEnd, prAlert, finishedSummary)
         },
-        _warmupMode,
-        _freeWorkoutSavePrompt
-    ) { base, warmupMode, freeWorkoutPrompt -> base + warmupMode + freeWorkoutPrompt }
+        combine(
+            _orderSuggestion,
+            _warmupMode,
+            _freeWorkoutSavePrompt,
+            _pendingPreWorkoutCheckIn
+        ) { orderSuggestion, warmupMode, freeWorkoutPrompt, checkIn ->
+            listOf<Any?>(orderSuggestion, warmupMode, freeWorkoutPrompt, checkIn)
+        }
+    ) { a, b -> a + b }
 
     val uiState: StateFlow<GymUiState> = combine(
         coreFlow,
@@ -258,12 +280,14 @@ class GymViewModel(
     ) { core, dom, transient ->
         val restRemaining = transient[0] as Int
         val restTotal = transient[1] as Int
-        val prAlert = transient[2] as PrAchievement?
+        val restEnd = transient[2] as Long
+        val prAlert = transient[3] as PrAchievement?
         @Suppress("UNCHECKED_CAST")
-        val finishedSummary = transient[3] as Pair<WorkoutEntity, SessionVolumeSummary>?
-        val orderSuggestion = transient[4] as OrderSuggestion?
-        val warmupMode = transient[5] as Boolean
-        val freeWorkoutSavePrompt = transient[6] as FreeWorkoutSavePrompt?
+        val finishedSummary = transient[4] as Pair<WorkoutEntity, SessionVolumeSummary>?
+        val orderSuggestion = transient[5] as OrderSuggestion?
+        val warmupMode = transient[6] as Boolean
+        val freeWorkoutSavePrompt = transient[7] as FreeWorkoutSavePrompt?
+        val pendingCheckIn = transient[8] as Boolean
 
         val prefs = dom.preferences
         val clock = OffsetAppClock(dayOffsetDays = prefs.debugDayOffsetDays, baseClock = baseClock)
@@ -314,7 +338,8 @@ class GymViewModel(
             activeGroup = activeGroup,
             allGroups = dom.groups,
             completedWorkouts = core.completed,
-            overrides = dom.overrides
+            overrides = dom.overrides,
+            trackingStartEpochDay = prefs.trackingStartEpochDay
         )
 
         val activeSessionVolume = VolumeCalculator.computeSessionVolume(core.activeSets, exerciseMap)
@@ -366,7 +391,10 @@ class GymViewModel(
                             isCompound = exercise.isCompound(),
                             equipment = equipmentKindFor(exercise),
                             barWeightKg = barWeightFor(prefs, exercise),
-                            incrementKg = incrementFor(prefs, exercise)
+                            incrementKg = incrementFor(prefs, exercise),
+                            isSmallMuscle = VolumeCalculator.resolvePrimaryMuscles(exercise).any { it.isSmall },
+                            recommendRirToFailure = prefs.recommendRirToFailure,
+                            recommendSmallMuscleDropWeight = prefs.recommendSmallMuscleDropWeight
                         )
                     )
                 target?.let { exerciseId to it }
@@ -400,12 +428,16 @@ class GymViewModel(
                 )
             }
             .let { WeeklyVolumeAdvisor.advise(it) }
+        val hasJointPain = dom.notes.any { note ->
+            note.logicalEpochDay >= weekStartEpoch &&
+                SessionContextTag.PAIN_INJURY in SessionContextTag.parseCsv(note.tagsCsv)
+        }
         val deloadSignals = DeloadSignals(
             consecutiveFloorFailures = core.prescriptions.count { it.failedFloorLastSession },
             sessionsWithoutProgress = core.prescriptions.maxOfOrNull { it.stagnantSessions } ?: 0,
             repsDropping = false,
             rirLow = false,
-            jointPain = false
+            jointPain = hasJointPain
         )
         val deloadSuggested = WeeklyVolumeAdvisor.shouldDeload(deloadSignals)
 
@@ -435,7 +467,20 @@ class GymViewModel(
         }
         val missedPromptVisible = missedRoutineInfos.isNotEmpty() &&
             core.activeWorkout == null &&
+            (prefs.trackingStartEpochDay > 0L || completedWorkouts.isNotEmpty()) &&
             prefs.missedPromptDismissedEpochDay != logicalToday.toEpochDay()
+
+        val recentDeclaredRirs = completedWorkouts.asSequence()
+            .flatMap { it.sets.asSequence() }
+            .filter { it.isCompleted && it.isWorkingSet() && it.rir != null }
+            .map { it.rir!! }
+            .take(30)
+            .toList()
+        val usuallyTrainsToFailure = prefs.autoRirFailure &&
+            recentDeclaredRirs.size >= 4 &&
+            recentDeclaredRirs.count { it == 0 } >= (recentDeclaredRirs.size * 0.6)
+        val hasLoggedWeights = completedWorkouts.any { w -> w.sets.any { it.isCompleted && it.weightKg > 0.0 } }
+        val weightModeMigrationVisible = !prefs.weightModeMigrationPrompted && hasLoggedWeights && prefs.onboardingCompleted
 
         GymUiState(
             language = prefs.language,
@@ -455,6 +500,10 @@ class GymViewModel(
             lastRoutineSession = lastRoutineSession,
             restRemainingSeconds = restRemaining,
             restTotalSeconds = restTotal,
+            restEndTimeMillis = restEnd,
+            usuallyTrainsToFailure = usuallyTrainsToFailure,
+            pendingPreWorkoutCheckIn = pendingCheckIn && core.activeWorkout != null,
+            weightModeMigrationVisible = weightModeMigrationVisible,
             previousSetsByExercise = previousByExercise,
             completedWorkouts = completedWorkouts,
             bestPrByExercise = bestPrByExercise,
@@ -496,11 +545,13 @@ class GymViewModel(
     fun completeOnboarding(language: AppLanguage, openDaysMask: Int) {
         viewModelScope.launch {
             val current = dao.getPreferencesOnce() ?: UserPreferencesEntity()
+            val todayEpoch = currentLogicalClock().todayEpochDay()
             dao.upsertPreferences(
                 current.copy(
                     language = language,
                     openDaysMask = openDaysMask,
-                    onboardingCompleted = true
+                    onboardingCompleted = true,
+                    trackingStartEpochDay = if (current.trackingStartEpochDay > 0L) current.trackingStartEpochDay else todayEpoch
                 )
             )
         }
@@ -560,6 +611,106 @@ class GymViewModel(
 
     fun setIncrementMachineKg(value: Double) {
         updatePreferences { it.copy(incrementMachineKg = value.coerceIn(0.5, 20.0)) }
+    }
+
+    fun setDefaultCablePlateKg(value: Double) {
+        updatePreferences { it.copy(defaultCablePlateKg = value.coerceIn(1.0, 25.0)) }
+    }
+
+    fun setDefaultRestSeconds(seconds: Int) {
+        updatePreferences { it.copy(defaultRestSeconds = seconds.coerceIn(30, 300)) }
+    }
+
+    fun setAutoRirFailure(enabled: Boolean) {
+        updatePreferences { it.copy(autoRirFailure = enabled) }
+    }
+
+    fun setRecommendRirToFailure(enabled: Boolean) {
+        updatePreferences { it.copy(recommendRirToFailure = enabled) }
+    }
+
+    fun setRecommendSmallMuscleDropWeight(enabled: Boolean) {
+        updatePreferences { it.copy(recommendSmallMuscleDropWeight = enabled) }
+    }
+
+    fun setExerciseLoadMode(exerciseId: Long, variant: com.gymapp.domain.LoadVariant) {
+        viewModelScope.launch {
+            dao.updateExerciseLoadMode(exerciseId, variant.name)
+        }
+    }
+
+    fun dismissPreWorkoutCheckIn() {
+        _pendingPreWorkoutCheckIn.value = false
+    }
+
+    fun submitPreWorkoutCheckIn(drankCoffee: Boolean, wellRested: Boolean) {
+        val workout = uiState.value.activeWorkout
+        _pendingPreWorkoutCheckIn.value = false
+        val tags = buildList {
+            if (drankCoffee) add(SessionContextTag.CAFFEINE)
+            if (wellRested) add(SessionContextTag.WELL_RESTED) else add(SessionContextTag.POOR_SLEEP)
+        }
+        if (tags.isEmpty()) return
+        val clock = currentLogicalClock()
+        viewModelScope.launch {
+            dao.upsertSessionNote(
+                SessionNoteEntity(
+                    workoutId = workout?.id,
+                    logicalEpochDay = workout?.logicalEpochDay ?: clock.todayEpochDay(),
+                    tagsCsv = SessionContextTag.toCsv(tags),
+                    customText = "",
+                    createdAt = clock.nowMillis()
+                )
+            )
+        }
+    }
+
+    fun applyWeightModeMigration(
+        dumbbellVariant: com.gymapp.domain.LoadVariant,
+        barbellVariant: com.gymapp.domain.LoadVariant,
+        cableVariant: com.gymapp.domain.LoadVariant,
+        cablePlateKg: Double
+    ) {
+        viewModelScope.launch {
+            val prefs = dao.getPreferencesOnce() ?: UserPreferencesEntity()
+            val updatedPrefs = prefs.copy(
+                defaultCablePlateKg = cablePlateKg.coerceIn(1.0, 25.0),
+                weightModeMigrationPrompted = true
+            )
+            dao.upsertPreferences(updatedPrefs)
+            val state = uiState.value
+            val toUpdate = mutableListOf<WorkoutSetEntity>()
+            for (session in state.completedWorkouts) {
+                for (set in session.sets) {
+                    if (set.weightKg <= 0.0) continue
+                    val ex = state.exerciseMap[set.exerciseId] ?: continue
+                    val variant = when (equipmentKindFor(ex)) {
+                        EquipmentKind.DUMBBELL -> dumbbellVariant
+                        EquipmentKind.BARBELL -> barbellVariant
+                        EquipmentKind.MACHINE_CABLE -> if (ex.equipmentEn.equals("Cable", ignoreCase = true)) cableVariant else null
+                        else -> null
+                    } ?: continue
+                    val converted = WorkoutMath.toTotalKg(set.weightKg, variant, updatedPrefs.barWeightKg, updatedPrefs.defaultCablePlateKg)
+                    if (converted != set.weightKg) {
+                        toUpdate.add(set.copy(weightKg = converted))
+                    }
+                }
+            }
+            if (toUpdate.isNotEmpty()) {
+                dao.updateSets(toUpdate)
+            }
+            for (ex in state.exercises) {
+                val chosen = when (equipmentKindFor(ex)) {
+                    EquipmentKind.DUMBBELL -> dumbbellVariant
+                    EquipmentKind.BARBELL -> barbellVariant
+                    EquipmentKind.MACHINE_CABLE -> if (ex.equipmentEn.equals("Cable", ignoreCase = true)) cableVariant else null
+                    else -> null
+                }
+                if (chosen != null && ex.lastLoadMode.isBlank()) {
+                    dao.updateExerciseLoadMode(ex.id, chosen.name)
+                }
+            }
+        }
     }
 
     // --- Backup (WP9) ---
@@ -727,6 +878,7 @@ class GymViewModel(
 
     fun startEmptyWorkout() {
         _warmupMode.value = false
+        _pendingPreWorkoutCheckIn.value = true
         viewModelScope.launch {
             if (uiState.value.activeWorkout != null) return@launch
             val clock = currentLogicalClock()
@@ -743,6 +895,7 @@ class GymViewModel(
     }
 
     fun startRoutine(routineId: Long) {
+        _pendingPreWorkoutCheckIn.value = true
         viewModelScope.launch {
             if (uiState.value.activeWorkout != null) return@launch
             val routine = uiState.value.routines.find { it.routine.id == routineId } ?: return@launch
@@ -975,12 +1128,13 @@ class GymViewModel(
     }
 
     private fun restSecondsFor(exerciseId: Long): Int {
-        val routineId = uiState.value.activeWorkout?.routineId ?: return defaultRestSeconds
+        val fallback = uiState.value.preferences.defaultRestSeconds.coerceIn(30, 300)
+        val routineId = uiState.value.activeWorkout?.routineId ?: return fallback
         val item = uiState.value.routines
             .firstOrNull { it.routine.id == routineId }
             ?.items
             ?.firstOrNull { it.exerciseId == exerciseId }
-        return item?.restSeconds?.takeIf { it > 0 } ?: defaultRestSeconds
+        return item?.restSeconds?.takeIf { it > 0 } ?: fallback
     }
 
     /** Modo calentamiento: al prenderlo la serie actual pasa a calentamiento y las que sigan también. */
@@ -1057,18 +1211,45 @@ class GymViewModel(
 
     private fun startRestTimer(seconds: Int) {
         restJob?.cancel()
-        _restTotalSeconds.value = seconds.coerceAtLeast(1)
-        _restRemainingSeconds.value = seconds.coerceAtLeast(0)
+        val safeSeconds = seconds.coerceAtLeast(1)
+        val endMillis = System.currentTimeMillis() + safeSeconds * 1000L
+        _restTotalSeconds.value = safeSeconds
+        _restEndTimeMillis.value = endMillis
+        _restRemainingSeconds.value = safeSeconds
+        syncLockscreenNotification(endMillis, safeSeconds)
         restJob = viewModelScope.launch {
-            while (_restRemainingSeconds.value > 0) {
-                delay(1000L)
-                _restRemainingSeconds.value = (_restRemainingSeconds.value - 1).coerceAtLeast(0)
+            while (true) {
+                val rem = ((_restEndTimeMillis.value - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(0)
+                _restRemainingSeconds.value = rem
+                if (rem <= 0) {
+                    _restEndTimeMillis.value = 0L
+                    appContext?.let { RestAlarmPlayer.playRestFinished(it) }
+                    syncLockscreenNotification(0L, 0)
+                    break
+                }
+                delay(500L)
             }
         }
     }
 
     fun adjustRestTimer(deltaSeconds: Int) {
-        val next = (_restRemainingSeconds.value + deltaSeconds).coerceAtLeast(0)
+        if (deltaSeconds != 0) {
+            restNetAdjustmentInSession += deltaSeconds
+            restAdjustedCount += 1
+            if (restAdjustedCount >= 3 && kotlin.math.abs(restNetAdjustmentInSession) >= 45) {
+                val shift = if (restNetAdjustmentInSession > 0) 15 else -15
+                val nextDefault = (uiState.value.preferences.defaultRestSeconds + shift).coerceIn(30, 300)
+                setDefaultRestSeconds(nextDefault)
+                restNetAdjustmentInSession = 0
+                restAdjustedCount = 0
+            }
+        }
+        val currentRem = if (_restEndTimeMillis.value > 0L) {
+            ((_restEndTimeMillis.value - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(0)
+        } else {
+            _restRemainingSeconds.value
+        }
+        val next = (currentRem + deltaSeconds).coerceAtLeast(0)
         if (next == 0) {
             skipRestTimer()
             return
@@ -1076,16 +1257,53 @@ class GymViewModel(
         if (restJob?.isActive != true) {
             startRestTimer(next)
         } else {
+            val newEnd = System.currentTimeMillis() + next * 1000L
+            _restEndTimeMillis.value = newEnd
             _restRemainingSeconds.value = next
             if (next > _restTotalSeconds.value) {
                 _restTotalSeconds.value = next
             }
+            syncLockscreenNotification(newEnd, next)
         }
     }
 
     fun skipRestTimer() {
         restJob?.cancel()
+        _restEndTimeMillis.value = 0L
         _restRemainingSeconds.value = 0
+        syncLockscreenNotification(0L, 0)
+    }
+
+    private fun completeNextUncompletedSetFromLockscreen() {
+        val state = uiState.value
+        if (state.activeWorkout == null) return
+        val nextSet = state.activeSets.firstOrNull { !it.isCompleted } ?: return
+        completeSetInMode(nextSet)
+    }
+
+    private fun syncLockscreenNotification(endMillis: Long, remaining: Int) {
+        val ctx = appContext ?: return
+        val state = uiState.value
+        if (state.activeWorkout == null) {
+            RestTimerNotifications.cancel(ctx)
+            return
+        }
+        val isEs = state.language == AppLanguage.ES
+        val currentSet = state.activeSets.firstOrNull { !it.isCompleted }
+        val exName = currentSet?.let { state.exerciseMap[it.exerciseId]?.displayName(state.language) }.orEmpty()
+        val summary = currentSet?.let {
+            val w = if (it.weightKg > 0.0) "${it.weightKg}kg" else "-"
+            val r = if (it.reps > 0) "${it.reps} reps" else "-"
+            "${if (isEs) "Serie" else "Set"} ${it.setNumber} • $w × $r"
+        }.orEmpty()
+        RestTimerNotifications.show(
+            context = ctx,
+            endTimeMillis = endMillis,
+            remainingSeconds = remaining,
+            isEs = isEs,
+            exerciseName = exName,
+            setSummary = summary
+        )
     }
 
     fun finishWorkout(notes: String = "") {
@@ -1199,7 +1417,10 @@ class GymViewModel(
                 equipment = equipment,
                 barWeightKg = barWeightFor(state.preferences, exercise),
                 incrementKg = incrementFor(state.preferences, exercise),
-                falloPisoPrevSession = stored?.failedFloorLastSession == true
+                falloPisoPrevSession = stored?.failedFloorLastSession == true,
+                isSmallMuscle = VolumeCalculator.resolvePrimaryMuscles(exercise).any { it.isSmall },
+                recommendRirToFailure = state.preferences.recommendRirToFailure,
+                recommendSmallMuscleDropWeight = state.preferences.recommendSmallMuscleDropWeight
             )
             val base = previousTarget ?: ProgressionEngine.suggestion(input) ?: continue
             val next = ProgressionEngine.advance(input.copy(previousTarget = base)) ?: continue
@@ -1532,11 +1753,11 @@ class GymViewModel(
     }
 
     companion object {
-        fun factory(database: GymDatabase): ViewModelProvider.Factory =
+        fun factory(database: GymDatabase, appContext: Context? = null): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    GymViewModel(database.gymDao(), database) as T
+                    GymViewModel(database.gymDao(), database, appContext = appContext?.applicationContext) as T
             }
     }
 }

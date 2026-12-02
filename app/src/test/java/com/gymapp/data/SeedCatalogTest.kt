@@ -316,6 +316,9 @@ class SeedCatalogTest {
             exercisesFlow.value = exercises.toList()
         }
 
+        override suspend fun updateExerciseLoadMode(exerciseId: Long, loadMode: String) {}
+        override suspend fun updateSets(sets: List<WorkoutSetEntity>) {}
+
         override suspend fun insertRoutine(routine: RoutineEntity): Long {
             val assigned = if (routine.id == 0L) routine.copy(id = nextRoutineId++) else routine
             routines.removeAll { it.id == assigned.id }

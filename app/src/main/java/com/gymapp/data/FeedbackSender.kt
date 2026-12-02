@@ -17,11 +17,13 @@ object FeedbackSender {
         message: String,
         contact: String,
         ids: String = "",
-        ownerToken: String = ""
+        ownerToken: String = "",
+        usageStats: String = ""
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val key = BuildConfig.FEEDBACK_KEY
             check(key.isNotBlank()) { "Falta configurar feedbackKey" }
+            val safeMessage = message.ifBlank { ids.ifBlank { kind } }
             val payload = JSONObject()
                 .put("kind", kind)
                 .put("message", message)
@@ -34,13 +36,16 @@ object FeedbackSender {
             if (ownerToken.isNotBlank()) {
                 payload.put("owner", ownerToken)
             }
+            if (usageStats.isNotBlank()) {
+                payload.put("usageStats", usageStats)
+            }
             // payload es lo que parsea tools/feedback/fetch_feedback.py; el resto es para leer el mail.
             val body = JSONObject()
                 .put("access_key", key)
-                .put("subject", "GymApp " + kind + ": " + (message.ifBlank { ids }).take(60))
+                .put("subject", "GymApp " + kind + ": " + safeMessage.take(60))
                 .put("from_name", "GymApp")
                 .put("kind", kind)
-                .put("message", message)
+                .put("message", safeMessage)
                 .put("contact", contact.ifBlank { "-" })
                 .put("ids", ids)
                 .put("payload", payload.toString())
@@ -58,10 +63,14 @@ object FeedbackSender {
                 connection.outputStream.use { it.write(body.toString().toByteArray()) }
                 val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
                 val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                check(connection.responseCode in 200..299) { "HTTP " + connection.responseCode }
                 val json = runCatching { JSONObject(response) }.getOrNull()
+                val apiError = json?.optString("message").orEmpty()
+                check(connection.responseCode in 200..299) {
+                    if (apiError.isNotBlank()) "HTTP ${connection.responseCode}: $apiError"
+                    else "HTTP ${connection.responseCode}"
+                }
                 check(json?.optBoolean("success") == true) {
-                    json?.optString("message").orEmpty().ifBlank { "No se pudo enviar" }
+                    apiError.ifBlank { "No se pudo enviar" }
                 }
             } finally {
                 connection.disconnect()

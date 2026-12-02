@@ -44,6 +44,12 @@ interface GymDao {
     @Update
     suspend fun updateExercise(exercise: ExerciseEntity)
 
+    @Query("UPDATE exercises SET lastLoadMode = :loadMode WHERE id = :exerciseId")
+    suspend fun updateExerciseLoadMode(exerciseId: Long, loadMode: String)
+
+    @Update
+    suspend fun updateSets(sets: List<WorkoutSetEntity>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRoutine(routine: RoutineEntity): Long
 

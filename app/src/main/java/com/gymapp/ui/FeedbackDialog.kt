@@ -1,5 +1,7 @@
 package com.gymapp.ui
 
+import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -39,15 +42,23 @@ import kotlinx.coroutines.launch
 private val kinds = listOf("bug", "idea", "other")
 
 @Composable
-fun FeedbackDialog(isEs: Boolean, initialKind: String = "bug", onDismiss: () -> Unit) {
+fun FeedbackDialog(
+    isEs: Boolean,
+    initialKind: String = "bug",
+    usageStats: String = "",
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val feedbackPrefs = remember(context) { context.getSharedPreferences("feedback_prefs", Context.MODE_PRIVATE) }
     var kind by remember { mutableStateOf(initialKind) }
     var message by remember { mutableStateOf("") }
     var contact by remember { mutableStateOf("") }
+    var includeUsage by remember { mutableStateOf(feedbackPrefs.getBoolean("include_usage", true)) }
     var sending by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val configured = BuildConfig.FEEDBACK_KEY.isNotBlank()
-    val ownerToken = OwnerMode.token(LocalContext.current)
+    val ownerToken = OwnerMode.token(context)
     val sent = status == (if (isEs) "Enviado. ¡Gracias!" else "Sent. Thanks!")
 
     Dialog(
@@ -74,7 +85,16 @@ fun FeedbackDialog(isEs: Boolean, initialKind: String = "bug", onDismiss: () -> 
                     TextButton(onClick = onDismiss) {
                         Text(if (sent || !configured) (if (isEs) "Cerrar" else "Close") else (if (isEs) "Cancelar" else "Cancel"))
                     }
-                    if (configured && !sent) {
+                    if (configured && sent) {
+                        Button(
+                            onClick = {
+                                message = ""
+                                status = null
+                            }
+                        ) {
+                            Text(if (isEs) "Enviar otro" else "Send another")
+                        }
+                    } else if (configured) {
                         Button(
                             enabled = !sending,
                             onClick = {
@@ -85,7 +105,13 @@ fun FeedbackDialog(isEs: Boolean, initialKind: String = "bug", onDismiss: () -> 
                                 sending = true
                                 status = null
                                 scope.launch {
-                                    FeedbackSender.send(kind, message.trim(), contact.trim(), ownerToken = ownerToken).fold(
+                                    FeedbackSender.send(
+                                        kind = kind,
+                                        message = message.trim(),
+                                        contact = contact.trim(),
+                                        ownerToken = ownerToken,
+                                        usageStats = if (includeUsage) usageStats else ""
+                                    ).fold(
                                         onSuccess = { status = if (isEs) "Enviado. ¡Gracias!" else "Sent. Thanks!" },
                                         onFailure = { status = (if (isEs) "No se pudo enviar: " else "Could not send: ") + it.message }
                                     )
@@ -142,9 +168,31 @@ fun FeedbackDialog(isEs: Boolean, initialKind: String = "bug", onDismiss: () -> 
                             label = { Text(if (isEs) "Contacto (opcional)" else "Contact (optional)") },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
                         )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    includeUsage = !includeUsage
+                                    feedbackPrefs.edit().putBoolean("include_usage", includeUsage).apply()
+                                },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = includeUsage,
+                                onCheckedChange = { checked ->
+                                    includeUsage = checked
+                                    feedbackPrefs.edit().putBoolean("include_usage", checked).apply()
+                                }
+                            )
+                            Text(
+                                if (isEs) "Enviar datos de uso anonimizados (cantidad de rutinas, sesiones y ajustes; sin datos personales)"
+                                else "Send anonymized usage data (routine/session counts and settings; no personal data)",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                         Text(
-                            if (isEs) "Se manda tu mensaje con la versión de la app, el modelo de teléfono y el idioma. Nada de tus entrenamientos."
-                            else "Your message is sent with the app version, phone model and language. No workout data.",
+                            if (isEs) "Se manda tu mensaje con la versión de la app, el modelo de teléfono y el idioma."
+                            else "Your message is sent with the app version, phone model and language.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

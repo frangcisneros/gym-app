@@ -84,6 +84,7 @@ fun ExerciseGifThumb(
                 initialValue = ExerciseThumbCache.bitmaps[gifAsset],
                 key1 = gifAsset
             ) {
+                value = ExerciseThumbCache.bitmaps[gifAsset]
                 if (value == null) {
                     value = withContext(Dispatchers.IO) {
                         runCatching {

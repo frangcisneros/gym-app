@@ -69,6 +69,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -104,8 +105,10 @@ import com.gymapp.data.WorkoutEntity
 import com.gymapp.data.WorkoutSetEntity
 import com.gymapp.domain.AlternativeExerciseEngine
 import com.gymapp.domain.ExerciseComparison
+import com.gymapp.domain.LoadVariant
 import com.gymapp.domain.ProgressionTarget
 import com.gymapp.domain.SubstitutionAdvice
+import com.gymapp.domain.VolumeCalculator
 import com.gymapp.domain.VolumeFunFacts
 import com.gymapp.domain.WorkoutMath
 
@@ -289,30 +292,12 @@ private fun ActiveWorkoutView(
         notificationGranted = granted
     }
     var notificationAsked by rememberSaveable { mutableStateOf(false) }
-    DisposableEffect(context) {
-        RestTimerBridge.onSkip = {
-            viewModel.skipRestTimer()
-            pendingRestNextIndex?.let { focusedSetIndex = it }
-            pendingRestNextIndex = null
-            restWasRunning = false
-        }
-        RestTimerBridge.onAdjust = { delta -> viewModel.adjustRestTimer(delta) }
-        onDispose {
-            RestTimerBridge.onSkip = null
-            RestTimerBridge.onAdjust = null
-        }
-    }
-    LaunchedEffect(state.restRemainingSeconds > 0, state.restTotalSeconds, notificationGranted) {
-        if (state.restRemainingSeconds > 0) {
-            if (Build.VERSION.SDK_INT >= 33 && !notificationAsked &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) {
-                notificationAsked = true
-                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            RestTimerNotifications.show(context, state.restRemainingSeconds, state.restTotalSeconds, isEs)
-        } else {
-            RestTimerNotifications.cancel(context)
+    LaunchedEffect(state.restRemainingSeconds > 0, notificationGranted) {
+        if (state.restRemainingSeconds > 0 && Build.VERSION.SDK_INT >= 33 && !notificationAsked &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationAsked = true
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
@@ -376,15 +361,17 @@ private fun ActiveWorkoutView(
             if (sessionVol.byMuscle.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(sessionVol.byMuscle.values.sortedByDescending { it.effectiveSets }) { m ->
-                        AssistChip(
-                            onClick = {},
-                            label = {
-                                Text(
-                                    "${m.muscle.label(lang)}: ${WorkoutMath.formatWeight(m.effectiveSets)}s",
-                                    fontSize = 11.sp
-                                )
-                            }
-                        )
+                        Surface(
+                            color = GymColors.SurfaceVariant,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                "${m.muscle.label(lang)}: ${WorkoutMath.formatWeight(m.effectiveSets)}s",
+                                fontSize = 11.sp,
+                                color = GymColors.TextPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -457,8 +444,11 @@ private fun ActiveWorkoutView(
                         viewModel.setWarmupMode(!state.warmupMode, focusedSets.getOrNull(safeSetIndex))
                     },
                     onExtraSet = {
+                        val currentCompleted = focusedSets.getOrNull(safeSetIndex)?.isCompleted == true
                         viewModel.addSet(focusedId)
-                        focusedSetIndex = focusedSets.size
+                        if (currentCompleted || focusedSets.isEmpty()) {
+                            focusedSetIndex = focusedSets.size
+                        }
                     },
                     onSkipWarmups = {
                         val keep = focusedSets.count { !it.isWorkingSet() && it.isCompleted }
@@ -470,12 +460,18 @@ private fun ActiveWorkoutView(
                             candidate != focusedId &&
                                 groupedSets[candidate].orEmpty().any { candidateSet -> !candidateSet.isCompleted }
                         }
-                        if (next != null) focusedExerciseId = next
+                        if (next != null) focusedExerciseId = next else showFinishDialog = true
                     },
                     onToggleCompleted = { set ->
                         val wasCompleted = set.isCompleted
-                        viewModel.completeSetInMode(set)
+                        val effectiveSet = if (!wasCompleted && state.usuallyTrainsToFailure && set.rir == null && !set.reachedFailure) {
+                            WorkoutMath.withFailure(set, true)
+                        } else {
+                            set
+                        }
+                        viewModel.completeSetInMode(effectiveSet)
                         if (!wasCompleted) {
+                            val isFreeWorkout = state.activeWorkout?.routineId == null
                             if (state.warmupMode) {
                                 // Sigue en calentamiento: el próximo set también es calentamiento.
                                 if (safeSetIndex < focusedSets.lastIndex) {
@@ -500,7 +496,12 @@ private fun ActiveWorkoutView(
                                     if (nextIndex != null) {
                                         focusedSetIndex = nextIndex
                                     } else if (focusedSets.none { !it.isCompleted && it.id != set.id }) {
-                                        focusedExerciseId = null
+                                        val allDone = state.activeSets.none { !it.isCompleted && it.id != set.id }
+                                        if (allDone && !isFreeWorkout) {
+                                            showFinishDialog = true
+                                        } else if (!isFreeWorkout) {
+                                            focusedExerciseId = null
+                                        }
                                     }
                                 }
                             }
@@ -510,6 +511,11 @@ private fun ActiveWorkoutView(
                     onToggleFailure = { viewModel.toggleSetFailure(it) },
                     onSetRir = { s, rir -> viewModel.updateSetRir(s, rir) },
                     suggestion = focusedId?.let { state.progressionTargets[it] },
+                    usuallyTrainsToFailure = state.usuallyTrainsToFailure,
+                    barWeightKg = state.preferences.barWeightKg,
+                    cablePlateKg = state.preferences.defaultCablePlateKg,
+                    recommendSmallMuscleDrop = state.preferences.recommendSmallMuscleDropWeight,
+                    onSelectLoadMode = { mode -> focusedId?.let { viewModel.setExerciseLoadMode(it, mode) } },
                     onEditRm = { rmEditSet = it },
                     onDeleteSet = { viewModel.deleteSet(it) },
                     modifier = Modifier
@@ -610,6 +616,7 @@ private fun ActiveWorkoutView(
         PlateCalculatorDialog(
             isEs = isEs,
             initialKg = initialKg,
+            barWeightKg = state.preferences.barWeightKg,
             onDismiss = { plateTargetKg = null }
         )
     }
@@ -688,6 +695,11 @@ private fun FocusedExerciseCard(
     onEditRm: (WorkoutSetEntity) -> Unit,
     onDeleteSet: (Long) -> Unit,
     suggestion: ProgressionTarget? = null,
+    usuallyTrainsToFailure: Boolean = false,
+    barWeightKg: Double = 20.0,
+    cablePlateKg: Double = 5.0,
+    recommendSmallMuscleDrop: Boolean = true,
+    onSelectLoadMode: (LoadVariant) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isEs = lang == AppLanguage.ES
@@ -705,9 +717,18 @@ private fun FocusedExerciseCard(
     val pendingWorking = sets.any { it.isWorkingSet() && !it.isCompleted }
     val autoRm = currentSet?.let { WorkoutMath.estimatedOneRepMax(it.weightKg, it.reps) } ?: 0.0
     val manualRm = currentSet?.manualRmKg?.takeIf { it > 0.0 }
+    val availableVariants = remember(exercise?.id) {
+        exercise?.let { WorkoutMath.variantsForEquipment(it.equipmentEn) }.orEmpty()
+    }
+    val activeVariant = remember(exercise?.id, exercise?.lastLoadMode) {
+        exercise?.let { LoadVariant.parse(it.lastLoadMode) ?: WorkoutMath.defaultVariantFor(it.equipmentEn, it.slug) }
+    }
 
-    var kgText by remember(currentSet?.id ?: -1L) {
-        mutableStateOf(currentSet?.takeIf { it.weightKg > 0.0 }?.let { WorkoutMath.formatWeight(it.weightKg) } ?: "")
+    var kgText by remember(currentSet?.id ?: -1L, activeVariant) {
+        val displayed = currentSet?.takeIf { it.weightKg > 0.0 }?.let {
+            WorkoutMath.fromTotalKg(it.weightKg, activeVariant, barWeightKg, cablePlateKg)
+        }
+        mutableStateOf(displayed?.let { WorkoutMath.formatWeight(it) } ?: "")
     }
     var repsText by remember(currentSet?.id ?: -1L) {
         mutableStateOf(currentSet?.reps?.takeIf { it > 0 }?.toString() ?: "")
@@ -717,9 +738,13 @@ private fun FocusedExerciseCard(
     val prevInSession = groupSets.take(groupIndex).lastOrNull { it.weightKg > 0.0 || it.reps > 0 }
     val prevSession = prevSessionSets.filter { it.isWorkingSet() == currentIsWorking }
         .let { list -> list.getOrNull(groupIndex) ?: list.lastOrNull() }
-    val prevInWeight = prevInSession?.takeIf { it.weightKg > 0.0 }?.let { WorkoutMath.formatWeight(it.weightKg) } ?: "-"
+    val prevInWeight = prevInSession?.takeIf { it.weightKg > 0.0 }?.let {
+        WorkoutMath.formatWeight(WorkoutMath.fromTotalKg(it.weightKg, activeVariant, barWeightKg, cablePlateKg))
+    } ?: "-"
     val prevInReps = prevInSession?.takeIf { it.reps > 0 }?.reps?.toString() ?: "-"
-    val prevSessionWeight = prevSession?.takeIf { it.weightKg > 0.0 }?.let { WorkoutMath.formatWeight(it.weightKg) } ?: "-"
+    val prevSessionWeight = prevSession?.takeIf { it.weightKg > 0.0 }?.let {
+        WorkoutMath.formatWeight(WorkoutMath.fromTotalKg(it.weightKg, activeVariant, barWeightKg, cablePlateKg))
+    } ?: "-"
     val prevSessionReps = prevSession?.takeIf { it.reps > 0 }?.reps?.toString() ?: "-"
 
     Card(
@@ -933,28 +958,44 @@ private fun FocusedExerciseCard(
             }
 
 
+            if (availableVariants.size > 1) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(availableVariants) { variant ->
+                        FilterChip(
+                            selected = activeVariant == variant,
+                            onClick = { onSelectLoadMode(variant) },
+                            label = { Text(variant.label(lang), fontSize = 11.sp) }
+                        )
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 BigNumberPill(
-                    label = if (isEs) "PESO" else "WEIGHT",
+                    label = activeVariant?.let {
+                        if (it == LoadVariant.CABLE_PLATES || it == LoadVariant.MACHINE_STACK) {
+                            if (isEs) "PLAQUITAS" else "PLATES"
+                        } else if (isEs) "PESO" else "WEIGHT"
+                    } ?: (if (isEs) "PESO" else "WEIGHT"),
                     value = kgText,
-                    placeholder = "kg",
-                    hint = prevSessionWeight.takeIf { it != "-" },
+                    placeholder = if (activeVariant == LoadVariant.CABLE_PLATES || activeVariant == LoadVariant.MACHINE_STACK) "u" else "kg",
+                    hint = prevInWeight.takeIf { it != "-" } ?: prevSessionWeight.takeIf { it != "-" },
                     keyboardType = KeyboardType.Decimal,
                     modifier = Modifier.weight(1f),
                     onValueChange = { raw ->
                         kgText = raw
                         val parsed = raw.replace(',', '.').toDoubleOrNull() ?: 0.0
-                        currentSet?.let { onUpdateSet(it.copy(weightKg = parsed)) }
+                        val totalKg = WorkoutMath.toTotalKg(parsed, activeVariant, barWeightKg, cablePlateKg)
+                        currentSet?.let { onUpdateSet(it.copy(weightKg = totalKg)) }
                     }
                 )
                 BigNumberPill(
                     label = "REPS",
                     value = repsText,
                     placeholder = "reps",
-                    hint = prevSessionReps.takeIf { it != "-" },
+                    hint = prevInReps.takeIf { it != "-" } ?: prevSessionReps.takeIf { it != "-" },
                     keyboardType = KeyboardType.Number,
                     modifier = Modifier.weight(1f),
                     onValueChange = { raw ->
@@ -962,6 +1003,18 @@ private fun FocusedExerciseCard(
                         repsText = digits
                         currentSet?.let { onUpdateSet(it.copy(reps = digits.toIntOrNull() ?: 0)) }
                     }
+                )
+            }
+            if (currentSet != null && currentSet.weightKg > 0.0 && activeVariant != null &&
+                activeVariant != LoadVariant.DUMBBELL_TOTAL &&
+                activeVariant != LoadVariant.CABLE_TOTAL &&
+                activeVariant != LoadVariant.BARBELL_WITH_BAR &&
+                activeVariant != LoadVariant.MACHINE_TOTAL
+            ) {
+                Text(
+                    text = (if (isEs) "Total efectivo: " else "Effective total: ") + "${WorkoutMath.formatWeight(currentSet.weightKg)} kg",
+                    color = GymColors.TextSecondary,
+                    fontSize = 11.sp
                 )
             }
 
@@ -1023,11 +1076,28 @@ private fun FocusedExerciseCard(
                         onClick = { onDeleteSet(currentSet.id) }
                     )
                 }
-                RirChipsRow(
-                    current = if (currentSet.reachedFailure) 0 else currentSet.rir,
-                    isEs = isEs,
-                    onSelect = { rir -> onSetRir(currentSet, rir) }
-                )
+                if (!usuallyTrainsToFailure || !currentSet.reachedFailure && currentSet.rir != null) {
+                    RirChipsRow(
+                        current = if (currentSet.reachedFailure) 0 else currentSet.rir,
+                        isEs = isEs,
+                        onSelect = { rir -> onSetRir(currentSet, rir) }
+                    )
+                }
+                val isSmallIso = exercise != null && !exercise.isCompound() &&
+                    VolumeCalculator.resolvePrimaryMuscles(exercise).any { it.isSmall }
+                if (recommendSmallMuscleDrop && isSmallIso && currentSet.isCompleted &&
+                    currentSet.reps in 1..9 && (currentSet.rir == null || currentSet.rir <= 2)
+                ) {
+                    Text(
+                        text = if (isEs) {
+                            "Tip científico: <10 reps en músculo chico — probá bajar el peso para trabajar 10–20 reps"
+                        } else {
+                            "Science tip: <10 reps on small muscle — try lowering weight for 10–20 reps"
+                        },
+                        color = GymColors.WarmupAmber,
+                        fontSize = 11.sp
+                    )
+                }
             }
             }
         }
@@ -1902,18 +1972,20 @@ private fun ExercisePickerDialog(
 private fun PlateCalculatorDialog(
     isEs: Boolean,
     initialKg: Double,
+    barWeightKg: Double = 20.0,
     onDismiss: () -> Unit
 ) {
     var targetText by remember { mutableStateOf(WorkoutMath.formatWeight(initialKg)) }
     val targetKg = targetText.replace(',', '.').toDoubleOrNull() ?: 0.0
-    val plates = remember(targetKg) { WorkoutMath.calculatePlatesPerSide(targetKg) }
+    val plates = remember(targetKg, barWeightKg) { WorkoutMath.calculatePlatesPerSide(targetKg, barWeightKg) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = GymColors.Surface,
         title = {
+            val barLabel = WorkoutMath.formatWeight(barWeightKg)
             Text(
-                if (isEs) "Calculadora de Discos (barra 20 kg)" else "Plate Calculator (20kg bar)",
+                if (isEs) "Calculadora de Discos (barra $barLabel kg)" else "Plate Calculator (${barLabel}kg bar)",
                 color = GymColors.TextPrimary
             )
         },
@@ -1929,8 +2001,9 @@ private fun PlateCalculatorDialog(
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
-                    text = if (targetKg <= 20.0) {
-                        if (isEs) "Solo barra (20 kg) — sin discos." else "Bar only (20 kg) — no plates needed."
+                    text = if (targetKg <= barWeightKg) {
+                        val barLabel = WorkoutMath.formatWeight(barWeightKg)
+                        if (isEs) "Solo barra ($barLabel kg) — sin discos." else "Bar only ($barLabel kg) — no plates needed."
                     } else if (plates.isEmpty()) {
                         if (isEs) "Sin combinación estándar." else "No standard plates match."
                     } else {

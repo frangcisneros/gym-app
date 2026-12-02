@@ -61,7 +61,8 @@ object AdaptiveScheduler {
         activeGroup: RoutineGroupWithSlots?,
         allGroups: List<RoutineGroupWithSlots>,
         completedWorkouts: List<WorkoutEntity>,
-        overrides: List<DayOverrideEntity>
+        overrides: List<DayOverrideEntity>,
+        trackingStartEpochDay: Long = 0L
     ): ScheduleEvaluation {
         val weekStart = today.minusDays((today.dayOfWeek.value - 1).toLong())
         val weekEnd = weekStart.plusDays(6)
@@ -163,7 +164,7 @@ object AdaptiveScheduler {
 
         val unsatisfied = plannedSlots.filter { !it.satisfied }
         val missedSlots = unsatisfied
-            .filter { it.date.isBefore(today) }
+            .filter { it.date.isBefore(today) && (trackingStartEpochDay <= 0L || it.date.toEpochDay() >= trackingStartEpochDay) }
             .map { MissedSlotInfo(date = it.date, dayOfWeekIso = it.dayOfWeekIso, routineId = it.routineId) }
         val upcomingSlots = unsatisfied.filter { !it.date.isBefore(today) }
 

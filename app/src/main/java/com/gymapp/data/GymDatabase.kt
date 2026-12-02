@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
         SessionNoteEntity::class,
         GoalEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 @TypeConverters(GymTypeConverters::class)
@@ -41,7 +41,7 @@ abstract class GymDatabase : RoomDatabase() {
 
     companion object {
         /** Versión de esquema para los backups; mantener sincronizada con @Database(version). */
-        const val SCHEMA_VERSION = 7
+        const val SCHEMA_VERSION = 8
 
         @Volatile
         private var instance: GymDatabase? = null
@@ -250,6 +250,19 @@ abstract class GymDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `exercises` ADD COLUMN `lastLoadMode` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `user_preferences` ADD COLUMN `defaultRestSeconds` INTEGER NOT NULL DEFAULT 90")
+                db.execSQL("ALTER TABLE `user_preferences` ADD COLUMN `defaultCablePlateKg` REAL NOT NULL DEFAULT 5.0")
+                db.execSQL("ALTER TABLE `user_preferences` ADD COLUMN `autoRirFailure` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `user_preferences` ADD COLUMN `recommendRirToFailure` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `user_preferences` ADD COLUMN `recommendSmallMuscleDropWeight` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `user_preferences` ADD COLUMN `weightModeMigrationPrompted` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `user_preferences` ADD COLUMN `trackingStartEpochDay` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): GymDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -257,7 +270,7 @@ abstract class GymDatabase : RoomDatabase() {
                     GymDatabase::class.java,
                     "gymapp.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .addCallback(
                         object : Callback() {
                             override fun onOpen(db: SupportSQLiteDatabase) {

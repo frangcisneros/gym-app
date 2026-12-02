@@ -1,9 +1,31 @@
 package com.gymapp.domain
 
+import com.gymapp.data.AppLanguage
 import com.gymapp.data.WorkoutSetEntity
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToLong
+
+enum class LoadVariant(val labelEs: String, val labelEn: String) {
+    DUMBBELL_PER_HAND("Por mancuerna", "Per dumbbell"),
+    DUMBBELL_TOTAL("Peso total", "Total weight"),
+    CABLE_PLATES("Plaquitas", "Plates"),
+    CABLE_TOTAL("Peso total", "Total weight"),
+    BARBELL_PER_SIDE("Discos por lado", "Plates per side"),
+    BARBELL_NO_BAR("Total sin barra", "Total without bar"),
+    BARBELL_WITH_BAR("Total con barra", "Total with bar"),
+    MACHINE_TOTAL("Discos / Total", "Plates / Total"),
+    MACHINE_PER_SIDE("Discos por lado", "Plates per side"),
+    MACHINE_STACK("Plaquitas", "Pin stack");
+
+    fun label(lang: AppLanguage): String = if (lang == AppLanguage.ES) labelEs else labelEn
+
+    companion object {
+        fun parse(raw: String): LoadVariant? =
+            entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
+    }
+}
 
 /** Pure workout calculations: 1RM estimation, volume, duration formatting, and plate loading. */
 object WorkoutMath {
@@ -52,6 +74,72 @@ object WorkoutMath {
         val manual = set.manualRmKg
         if (manual != null && manual > 0.0) return manual
         return estimatedOneRepMax(set.weightKg, set.reps)
+    }
+
+    fun rirAdjustedOneRepMax(weightKg: Double, reps: Int, rir: Int?): Double {
+        if (!weightKg.isFinite() || weightKg <= 0.0 || reps <= 0) return 0.0
+        val effectiveReps = reps + (rir?.coerceIn(0, 6) ?: 0)
+        return estimatedOneRepMax(weightKg, effectiveReps)
+    }
+
+    /** Detecta outliers intra-usuario mediante mediana y MAD (Median Absolute Deviation). */
+    fun detectOutliers(values: List<Double>): List<Boolean> {
+        if (values.size < 4) return List(values.size) { false }
+        val sorted = values.sorted()
+        val median = sorted[sorted.size / 2]
+        if (median <= 0.0) return List(values.size) { false }
+        val deviations = values.map { abs(it - median) }.sorted()
+        val mad = deviations[deviations.size / 2]
+        val threshold = max(2.2 * mad, 0.12 * median)
+        return values.map { abs(it - median) > threshold }
+    }
+
+    fun variantsForEquipment(equipmentEn: String): List<LoadVariant> = when {
+        equipmentEn.contains("Dumbbell", ignoreCase = true) ->
+            listOf(LoadVariant.DUMBBELL_PER_HAND, LoadVariant.DUMBBELL_TOTAL)
+        equipmentEn.contains("Cable", ignoreCase = true) ->
+            listOf(LoadVariant.CABLE_PLATES, LoadVariant.CABLE_TOTAL)
+        equipmentEn.contains("Barbell", ignoreCase = true) ->
+            listOf(LoadVariant.BARBELL_PER_SIDE, LoadVariant.BARBELL_NO_BAR, LoadVariant.BARBELL_WITH_BAR)
+        equipmentEn.contains("Machine", ignoreCase = true) ->
+            listOf(LoadVariant.MACHINE_TOTAL, LoadVariant.MACHINE_PER_SIDE, LoadVariant.MACHINE_STACK)
+        else -> emptyList()
+    }
+
+    fun defaultVariantFor(equipmentEn: String, slug: String = ""): LoadVariant? = when {
+        equipmentEn.contains("Dumbbell", ignoreCase = true) -> LoadVariant.DUMBBELL_PER_HAND
+        equipmentEn.contains("Cable", ignoreCase = true) -> LoadVariant.CABLE_PLATES
+        equipmentEn.contains("Barbell", ignoreCase = true) -> LoadVariant.BARBELL_WITH_BAR
+        equipmentEn.contains("Machine", ignoreCase = true) -> {
+            if (slug == "pec_deck" || slug == "leg_press" || slug == "t_bar_row") {
+                LoadVariant.MACHINE_TOTAL
+            } else {
+                LoadVariant.MACHINE_STACK
+            }
+        }
+        else -> null
+    }
+
+    fun toTotalKg(raw: Double, variant: LoadVariant?, barKg: Double, cablePlateKg: Double): Double {
+        if (!raw.isFinite() || raw <= 0.0) return 0.0
+        return when (variant) {
+            LoadVariant.DUMBBELL_PER_HAND, LoadVariant.MACHINE_PER_SIDE -> raw * 2.0
+            LoadVariant.CABLE_PLATES, LoadVariant.MACHINE_STACK -> raw * cablePlateKg.coerceAtLeast(0.5)
+            LoadVariant.BARBELL_PER_SIDE -> raw * 2.0 + barKg.coerceAtLeast(0.0)
+            LoadVariant.BARBELL_NO_BAR -> raw + barKg.coerceAtLeast(0.0)
+            LoadVariant.DUMBBELL_TOTAL, LoadVariant.CABLE_TOTAL, LoadVariant.BARBELL_WITH_BAR, LoadVariant.MACHINE_TOTAL, null -> raw
+        }
+    }
+
+    fun fromTotalKg(totalKg: Double, variant: LoadVariant?, barKg: Double, cablePlateKg: Double): Double {
+        if (!totalKg.isFinite() || totalKg <= 0.0) return 0.0
+        return when (variant) {
+            LoadVariant.DUMBBELL_PER_HAND, LoadVariant.MACHINE_PER_SIDE -> totalKg / 2.0
+            LoadVariant.CABLE_PLATES, LoadVariant.MACHINE_STACK -> totalKg / cablePlateKg.coerceAtLeast(0.5)
+            LoadVariant.BARBELL_PER_SIDE -> ((totalKg - barKg.coerceAtLeast(0.0)) / 2.0).coerceAtLeast(0.0)
+            LoadVariant.BARBELL_NO_BAR -> (totalKg - barKg.coerceAtLeast(0.0)).coerceAtLeast(0.0)
+            LoadVariant.DUMBBELL_TOTAL, LoadVariant.CABLE_TOTAL, LoadVariant.BARBELL_WITH_BAR, LoadVariant.MACHINE_TOTAL, null -> totalKg
+        }
     }
 
     fun formatDuration(seconds: Long): String {

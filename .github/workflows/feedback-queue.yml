@@ -11,6 +11,7 @@ concurrency:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   enqueue:
@@ -27,6 +28,7 @@ jobs:
           GYMAPP_FEEDBACK_EMAIL: ${{ secrets.GYMAPP_FEEDBACK_EMAIL }}
           GYMAPP_FEEDBACK_PASSWORD: ${{ secrets.GYMAPP_FEEDBACK_PASSWORD }}
           GYMAPP_OWNER_TOKEN: ${{ secrets.GYMAPP_OWNER_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python tools/feedback/fetch_feedback.py --queue
 
       - name: Commit and push if updated

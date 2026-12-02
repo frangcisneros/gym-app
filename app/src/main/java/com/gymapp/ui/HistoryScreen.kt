@@ -158,7 +158,7 @@ fun HistoryScreen(state: GymUiState) {
                                     fontSize = 13.sp
                                 )
                                 ExerciseProgressChart(
-                                    points = progressPointsFor(state.completedWorkouts, ex.id, shortDate),
+                                    points = progressPointsFor(state.completedWorkouts, ex.id, shortDate, state.sessionNotes),
                                     isEs = isEs
                                 )
                             }

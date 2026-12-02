@@ -17,8 +17,10 @@ import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gymapp.data.AppLanguage
+import com.gymapp.domain.LoadVariant
 import com.gymapp.domain.VolumeFunFacts
 import com.gymapp.domain.WorkoutMath
 
@@ -211,6 +214,96 @@ fun GymApp(viewModel: GymViewModel) {
                 AppDestination.FEATURES -> FeaturesScreen(isEs = isEs)
             }
         }
+    }
+
+    if (state.pendingPreWorkoutCheckIn) {
+        var drankCoffee by remember { mutableStateOf(false) }
+        var wellRested by remember { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissPreWorkoutCheckIn() },
+            title = { Text(if (isEs) "Antes de arrancar" else "Before you start") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { drankCoffee = !drankCoffee },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = drankCoffee, onCheckedChange = { drankCoffee = it })
+                        Text(if (isEs) "¿Tomaste café / pre-entreno?" else "Had coffee / pre-workout?")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { wellRested = !wellRested },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = wellRested, onCheckedChange = { wellRested = it })
+                        Text(if (isEs) "¿Te sentís descansado?" else "Feeling well rested?")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.submitPreWorkoutCheckIn(drankCoffee, wellRested) }) {
+                    Text(if (isEs) "Guardar nota" else "Save note")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissPreWorkoutCheckIn() }) {
+                    Text(if (isEs) "Omitir" else "Skip")
+                }
+            }
+        )
+    }
+
+    if (state.weightModeMigrationVisible) {
+        var dbMode by remember { mutableStateOf(LoadVariant.DUMBBELL_TOTAL) }
+        var bbMode by remember { mutableStateOf(LoadVariant.BARBELL_WITH_BAR) }
+        var cableMode by remember { mutableStateOf(LoadVariant.CABLE_TOTAL) }
+        var plateKgText by remember { mutableStateOf(WorkoutMath.formatWeight(state.preferences.defaultCablePlateKg)) }
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(if (isEs) "¿Cómo cargabas tus pesos?" else "How did you log your weights?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (isEs) "Elegí cómo anotaste tus series anteriores para normalizar tu historial:"
+                        else "Pick how you logged previous sets so we can normalize your history:",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(if (isEs) "Mancuernas:" else "Dumbbells:", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(LoadVariant.DUMBBELL_PER_HAND, LoadVariant.DUMBBELL_TOTAL).forEach { v ->
+                            FilterChip(selected = dbMode == v, onClick = { dbMode = v }, label = { Text(v.label(lang)) })
+                        }
+                    }
+                    Text(if (isEs) "Barra:" else "Barbell:", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(LoadVariant.BARBELL_PER_SIDE, LoadVariant.BARBELL_NO_BAR, LoadVariant.BARBELL_WITH_BAR).forEach { v ->
+                            FilterChip(selected = bbMode == v, onClick = { bbMode = v }, label = { Text(v.label(lang)) })
+                        }
+                    }
+                    Text(if (isEs) "Polea:" else "Cable:", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(LoadVariant.CABLE_PLATES, LoadVariant.CABLE_TOTAL).forEach { v ->
+                            FilterChip(selected = cableMode == v, onClick = { cableMode = v }, label = { Text(v.label(lang)) })
+                        }
+                    }
+                    OutlinedTextField(
+                        value = plateKgText,
+                        onValueChange = { plateKgText = it },
+                        label = { Text(if (isEs) "Kg por plaquita (polea)" else "Kg per cable plate") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val plateKg = plateKgText.replace(',', '.').toDoubleOrNull() ?: 5.0
+                    viewModel.applyWeightModeMigration(dbMode, bbMode, cableMode, plateKg)
+                }) {
+                    Text(if (isEs) "Aplicar" else "Apply")
+                }
+            }
+        )
     }
 
     state.orderSuggestion?.takeIf { state.lastFinishedSummary == null }?.let { suggestion ->

@@ -1,18 +1,21 @@
 package com.gymapp.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,25 +27,39 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.ExerciseEntity
+import com.gymapp.data.SessionContextTag
+import com.gymapp.data.SessionNoteEntity
+import com.gymapp.data.TagPolarity
 import com.gymapp.data.WorkoutWithSets
+import com.gymapp.domain.SessionComparison
 import com.gymapp.domain.WorkoutMath
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
-/** Un punto por sesión finalizada: peso máximo y mejor 1RM de un ejercicio. */
+/** Un punto por sesión finalizada: peso máximo, 1RM, RIR, orden y contexto. */
 data class ProgressPoint(
     val label: String,
     val maxWeightKg: Double,
-    val e1rmKg: Double
+    val e1rmKg: Double,
+    val avgRir: Double? = null,
+    val rirAdjustedRmKg: Double = e1rmKg,
+    val orderIndex: Int = 1,
+    val orderChanged: Boolean = false,
+    val contextTags: List<SessionContextTag> = emptyList(),
+    val isOutlier: Boolean = false,
+    val outlierExplained: Boolean = false
 )
 
 fun exerciseIdsWithWeightData(workouts: List<WorkoutWithSets>): List<Long> =
@@ -55,9 +72,11 @@ fun exerciseIdsWithWeightData(workouts: List<WorkoutWithSets>): List<Long> =
 fun progressPointsFor(
     workouts: List<WorkoutWithSets>,
     exerciseId: Long,
-    dateFormat: SimpleDateFormat
-): List<ProgressPoint> =
-    workouts
+    dateFormat: SimpleDateFormat,
+    sessionNotes: List<SessionNoteEntity> = emptyList()
+): List<ProgressPoint> {
+    var prevOrder: Int? = null
+    val raw = workouts
         .asReversed()
         .mapNotNull { workoutWithSets ->
             val valid = workoutWithSets.sets.filter {
@@ -66,15 +85,41 @@ fun progressPointsFor(
             if (valid.isEmpty()) {
                 null
             } else {
+                val order = SessionComparison.sessionOrder(workoutWithSets.sets)
+                    .indexOf(exerciseId)
+                    .let { if (it >= 0) it + 1 else 1 }
+                val orderChanged = prevOrder != null && prevOrder != order
+                prevOrder = order
+                val rirs = valid.mapNotNull { WorkoutMath.effectiveRir(it) }
+                val avgRir = if (rirs.isNotEmpty()) rirs.average() else null
+                val rirAdj = valid.maxOf {
+                    WorkoutMath.rirAdjustedOneRepMax(it.weightKg, it.reps, WorkoutMath.effectiveRir(it))
+                }
+                val tags = sessionNotes
+                    .filter { it.workoutId == workoutWithSets.workout.id || it.logicalEpochDay == workoutWithSets.workout.logicalEpochDay }
+                    .flatMap { SessionContextTag.parseCsv(it.tagsCsv) }
+                    .distinct()
                 ProgressPoint(
                     label = dateFormat.format(
                         Date(workoutWithSets.workout.finishedAt ?: workoutWithSets.workout.startedAt)
                     ),
                     maxWeightKg = valid.maxOf { it.weightKg },
-                    e1rmKg = valid.maxOf { WorkoutMath.effectiveRmKg(it) }
+                    e1rmKg = valid.maxOf { WorkoutMath.effectiveRmKg(it) },
+                    avgRir = avgRir,
+                    rirAdjustedRmKg = rirAdj,
+                    orderIndex = order,
+                    orderChanged = orderChanged,
+                    contextTags = tags
                 )
             }
         }
+    val outlierFlags = WorkoutMath.detectOutliers(raw.map { it.rirAdjustedRmKg })
+    return raw.mapIndexed { idx, pt ->
+        val isOutlier = outlierFlags.getOrElse(idx) { false }
+        val explained = isOutlier && (pt.orderChanged || pt.contextTags.any { it.polarity != TagPolarity.NEUTRAL })
+        pt.copy(isOutlier = isOutlier, outlierExplained = explained)
+    }
+}
 
 @Composable
 fun ExerciseProgressChart(
@@ -93,13 +138,32 @@ fun ExerciseProgressChart(
         return
     }
 
-    val maxVal = points.maxOf { maxOf(it.maxWeightKg, it.e1rmKg) }.coerceAtLeast(1.0)
-    val minVal = (points.minOf { minOf(it.maxWeightKg, it.e1rmKg) } * 0.85).coerceAtLeast(0.0)
+    var excludeOutliers by remember { mutableStateOf(false) }
+    var selectedIdx by remember(points) { mutableStateOf<Int?>(null) }
+    val hasOutliers = points.any { it.isOutlier || it.contextTags.isNotEmpty() || it.orderChanged }
+    val visiblePoints = remember(points, excludeOutliers) {
+        if (excludeOutliers) points.filterNot { it.isOutlier }.ifEmpty { points } else points
+    }
+    val weightedAvgRm = remember(visiblePoints) {
+        var sumW = 0.0
+        var sumVal = 0.0
+        visiblePoints.forEach { pt ->
+            val w = if (pt.isOutlier || pt.outlierExplained) 0.35 else 1.0
+            sumW += w
+            sumVal += pt.rirAdjustedRmKg * w
+        }
+        if (sumW > 0.0) sumVal / sumW else 0.0
+    }
+
+    val maxVal = visiblePoints.maxOf { maxOf(it.maxWeightKg, it.e1rmKg, it.rirAdjustedRmKg) }.coerceAtLeast(1.0)
+    val minVal = (visiblePoints.minOf { minOf(it.maxWeightKg, it.e1rmKg, it.rirAdjustedRmKg) } * 0.85).coerceAtLeast(0.0)
     val range = (maxVal - minVal).coerceAtLeast(1.0)
     val weightColor = MaterialTheme.colorScheme.primary
     val rmColor = GymColors.CompletedGreen
+    val outlierColor = GymColors.WarmupAmber
     val gridColor = GymColors.Border
-    val latest = points.last()
+    val latest = visiblePoints.last()
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -110,16 +174,43 @@ fun ExerciseProgressChart(
                 fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = "1RM: ${WorkoutMath.formatWeight(latest.e1rmKg)} kg",
+                text = (if (isEs) "1RM prom: " else "Avg 1RM: ") + "${WorkoutMath.formatWeight(weightedAvgRm)} kg",
                 style = MaterialTheme.typography.bodySmall,
                 color = rmColor,
                 fontWeight = FontWeight.SemiBold
+            )
+        }
+        if (hasOutliers) {
+            FilterChip(
+                selected = excludeOutliers,
+                onClick = {
+                    excludeOutliers = !excludeOutliers
+                    selectedIdx = null
+                },
+                label = {
+                    Text(
+                        if (isEs) "Excluir casos borde / outliers" else "Exclude edge cases / outliers",
+                        fontSize = 11.sp
+                    )
+                }
             )
         }
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(chartHeight)
+                .pointerInput(visiblePoints) {
+                    detectTapGestures { offset ->
+                        if (visiblePoints.isEmpty()) return@detectTapGestures
+                        val insetX = 8.dp.toPx()
+                        val chartW = (size.width - insetX * 2).coerceAtLeast(1f)
+                        val nearest = visiblePoints.indices.minByOrNull { idx ->
+                            val x = if (visiblePoints.size == 1) size.width / 2f else insetX + chartW * idx / (visiblePoints.size - 1).toFloat()
+                            abs(x - offset.x)
+                        }
+                        selectedIdx = nearest
+                    }
+                }
         ) {
             val insetX = 8.dp.toPx()
             val insetY = 8.dp.toPx()
@@ -127,7 +218,7 @@ fun ExerciseProgressChart(
             val chartH = (size.height - insetY * 2).coerceAtLeast(1f)
 
             fun xFor(index: Int): Float =
-                if (points.size == 1) size.width / 2f else insetX + chartW * index / (points.size - 1).toFloat()
+                if (visiblePoints.size == 1) size.width / 2f else insetX + chartW * index / (visiblePoints.size - 1).toFloat()
 
             fun yFor(value: Double): Float {
                 val norm = ((value - minVal) / range).toFloat().coerceIn(0f, 1f)
@@ -144,43 +235,65 @@ fun ExerciseProgressChart(
                 )
             }
 
-            val weightPath = Path()
-            val rmPath = Path()
-            points.forEachIndexed { index, point ->
-                val x = xFor(index)
-                val yWeight = yFor(point.maxWeightKg)
-                val yRm = yFor(point.e1rmKg)
-                if (index == 0) {
-                    weightPath.moveTo(x, yWeight)
-                    rmPath.moveTo(x, yRm)
-                } else {
-                    weightPath.lineTo(x, yWeight)
-                    rmPath.lineTo(x, yRm)
-                }
-            }
-            if (points.size > 1) {
-                drawPath(
-                    path = weightPath,
-                    color = weightColor,
-                    style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            for (i in 1 until visiblePoints.size) {
+                val prev = visiblePoints[i - 1]
+                val curr = visiblePoints[i]
+                val isConditioned = prev.isOutlier || curr.isOutlier || curr.outlierExplained
+                drawLine(
+                    color = if (isConditioned) outlierColor else weightColor,
+                    start = Offset(xFor(i - 1), yFor(prev.maxWeightKg)),
+                    end = Offset(xFor(i), yFor(curr.maxWeightKg)),
+                    strokeWidth = 2.5.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = if (isConditioned) dashEffect else null
                 )
-                drawPath(
-                    path = rmPath,
-                    color = rmColor,
-                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                drawLine(
+                    color = if (isConditioned) outlierColor else rmColor,
+                    start = Offset(xFor(i - 1), yFor(prev.rirAdjustedRmKg)),
+                    end = Offset(xFor(i), yFor(curr.rirAdjustedRmKg)),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = if (isConditioned) dashEffect else null
                 )
             }
-            points.forEachIndexed { index, point ->
+            visiblePoints.forEachIndexed { index, point ->
                 val x = xFor(index)
-                drawCircle(color = GymColors.Surface, radius = 4.5.dp.toPx(), center = Offset(x, yFor(point.e1rmKg)))
-                drawCircle(color = rmColor, radius = 3.dp.toPx(), center = Offset(x, yFor(point.e1rmKg)))
+                val dotColor = if (point.isOutlier || point.outlierExplained) outlierColor else rmColor
+                drawCircle(color = GymColors.Surface, radius = 4.5.dp.toPx(), center = Offset(x, yFor(point.rirAdjustedRmKg)))
+                drawCircle(color = dotColor, radius = 3.dp.toPx(), center = Offset(x, yFor(point.rirAdjustedRmKg)))
                 drawCircle(color = GymColors.Surface, radius = 5.dp.toPx(), center = Offset(x, yFor(point.maxWeightKg)))
-                drawCircle(color = weightColor, radius = 3.5.dp.toPx(), center = Offset(x, yFor(point.maxWeightKg)))
+                drawCircle(
+                    color = if (point.isOutlier || point.outlierExplained) outlierColor else weightColor,
+                    radius = 3.5.dp.toPx(),
+                    center = Offset(x, yFor(point.maxWeightKg))
+                )
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(points.first().label, style = MaterialTheme.typography.labelSmall, color = GymColors.TextSecondary)
-            Text(points.last().label, style = MaterialTheme.typography.labelSmall, color = GymColors.TextSecondary)
+            Text(visiblePoints.first().label, style = MaterialTheme.typography.labelSmall, color = GymColors.TextSecondary)
+            Text(visiblePoints.last().label, style = MaterialTheme.typography.labelSmall, color = GymColors.TextSecondary)
+        }
+        selectedIdx?.let { idx ->
+            visiblePoints.getOrNull(idx)?.let { pt ->
+                Surface(color = GymColors.SurfaceVariant, shape = MaterialTheme.shapes.small) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val rirTxt = pt.avgRir?.let { String.format(Locale.US, "RIR %.1f", it) } ?: "RIR -"
+                        Text(
+                            "${pt.label} • ${WorkoutMath.formatWeight(pt.maxWeightKg)} kg • 1RM adj ${WorkoutMath.formatWeight(pt.rirAdjustedRmKg)} kg",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = GymColors.TextPrimary
+                        )
+                        val orderTxt = if (pt.orderChanged) (if (isEs) "Orden #${pt.orderIndex} (cambió)" else "Order #${pt.orderIndex} (changed)") else (if (isEs) "Orden #${pt.orderIndex}" else "Order #${pt.orderIndex}")
+                        val tagsTxt = pt.contextTags.joinToString(", ") { it.label(if (isEs) AppLanguage.ES else AppLanguage.EN) }
+                        Text(
+                            listOfNotNull(rirTxt, orderTxt, tagsTxt.takeIf { it.isNotBlank() }).joinToString(" • "),
+                            fontSize = 11.sp,
+                            color = if (pt.isOutlier) outlierColor else GymColors.TextSecondary
+                        )
+                    }
+                }
+            }
         }
     }
 }

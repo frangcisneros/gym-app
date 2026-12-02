@@ -514,6 +514,36 @@ fun SettingsScreen(
                         checked = state.preferences.celebrationsEnabled,
                         onCheckedChange = { viewModel.setCelebrationsEnabled(it) }
                     )
+                    SettingsSwitchRow(
+                        title = if (isEs) "Detectar fallo automático (RIR 0)" else "Auto-detect failure (RIR 0)",
+                        subtitle = if (isEs) {
+                            "Si normalmente entrenás al fallo, precarga RIR 0 sin preguntar en cada serie."
+                        } else {
+                            "If you usually train to failure, pre-fills RIR 0 without asking on every set."
+                        },
+                        checked = state.preferences.autoRirFailure,
+                        onCheckedChange = { viewModel.setAutoRirFailure(it) }
+                    )
+                    SettingsSwitchRow(
+                        title = if (isEs) "Recomendar peso según RIR (al fallo)" else "Recommend weight by RIR (to failure)",
+                        subtitle = if (isEs) {
+                            "Analiza tu RIR para sugerir cuánto peso subir para acercarte al fallo."
+                        } else {
+                            "Analyzes your RIR to suggest weight increases toward failure."
+                        },
+                        checked = state.preferences.recommendRirToFailure,
+                        onCheckedChange = { viewModel.setRecommendRirToFailure(it) }
+                    )
+                    SettingsSwitchRow(
+                        title = if (isEs) "Bajar peso en bajas reps (músculos chicos)" else "Suggest lower weight on low reps (small muscles)",
+                        subtitle = if (isEs) {
+                            "En aislamiento de hombros/brazos/gemelos (<10 reps), sugiere bajar carga al rango 10–20."
+                        } else {
+                            "On small-muscle isolation (<10 reps), suggests lowering weight into 10–20 rep range."
+                        },
+                        checked = state.preferences.recommendSmallMuscleDropWeight,
+                        onCheckedChange = { viewModel.setRecommendSmallMuscleDropWeight(it) }
+                    )
                 }
             }
         }
@@ -566,6 +596,22 @@ fun SettingsScreen(
                         min = 0.5,
                         max = 20.0,
                         onChange = { viewModel.setIncrementMachineKg(it) }
+                    )
+                    EquipmentStepper(
+                        label = if (isEs) "Peso por plaquita (polea)" else "Cable plate weight",
+                        value = state.preferences.defaultCablePlateKg,
+                        step = 0.5,
+                        min = 1.0,
+                        max = 25.0,
+                        onChange = { viewModel.setDefaultCablePlateKg(it) }
+                    )
+                    EquipmentStepper(
+                        label = if (isEs) "Descanso por defecto (s)" else "Default rest (s)",
+                        value = state.preferences.defaultRestSeconds.toDouble(),
+                        step = 15.0,
+                        min = 30.0,
+                        max = 300.0,
+                        onChange = { viewModel.setDefaultRestSeconds(it.toInt()) }
                     )
                 }
             }
@@ -716,7 +762,8 @@ fun SettingsScreen(
     }
 
     if (showFeedback) {
-        FeedbackDialog(isEs = isEs, onDismiss = { showFeedback = false })
+        val usageStats = "workouts=${state.completedWorkouts.size},routines=${state.routines.size},goals=${state.goals.size},rest=${state.preferences.defaultRestSeconds}"
+        FeedbackDialog(isEs = isEs, usageStats = usageStats, onDismiss = { showFeedback = false })
     }
 
     pendingImportJson?.let { json ->

@@ -23,6 +23,8 @@ from email.header import decode_header, make_header
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 import tempfile
+import urllib.error
+import urllib.request
 
 HERE = Path(__file__).resolve().parent
 SEEN = HERE / "seen.json"
@@ -150,6 +152,37 @@ def _item_date(raw_date):
         return datetime.now().strftime("%Y-%m-%d")
 
 
+def _create_github_issue(entry):
+    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    if not token:
+        return None
+    repo = os.environ.get("GITHUB_REPOSITORY") or "frangcisneros/gym-app"
+    kind_label = "bug" if entry["type"] == "bug" else "enhancement"
+    origin_label = "owner" if entry["from"] == "owner" else "community"
+    payload = json.dumps({
+        "title": f"{entry['type']}: {entry['text'][:90]}",
+        "body": f"{entry['text']}\n\n- Origen: `{entry['from']}`\n- Fecha: `{entry['date']}`\n- ID cola: `{entry['id']}`",
+        "labels": [kind_label, origin_label],
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/issues",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "User-Agent": "gym-app-feedback-queue",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            created = json.loads(resp.read().decode("utf-8"))
+            return {"issueNumber": created.get("number"), "issueUrl": created.get("html_url")}
+    except urllib.error.URLError:
+        return None
+
+
 def enqueue_public(items=None, features_path=FEATURES, owner_token=None):
     if items is None:
         config, items = fetch_all(days=7)
@@ -166,8 +199,7 @@ def enqueue_public(items=None, features_path=FEATURES, owner_token=None):
     for item in items:
         if not item["id"] or not item["message"] or item["kind"] not in PUBLIC_KINDS:
             continue
-        if owner_token and item["owner"] == owner_token:
-            continue
+        is_owner = bool(owner_token and item["owner"] == owner_token)
         if item["id"] in known_mail_ids:
             continue
         date_str = _item_date(item["date"])
@@ -178,11 +210,14 @@ def enqueue_public(items=None, features_path=FEATURES, owner_token=None):
             "id": fid,
             "type": "bug" if item["kind"] == "bug" else "idea",
             "text": item["message"].strip(),
-            "from": "anon",
+            "from": "owner" if is_owner else "anon",
             "date": date_str,
             "status": "pending",
             "mailId": item["id"],
         }
+        issue_info = _create_github_issue(entry)
+        if issue_info:
+            entry.update(issue_info)
         features.append(entry)
         existing_ids.add(fid)
         known_mail_ids.add(item["id"])
@@ -216,7 +251,9 @@ def selftest():
             {"id": "<pub>", "date": "Tue, 01 Dec 2026 12:00:00 +0000", "kind": "idea", "message": "Nueva idea!", "owner": ""},
         ]
         added = enqueue_public(sample, features_path=fpath, owner_token="tok")
-        assert len(added) == 1 and added[0]["id"] == "nueva-idea", added
+        assert len(added) == 2, added
+        assert added[0]["from"] == "owner" and added[0]["id"] == "propia", added
+        assert added[1]["from"] == "anon" and added[1]["id"] == "nueva-idea", added
         assert enqueue_public(sample, features_path=fpath, owner_token="tok") == []
     print("selftest ok")
 

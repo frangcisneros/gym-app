@@ -13,7 +13,8 @@ enum class MuscleGroup(
     val labelEs: String,
     val labelEn: String,
     val broadCategoryEn: String,
-    val broadCategoryEs: String
+    val broadCategoryEs: String,
+    val isSmall: Boolean = false
 ) {
     CHEST("Pecho", "Chest", "Chest", "Pecho"),
     BACK("Espalda", "Back", "Back", "Espalda"),
@@ -21,11 +22,11 @@ enum class MuscleGroup(
     HAMSTRINGS("Isquiotibiales", "Hamstrings", "Legs", "Piernas"),
     GLUTES("Glúteos", "Glutes", "Glutes", "Glúteos"),
     ADDUCTORS("Aductores", "Adductors", "Legs", "Piernas"),
-    CALVES("Gemelos", "Calves", "Legs", "Piernas"),
-    SHOULDERS("Hombros", "Shoulders", "Shoulders", "Hombros"),
-    BICEPS("Bíceps", "Biceps", "Arms", "Brazos"),
-    TRICEPS("Tríceps", "Triceps", "Arms", "Brazos"),
-    CORE("Abdomen", "Core", "Core", "Abdomen");
+    CALVES("Gemelos", "Calves", "Legs", "Piernas", isSmall = true),
+    SHOULDERS("Hombros", "Shoulders", "Shoulders", "Hombros", isSmall = true),
+    BICEPS("Bíceps", "Biceps", "Arms", "Brazos", isSmall = true),
+    TRICEPS("Tríceps", "Triceps", "Arms", "Brazos", isSmall = true),
+    CORE("Abdomen", "Core", "Core", "Abdomen", isSmall = true);
 
     fun label(lang: AppLanguage): String = if (lang == AppLanguage.ES) labelEs else labelEn
 
@@ -128,7 +129,9 @@ data class ExerciseEntity(
     val resistanceProfile: String = "BELL",
     val technicalLevel: Int = 1,
     /** Contraindicaciones separadas por coma (ej. "shoulder,lower_back"). */
-    val contraindications: String = ""
+    val contraindications: String = "",
+    /** Última variante de carga elegida por el usuario para este ejercicio/máquina. */
+    val lastLoadMode: String = ""
 ) {
     fun displayName(lang: AppLanguage): String = if (lang == AppLanguage.ES) nameEs else nameEn
     fun secondaryName(lang: AppLanguage): String = if (lang == AppLanguage.ES) nameEn else nameEs
@@ -327,7 +330,14 @@ data class UserPreferencesEntity(
     /** La próxima sesión se arranca como descarga (−50 % series) (WP8). */
     val deloadPending: Boolean = false,
     /** Día lógico en el que se descartó el diálogo de sesión salteada (WP3). */
-    val missedPromptDismissedEpochDay: Long = -1L
+    val missedPromptDismissedEpochDay: Long = -1L,
+    val defaultRestSeconds: Int = 90,
+    val defaultCablePlateKg: Double = 5.0,
+    val autoRirFailure: Boolean = true,
+    val recommendRirToFailure: Boolean = true,
+    val recommendSmallMuscleDropWeight: Boolean = true,
+    val weightModeMigrationPrompted: Boolean = false,
+    val trackingStartEpochDay: Long = 0L
 ) {
     fun isGymOpenOn(dayOfWeekIso: Int): Boolean =
         dayOfWeekIso in 1..7 && (openDaysMask and (1 shl (dayOfWeekIso - 1))) != 0
@@ -408,6 +418,63 @@ data class DayOverrideEntity(
     val overrideType: OverrideType,
     val routineId: Long? = null
 )
+
+enum class TagPolarity { NEGATIVE, POSITIVE, NEUTRAL }
+
+enum class SessionContextTag(
+    val labelEs: String,
+    val labelEn: String,
+    val polarity: TagPolarity
+) {
+    POOR_SLEEP("Dormí mal", "Slept poorly", TagPolarity.NEGATIVE),
+    PAIN_INJURY("Dolor / lesión", "Pain / injury", TagPolarity.NEGATIVE),
+    STRESS("Estrés", "Stressed", TagPolarity.NEGATIVE),
+    FASTED("Ayuno", "Fasted", TagPolarity.NEUTRAL),
+    CAFFEINE("Café / Pre-entreno", "Coffee / Pre-workout", TagPolarity.POSITIVE),
+    WELL_RESTED("Descansado / Buena energía", "Well rested / High energy", TagPolarity.POSITIVE);
+
+    fun label(lang: AppLanguage): String = if (lang == AppLanguage.ES) labelEs else labelEn
+
+    companion object {
+        private val aliases = mapOf(
+            "dormí mal" to POOR_SLEEP,
+            "slept poorly" to POOR_SLEEP,
+            "dolor articular" to PAIN_INJURY,
+            "joint pain" to PAIN_INJURY,
+            "dolor / lesión" to PAIN_INJURY,
+            "pain / injury" to PAIN_INJURY,
+            "estrés" to STRESS,
+            "stressed" to STRESS,
+            "ayuno" to FASTED,
+            "fasted" to FASTED,
+            "pre-entreno" to CAFFEINE,
+            "pre-workout" to CAFFEINE,
+            "café / pre-entreno" to CAFFEINE,
+            "coffee / pre-workout" to CAFFEINE,
+            "tomó café" to CAFFEINE,
+            "buena energía" to WELL_RESTED,
+            "high energy" to WELL_RESTED,
+            "descansado" to WELL_RESTED,
+            "descansado / buena energía" to WELL_RESTED,
+            "well rested / high energy" to WELL_RESTED
+        )
+
+        fun parseCsv(csv: String): List<SessionContextTag> {
+            if (csv.isBlank()) return emptyList()
+            val out = mutableListOf<SessionContextTag>()
+            for (raw in csv.split(',')) {
+                val token = raw.trim()
+                if (token.isEmpty()) continue
+                val matched = entries.firstOrNull { it.name.equals(token, ignoreCase = true) }
+                    ?: aliases[token.lowercase()]
+                if (matched != null && matched !in out) out.add(matched)
+            }
+            return out
+        }
+
+        fun toCsv(tags: Iterable<SessionContextTag>): String = tags.distinct().joinToString(",") { it.name }
+    }
+}
 
 @Entity(
     tableName = "session_notes",
