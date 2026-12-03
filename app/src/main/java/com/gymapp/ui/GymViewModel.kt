@@ -43,6 +43,8 @@ import com.gymapp.domain.MissedRoutineInfo
 import com.gymapp.domain.MuscleWeeklyVolume
 import com.gymapp.domain.OrderMemory
 import com.gymapp.domain.OrderSuggestion
+import com.gymapp.domain.SupersetEngine
+import java.util.UUID
 import com.gymapp.domain.ProgressionEngine
 import com.gymapp.domain.ProgressionInput
 import com.gymapp.domain.ProgressionTarget
@@ -637,6 +639,10 @@ class GymViewModel(
         updatePreferences { it.copy(defaultRestSeconds = seconds.coerceIn(30, 300)) }
     }
 
+    fun setSupersetRestSeconds(seconds: Int?) {
+        updatePreferences { it.copy(supersetRestSeconds = seconds?.coerceIn(30, 300)) }
+    }
+
     fun setAutoRirFailure(enabled: Boolean) {
         updatePreferences { it.copy(autoRirFailure = enabled) }
     }
@@ -990,7 +996,8 @@ class GymViewModel(
                             weightKg = prev?.weightKg ?: 0.0,
                             reps = prev?.reps ?: 0,
                             isWarmup = true,
-                            setType = SetType.WARMUP.name
+                            setType = SetType.WARMUP.name,
+                            supersetGroupId = item?.supersetGroupId
                         )
                     )
                 }
@@ -1003,7 +1010,8 @@ class GymViewModel(
                             weightKg = warmup.weightKg,
                             reps = warmup.reps,
                             isWarmup = true,
-                            setType = SetType.WARMUP.name
+                            setType = SetType.WARMUP.name,
+                            supersetGroupId = item?.supersetGroupId
                         )
                     )
                 }
@@ -1017,7 +1025,8 @@ class GymViewModel(
                             setNumber = ++setNumber,
                             weightKg = 0.0,
                             reps = 0,
-                            rir = item?.targetRir ?: defaultRir
+                            rir = item?.targetRir ?: defaultRir,
+                            supersetGroupId = item?.supersetGroupId
                         )
                     )
                 }
@@ -1100,6 +1109,7 @@ class GymViewModel(
         viewModelScope.launch {
             val workout = uiState.value.activeWorkout ?: return@launch
             val existing = uiState.value.activeSets.filter { it.exerciseId == exerciseId }
+            val existingGroupId = existing.firstNotNullOfOrNull { it.supersetGroupId }
             dao.insertSet(
                 WorkoutSetEntity(
                     workoutId = workout.id,
@@ -1109,7 +1119,8 @@ class GymViewModel(
                     reps = 0,
                     isWarmup = warmup,
                     setType = if (warmup) SetType.WARMUP.name else SetType.WORKING.name,
-                    rir = if (warmup) null else learnedRir()
+                    rir = if (warmup) null else learnedRir(),
+                    supersetGroupId = existingGroupId
                 )
             )
         }
@@ -1139,8 +1150,100 @@ class GymViewModel(
             }
         }
         if (nextCompleted && updated.isWorkingSet()) {
-            startRestTimer(restSecondsFor(set.exerciseId))
+            val step = SupersetEngine.nextStepAfterSet(
+                activeSets = uiState.value.activeSets,
+                completedSet = updated,
+                orderedExerciseIds = uiState.value.sessionOrder
+            )
+            if (step.shouldStartRest) {
+                val restSecs = if (updated.supersetGroupId != null) {
+                    uiState.value.preferences.effectiveSupersetRestSeconds()
+                } else {
+                    restSecondsFor(set.exerciseId)
+                }
+                startRestTimer(restSecs)
+            }
         }
+    }
+
+    /** Agrupa 2 o 3 ejercicios de la sesión en una superserie; agrega los que falten y opcionalmente guarda en rutina. */
+    fun createSuperset(exerciseIds: List<Long>, saveToRoutine: Boolean) {
+        val uniqueIds = exerciseIds.distinct().take(3)
+        if (uniqueIds.size < 2) return
+        viewModelScope.launch {
+            val workout = uiState.value.activeWorkout ?: return@launch
+            val groupId = "ss_${UUID.randomUUID().toString().take(8)}"
+            val existingSets = uiState.value.activeSets
+            val targetWorkingSets = uniqueIds
+                .mapNotNull { id -> existingSets.count { it.exerciseId == id && it.isWorkingSet() }.takeIf { it > 0 } }
+                .firstOrNull() ?: 3
+
+            val toUpdate = mutableListOf<WorkoutSetEntity>()
+            val toInsert = mutableListOf<WorkoutSetEntity>()
+            uniqueIds.forEach { exId ->
+                val exSets = existingSets.filter { it.exerciseId == exId }
+                if (exSets.isEmpty()) {
+                    for (i in 1..targetWorkingSets) {
+                        toInsert.add(
+                            WorkoutSetEntity(
+                                workoutId = workout.id,
+                                exerciseId = exId,
+                                setNumber = i,
+                                rir = learnedRir(),
+                                supersetGroupId = groupId
+                            )
+                        )
+                    }
+                } else {
+                    exSets.forEach { toUpdate.add(it.copy(supersetGroupId = groupId)) }
+                }
+            }
+            if (toUpdate.isNotEmpty()) dao.updateSets(toUpdate)
+            if (toInsert.isNotEmpty()) dao.insertSets(toInsert)
+
+            if (saveToRoutine && workout.routineId != null) {
+                saveSupersetToRoutine(workout.routineId, uniqueIds, groupId)
+            }
+        }
+    }
+
+    fun dissolveSuperset(groupId: String, saveToRoutine: Boolean) {
+        viewModelScope.launch {
+            val workout = uiState.value.activeWorkout ?: return@launch
+            val toUpdate = uiState.value.activeSets
+                .filter { it.supersetGroupId == groupId }
+                .map { it.copy(supersetGroupId = null) }
+            if (toUpdate.isNotEmpty()) dao.updateSets(toUpdate)
+
+            if (saveToRoutine && workout.routineId != null) {
+                val routine = uiState.value.routines.firstOrNull { it.routine.id == workout.routineId }
+                    ?: return@launch
+                val updatedItems = routine.items.map { item ->
+                    if (item.supersetGroupId == groupId) item.copy(supersetGroupId = null) else item
+                }
+                dao.replaceRoutineExercises(routine.routine.id, updatedItems)
+            }
+        }
+    }
+
+    private suspend fun saveSupersetToRoutine(routineId: Long, exerciseIds: List<Long>, groupId: String) {
+        val routine = uiState.value.routines.firstOrNull { it.routine.id == routineId } ?: return
+        val existingIds = routine.items.map { it.exerciseId }.toSet()
+        val updated = routine.items.map { item ->
+            if (item.exerciseId in exerciseIds) item.copy(supersetGroupId = groupId) else item
+        }.toMutableList()
+        var nextSort = (updated.maxOfOrNull { it.sortOrder } ?: -1) + 1
+        exerciseIds.filter { it !in existingIds }.forEach { exId ->
+            updated.add(
+                RoutineExerciseEntity(
+                    routineId = routineId,
+                    exerciseId = exId,
+                    sortOrder = nextSort++,
+                    supersetGroupId = groupId
+                )
+            )
+        }
+        dao.replaceRoutineExercises(routineId, updated)
     }
 
     private fun restSecondsFor(exerciseId: Long): Int {

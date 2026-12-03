@@ -109,7 +109,8 @@ fun RoutineBuilderScreen(
                     restSeconds = item.restSeconds,
                     targetRir = item.targetRir,
                     muscleBlockOrder = item.muscleBlockOrder,
-                    warmupSets = item.warmupSets
+                    warmupSets = item.warmupSets,
+                    supersetGroupId = item.supersetGroupId
                 )
             }
         )

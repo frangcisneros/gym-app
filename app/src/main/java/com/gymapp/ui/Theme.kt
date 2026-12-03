@@ -19,6 +19,7 @@ object GymColors {
     val CompletedGreen = Color(0xFF3FB950)
     val WarmupAmber = Color(0xFFD29922)
     val FeederTeal = Color(0xFF39C5CF)
+    val SupersetViolet = Color(0xFFA371F7)
     val DangerRed = Color(0xFFF85149)
     val TextPrimary = Color(0xFFF0F6FC)
     val TextSecondary = Color(0xFF8B949E)

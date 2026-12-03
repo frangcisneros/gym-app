@@ -433,6 +433,9 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            SettingsSectionHeader(if (isEs) "General" else "General")
+        }
+        item {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -457,10 +460,13 @@ fun SettingsScreen(
         }
 
         item {
+            SettingsSectionHeader(if (isEs) "Entrenamiento" else "Training")
+        }
+        item {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = if (isEs) "Entrenamiento" else "Training",
+                        text = if (isEs) "Asistencia en sesión" else "In-session assistance",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -549,6 +555,51 @@ fun SettingsScreen(
         }
 
         item {
+            SettingsSectionHeader(if (isEs) "Descanso" else "Rest")
+        }
+        item {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EquipmentStepper(
+                        label = if (isEs) "Descanso por defecto (s)" else "Default rest (s)",
+                        value = state.preferences.defaultRestSeconds.toDouble(),
+                        step = 15.0,
+                        min = 30.0,
+                        max = 300.0,
+                        onChange = { viewModel.setDefaultRestSeconds(it.toInt()) }
+                    )
+                    SettingsSwitchRow(
+                        title = if (isEs) "Superseries: usar descanso predeterminado" else "Supersets: use default rest",
+                        subtitle = if (isEs) {
+                            "Al terminar una ronda de superserie, usa ${state.preferences.defaultRestSeconds} s."
+                        } else {
+                            "At the end of a superset round, uses ${state.preferences.defaultRestSeconds} s."
+                        },
+                        checked = state.preferences.supersetRestSeconds == null,
+                        onCheckedChange = { useDefault ->
+                            viewModel.setSupersetRestSeconds(
+                                if (useDefault) null else state.preferences.defaultRestSeconds
+                            )
+                        }
+                    )
+                    if (state.preferences.supersetRestSeconds != null) {
+                        EquipmentStepper(
+                            label = if (isEs) "Descanso en superseries (s)" else "Superset rest (s)",
+                            value = state.preferences.effectiveSupersetRestSeconds().toDouble(),
+                            step = 15.0,
+                            min = 30.0,
+                            max = 300.0,
+                            onChange = { viewModel.setSupersetRestSeconds(it.toInt()) }
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsSectionHeader(if (isEs) "Equipamiento y cargas" else "Equipment & loads")
+        }
+        item {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -605,16 +656,12 @@ fun SettingsScreen(
                         max = 25.0,
                         onChange = { viewModel.setDefaultCablePlateKg(it) }
                     )
-                    EquipmentStepper(
-                        label = if (isEs) "Descanso por defecto (s)" else "Default rest (s)",
-                        value = state.preferences.defaultRestSeconds.toDouble(),
-                        step = 15.0,
-                        min = 30.0,
-                        max = 300.0,
-                        onChange = { viewModel.setDefaultRestSeconds(it.toInt()) }
-                    )
                 }
             }
+        }
+
+        item {
+            SettingsSectionHeader(if (isEs) "Datos y proyecto" else "Data & project")
         }
 
         item {
@@ -799,6 +846,17 @@ fun SettingsScreen(
             }
         )
     }
+}
+
+@Composable
+private fun SettingsSectionHeader(title: String) {
+    Text(
+        text = title.uppercase(),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+    )
 }
 
 @Composable

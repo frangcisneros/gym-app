@@ -60,6 +60,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
@@ -109,6 +110,8 @@ import com.gymapp.domain.ExerciseComparison
 import com.gymapp.domain.LoadVariant
 import com.gymapp.domain.ProgressionTarget
 import com.gymapp.domain.SubstitutionAdvice
+import com.gymapp.domain.SupersetEngine
+import com.gymapp.domain.SupersetSuggestion
 import com.gymapp.domain.VolumeCalculator
 import com.gymapp.domain.VolumeFunFacts
 import com.gymapp.domain.WorkoutMath
@@ -262,6 +265,7 @@ private fun ActiveWorkoutView(
     var showFinishDialog by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
     var showWorkoutCharts by remember { mutableStateOf(false) }
+    var showSupersetDialog by remember { mutableStateOf(false) }
     var showFeedback by remember { mutableStateOf(false) }
     var detailExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
     var replaceTargetExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
@@ -270,6 +274,7 @@ private fun ActiveWorkoutView(
     var focusedSetIndex by remember(workout.id) { mutableStateOf(0) }
     // Avance pendiente: mientras corre el descanso la card muestra sólo el timer.
     var pendingRestNextIndex by remember(workout.id) { mutableStateOf<Int?>(null) }
+    var pendingRestNextExerciseId by remember(workout.id) { mutableStateOf<Long?>(null) }
     var restWasRunning by remember(workout.id) { mutableStateOf(false) }
 
     val lang = state.language
@@ -290,6 +295,11 @@ private fun ActiveWorkoutView(
     val focusedSets = groupedSets[focusedId].orEmpty()
     val focusedExercise = focusedId?.let { state.exerciseMap[it] }
     val safeSetIndex = focusedSetIndex.coerceIn(0, focusedSets.lastIndex.coerceAtLeast(0))
+    val focusedSupersetGroupId = focusedSets.firstNotNullOfOrNull { it.supersetGroupId }
+    val supersetPartnerIds = remember(focusedSupersetGroupId, orderedIds, groupedSets) {
+        if (focusedSupersetGroupId == null) emptyList()
+        else orderedIds.filter { id -> groupedSets[id].orEmpty().any { it.supersetGroupId == focusedSupersetGroupId } }
+    }
 
     // WP10: notificación de descanso con cronómetro y acciones.
     val context = LocalContext.current
@@ -312,15 +322,22 @@ private fun ActiveWorkoutView(
             .takeIf { it >= 0 }
             ?: focusedSets.lastIndex.coerceAtLeast(0)
         pendingRestNextIndex = null
+        pendingRestNextExerciseId = null
         restWasRunning = false
     }
 
-    // Al terminar (o saltar) el descanso, pasa a la serie que seguía.
-    LaunchedEffect(state.restRemainingSeconds, pendingRestNextIndex) {
+    // Al terminar (o saltar) el descanso, pasa a la serie o ejercicio que seguía.
+    LaunchedEffect(state.restRemainingSeconds, pendingRestNextIndex, pendingRestNextExerciseId) {
         if (state.restRemainingSeconds > 0) {
             restWasRunning = true
-        } else if (restWasRunning && pendingRestNextIndex != null) {
-            focusedSetIndex = pendingRestNextIndex!!
+        } else if (restWasRunning && (pendingRestNextExerciseId != null || pendingRestNextIndex != null)) {
+            val nextEx = pendingRestNextExerciseId
+            if (nextEx != null && nextEx != focusedId) {
+                focusedExerciseId = nextEx
+            } else if (pendingRestNextIndex != null) {
+                focusedSetIndex = pendingRestNextIndex!!
+            }
+            pendingRestNextExerciseId = null
             pendingRestNextIndex = null
             restWasRunning = false
         }
@@ -369,20 +386,45 @@ private fun ActiveWorkoutView(
                 }
             }
 
-            // Continuous muscle volume chips
-            if (sessionVol.byMuscle.isNotEmpty()) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(sessionVol.byMuscle.values.sortedByDescending { it.effectiveSets }) { m ->
-                        Surface(
-                            color = GymColors.SurfaceVariant,
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                "${m.muscle.label(lang)}: ${WorkoutMath.formatWeight(m.effectiveSets)}s",
-                                fontSize = 11.sp,
-                                color = GymColors.TextPrimary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+            // Continuous muscle volume chips + superset action
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (orderedIds.isNotEmpty()) {
+                    Surface(
+                        onClick = { showSupersetDialog = true },
+                        color = GymColors.SupersetViolet.copy(alpha = 0.16f),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, GymColors.SupersetViolet.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = if (isEs) "⚡ Superserie" else "⚡ Superset",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = GymColors.SupersetViolet,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                if (sessionVol.byMuscle.isNotEmpty()) {
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(sessionVol.byMuscle.values.sortedByDescending { it.effectiveSets }) { m ->
+                            Surface(
+                                color = GymColors.SurfaceVariant,
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    "${m.muscle.label(lang)}: ${WorkoutMath.formatWeight(m.effectiveSets)}s",
+                                    fontSize = 11.sp,
+                                    color = GymColors.TextPrimary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -439,11 +481,17 @@ private fun ActiveWorkoutView(
                     onAdjustRest = { viewModel.adjustRestTimer(it) },
                     onSkipRest = {
                         viewModel.skipRestTimer()
-                        val target = pendingRestNextIndex
-                            ?: (safeSetIndex + 1).takeIf {
-                                it < focusedSets.size && focusedSets.getOrNull(safeSetIndex)?.isCompleted == true
-                            }
-                        if (target != null) focusedSetIndex = target
+                        val nextEx = pendingRestNextExerciseId
+                        if (nextEx != null && nextEx != focusedId) {
+                            focusedExerciseId = nextEx
+                        } else {
+                            val target = pendingRestNextIndex
+                                ?: (safeSetIndex + 1).takeIf {
+                                    it < focusedSets.size && focusedSets.getOrNull(safeSetIndex)?.isCompleted == true
+                                }
+                            if (target != null) focusedSetIndex = target
+                        }
+                        pendingRestNextExerciseId = null
                         pendingRestNextIndex = null
                         restWasRunning = false
                     },
@@ -514,7 +562,18 @@ private fun ActiveWorkoutView(
                         viewModel.completeSetInMode(effectiveSet)
                         if (!wasCompleted) {
                             val isFreeWorkout = state.activeWorkout?.routineId == null
-                            if (state.warmupMode) {
+                            val ssStep = if (!state.warmupMode && effectiveSet.isWorkingSet() && effectiveSet.supersetGroupId != null) {
+                                SupersetEngine.nextStepAfterSet(state.activeSets, effectiveSet.copy(isCompleted = true), orderedIds)
+                            } else null
+
+                            if (ssStep != null && !ssStep.shouldStartRest && ssStep.nextExerciseId != null) {
+                                // Sigue la misma ronda de superserie: salta sin descanso al otro ejercicio.
+                                focusedExerciseId = ssStep.nextExerciseId
+                            } else if (ssStep != null && ssStep.shouldStartRest && ssStep.nextExerciseId != null) {
+                                if (state.preferences.autoAdvanceOnComplete) {
+                                    pendingRestNextExerciseId = ssStep.nextExerciseId
+                                }
+                            } else if (state.warmupMode) {
                                 // Sigue en calentamiento: el próximo set también es calentamiento.
                                 if (safeSetIndex < focusedSets.lastIndex) {
                                     viewModel.markSetWarmup(focusedSets[safeSetIndex + 1], true)
@@ -560,6 +619,18 @@ private fun ActiveWorkoutView(
                     onSelectLoadMode = { mode -> focusedId?.let { viewModel.setExerciseLoadMode(it, mode) } },
                     onEditRm = { rmEditSet = it },
                     onDeleteSet = { viewModel.deleteSet(it) },
+                    supersetGroupId = focusedSupersetGroupId,
+                    supersetPartnerIds = supersetPartnerIds,
+                    supersetRestSeconds = state.preferences.effectiveSupersetRestSeconds(),
+                    onFocusSupersetPartner = { partnerId ->
+                        focusedExerciseId = partnerId
+                        pendingRestNextIndex = null
+                        pendingRestNextExerciseId = null
+                        restWasRunning = false
+                    },
+                    onDissolveSuperset = { groupId ->
+                        viewModel.dissolveSuperset(groupId, saveToRoutine = state.activeWorkout?.routineId != null)
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
@@ -691,6 +762,43 @@ private fun ActiveWorkoutView(
         )
     }
 
+    if (showSupersetDialog) {
+        val activeExercises = orderedIds.mapNotNull { state.exerciseMap[it] }
+        val standaloneExercises = orderedIds.mapNotNull { id ->
+            val sets = groupedSets[id].orEmpty()
+            if (sets.any { !it.supersetGroupId.isNullOrBlank() }) null else state.exerciseMap[id]
+        }
+        val history = remember(state.completedWorkouts, orderedIds) {
+            SupersetEngine.historicalSupersets(state.completedWorkouts, orderedIds.toSet())
+        }
+        val recommended = remember(standaloneExercises, state.exercises, history) {
+            SupersetEngine.recommendedSupersets(
+                activeStandaloneExercises = standaloneExercises,
+                allExercises = state.exercises,
+                historicalKeys = history.map { it.exerciseIds.toSet() }.toSet()
+            )
+        }
+        SupersetBuilderDialog(
+            isEs = isEs,
+            lang = lang,
+            canSaveToRoutine = workout.routineId != null,
+            activeExercises = activeExercises,
+            allExercises = state.exercises,
+            exerciseMap = state.exerciseMap,
+            historySuggestions = history,
+            recommendedSuggestions = recommended,
+            defaultRestSeconds = state.preferences.defaultRestSeconds,
+            customSupersetRestSeconds = state.preferences.supersetRestSeconds,
+            onChangeSupersetRest = { viewModel.setSupersetRestSeconds(it) },
+            onConfirm = { selectedIds, saveToRoutine ->
+                viewModel.createSuperset(selectedIds, saveToRoutine)
+                focusedExerciseId = selectedIds.firstOrNull()
+                showSupersetDialog = false
+            },
+            onDismiss = { showSupersetDialog = false }
+        )
+    }
+
     plateTargetKg?.let { initialKg ->
         PlateCalculatorDialog(
             isEs = isEs,
@@ -781,6 +889,11 @@ private fun FocusedExerciseCard(
     cablePlateKg: Double = 5.0,
     recommendSmallMuscleDrop: Boolean = true,
     onSelectLoadMode: (LoadVariant) -> Unit = {},
+    supersetGroupId: String? = null,
+    supersetPartnerIds: List<Long> = emptyList(),
+    supersetRestSeconds: Int = 90,
+    onFocusSupersetPartner: (Long) -> Unit = {},
+    onDissolveSuperset: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isEs = lang == AppLanguage.ES
@@ -828,15 +941,75 @@ private fun FocusedExerciseCard(
     } ?: "-"
     val prevSessionReps = prevSession?.takeIf { it.reps > 0 }?.reps?.toString() ?: "-"
 
+    val isSuperset = supersetGroupId != null && supersetPartnerIds.size >= 2
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = if (exerciseFinished) GymColors.CompletedGreen.copy(alpha = 0.10f) else GymColors.Surface
+            containerColor = when {
+                exerciseFinished -> GymColors.CompletedGreen.copy(alpha = 0.10f)
+                isSuperset -> GymColors.SupersetViolet.copy(alpha = 0.06f)
+                else -> GymColors.Surface
+            }
         ),
-        border = BorderStroke(2.dp, if (exerciseFinished) GymColors.CompletedGreen else GymColors.Primary),
+        border = BorderStroke(
+            2.dp,
+            when {
+                exerciseFinished -> GymColors.CompletedGreen
+                isSuperset -> GymColors.SupersetViolet
+                else -> GymColors.Primary
+            }
+        ),
         shape = RoundedCornerShape(16.dp),
         modifier = modifier
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            if (isSuperset && supersetGroupId != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(GymColors.SupersetViolet.copy(alpha = 0.16f))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (isEs) "SUPERSERIE • ${supersetRestSeconds}s" else "SUPERSET • ${supersetRestSeconds}s",
+                        color = GymColors.SupersetViolet,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        items(supersetPartnerIds) { pid ->
+                            val selected = pid == exerciseId
+                            Surface(
+                                onClick = { if (!selected) onFocusSupersetPartner(pid) },
+                                color = if (selected) GymColors.SupersetViolet else GymColors.SurfaceVariant,
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = exerciseMap[pid]?.displayName(lang) ?: "#$pid",
+                                    fontSize = 10.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) Color.White else GymColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = if (isEs) "Separar superserie" else "Split superset",
+                        tint = GymColors.SupersetViolet,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable { onDissolveSuperset(supersetGroupId) }
+                    )
+                }
+            }
             BoxWithConstraints(modifier = Modifier.weight(1f)) {
                 val restingNow = restRemaining > 0
                 val roomy = maxHeight > 560.dp
@@ -1680,6 +1853,7 @@ private fun ExerciseCarousel(
                 val isCurrent = exerciseId == currentExerciseId
                 val workingSets = sets.filter { it.isWorkingSet() }
                 val isCompleted = workingSets.isNotEmpty() && workingSets.all { it.isCompleted }
+                val isSuperset = sets.any { !it.supersetGroupId.isNullOrBlank() }
                 val hasWarning = warningByExercise[exerciseId] == true
                 Card(
                     modifier = Modifier
@@ -1688,14 +1862,20 @@ private fun ExerciseCarousel(
                         .clickable { onFocus(exerciseId) },
                     colors = CardDefaults.cardColors(
                         containerColor = when {
+                            isFocused && isSuperset -> GymColors.SupersetViolet.copy(alpha = 0.22f)
                             isFocused -> GymColors.Primary.copy(alpha = 0.18f)
                             isCompleted -> GymColors.CompletedGreen.copy(alpha = 0.12f)
+                            isSuperset -> GymColors.SupersetViolet.copy(alpha = 0.10f)
                             else -> GymColors.Surface
                         }
                     ),
                     border = BorderStroke(
-                        if (isFocused) 2.dp else 1.dp,
-                        if (isFocused) GymColors.Primary else GymColors.Border
+                        if (isFocused || isSuperset) 2.dp else 1.dp,
+                        when {
+                            isSuperset -> GymColors.SupersetViolet
+                            isFocused -> GymColors.Primary
+                            else -> GymColors.Border
+                        }
                     ),
                     shape = RoundedCornerShape(12.dp)
                 ) {
@@ -1711,19 +1891,29 @@ private fun ExerciseCarousel(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ExerciseGifThumb(gifAsset = exercise?.gifAsset ?: "", size = 28.dp)
-                            when {
-                                isCompleted -> Icon(
-                                    Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = GymColors.CompletedGreen,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                hasWarning -> Icon(
-                                    Icons.Default.Warning,
-                                    contentDescription = null,
-                                    tint = GymColors.WarmupAmber,
-                                    modifier = Modifier.size(13.dp)
-                                )
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (isSuperset) {
+                                    Text(
+                                        text = "SS",
+                                        color = GymColors.SupersetViolet,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                when {
+                                    isCompleted -> Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = GymColors.CompletedGreen,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    hasWarning -> Icon(
+                                        Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = GymColors.WarmupAmber,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
                             }
                         }
                         Text(
@@ -2231,4 +2421,236 @@ private fun FinishWorkoutDialog(
             TextButton(onClick = onDismiss) { Text(if (isEs) "Seguir" else "Keep Lifting") }
         }
     )
+}
+
+@Composable
+private fun SupersetBuilderDialog(
+    isEs: Boolean,
+    lang: AppLanguage,
+    canSaveToRoutine: Boolean,
+    activeExercises: List<ExerciseEntity>,
+    allExercises: List<ExerciseEntity>,
+    exerciseMap: Map<Long, ExerciseEntity>,
+    historySuggestions: List<SupersetSuggestion>,
+    recommendedSuggestions: List<SupersetSuggestion>,
+    defaultRestSeconds: Int,
+    customSupersetRestSeconds: Int?,
+    onChangeSupersetRest: (Int?) -> Unit,
+    onConfirm: (List<Long>, Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val selectedIds = remember { mutableStateListOf<Long>() }
+    var saveToRoutine by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val activeIdSet = remember(activeExercises) { activeExercises.map { it.id }.toSet() }
+    val extraCandidates = remember(allExercises, activeIdSet, searchQuery) {
+        if (searchQuery.isBlank()) emptyList()
+        else allExercises.filter { it.id !in activeIdSet && it.matchesQuery(searchQuery) }.take(6)
+    }
+    val effectiveRest = (customSupersetRestSeconds ?: defaultRestSeconds).coerceIn(30, 300)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (isEs) "Crear superserie (2–3)" else "Create superset (2–3)",
+                color = GymColors.SupersetViolet,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 440.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (canSaveToRoutine) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { saveToRoutine = !saveToRoutine },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = saveToRoutine, onCheckedChange = { saveToRoutine = it })
+                        Text(
+                            text = if (isEs) "Guardar siempre en esta rutina" else "Save permanently in this routine",
+                            fontSize = 13.sp,
+                            color = GymColors.TextPrimary
+                        )
+                    }
+                }
+
+                // Descanso de superserie rápido
+                Surface(color = GymColors.SurfaceVariant, shape = RoundedCornerShape(10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (isEs) "Descanso al final de ronda" else "Rest after round",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = GymColors.TextPrimary
+                            )
+                            Text(
+                                text = if (customSupersetRestSeconds == null) {
+                                    if (isEs) "Predeterminado (${effectiveRest}s)" else "Default (${effectiveRest}s)"
+                                } else {
+                                    if (isEs) "Personalizado (${effectiveRest}s)" else "Custom (${effectiveRest}s)"
+                                },
+                                fontSize = 11.sp,
+                                color = GymColors.TextSecondary
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { onChangeSupersetRest((effectiveRest - 15).coerceAtLeast(30)) }) {
+                                Text("-15s", fontSize = 11.sp)
+                            }
+                            TextButton(onClick = { onChangeSupersetRest((effectiveRest + 15).coerceAtMost(300)) }) {
+                                Text("+15s", fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+
+                if (historySuggestions.isNotEmpty()) {
+                    Text(
+                        text = if (isEs) "Tus superseries anteriores" else "Your past supersets",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = GymColors.SupersetViolet
+                    )
+                    historySuggestions.take(3).forEach { sug ->
+                        SupersetSuggestionRow(
+                            suggestion = sug,
+                            exerciseMap = exerciseMap,
+                            lang = lang,
+                            isEs = isEs,
+                            onClick = { onConfirm(sug.exerciseIds, saveToRoutine) }
+                        )
+                    }
+                }
+
+                if (recommendedSuggestions.isNotEmpty()) {
+                    Text(
+                        text = if (isEs) "Recomendadas para tu rutina" else "Recommended for your routine",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = GymColors.Primary
+                    )
+                    recommendedSuggestions.take(3).forEach { sug ->
+                        SupersetSuggestionRow(
+                            suggestion = sug,
+                            exerciseMap = exerciseMap,
+                            lang = lang,
+                            isEs = isEs,
+                            onClick = { onConfirm(sug.exerciseIds, saveToRoutine) }
+                        )
+                    }
+                }
+
+                Text(
+                    text = if (isEs) "Mezclar ejercicios (${selectedIds.size}/3)" else "Mix exercises (${selectedIds.size}/3)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = GymColors.TextPrimary
+                )
+                activeExercises.forEach { ex ->
+                    val checked = ex.id in selectedIds
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (checked) selectedIds.remove(ex.id)
+                                else if (selectedIds.size < 3) selectedIds.add(ex.id)
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = {
+                                if (checked) selectedIds.remove(ex.id)
+                                else if (selectedIds.size < 3) selectedIds.add(ex.id)
+                            }
+                        )
+                        Text(ex.displayName(lang), fontSize = 13.sp, color = GymColors.TextPrimary)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text(if (isEs) "Sumar otro ejercicio del catálogo..." else "Add another catalog exercise...", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                extraCandidates.forEach { ex ->
+                    val checked = ex.id in selectedIds
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (checked) selectedIds.remove(ex.id)
+                                else if (selectedIds.size < 3) selectedIds.add(ex.id)
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = {
+                                if (checked) selectedIds.remove(ex.id)
+                                else if (selectedIds.size < 3) selectedIds.add(ex.id)
+                            }
+                        )
+                        Text("${ex.displayName(lang)} (+)", fontSize = 13.sp, color = GymColors.FeederTeal)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selectedIds.size >= 2,
+                onClick = { onConfirm(selectedIds.toList(), saveToRoutine) },
+                colors = ButtonDefaults.buttonColors(containerColor = GymColors.SupersetViolet)
+            ) {
+                Text(if (isEs) "Unir superserie" else "Create superset", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(if (isEs) "Cancelar" else "Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun SupersetSuggestionRow(
+    suggestion: SupersetSuggestion,
+    exerciseMap: Map<Long, ExerciseEntity>,
+    lang: AppLanguage,
+    isEs: Boolean,
+    onClick: () -> Unit
+) {
+    val names = suggestion.exerciseIds.joinToString(" + ") { exerciseMap[it]?.displayName(lang) ?: "#$it" }
+    Surface(
+        onClick = onClick,
+        color = GymColors.SupersetViolet.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, GymColors.SupersetViolet.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(names, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = GymColors.TextPrimary)
+            Text(
+                text = if (isEs) suggestion.reasonEs else suggestion.reasonEn,
+                fontSize = 11.sp,
+                color = GymColors.SupersetViolet
+            )
+        }
+    }
 }

@@ -201,7 +201,9 @@ data class RoutineExerciseEntity(
     val targetRir: Int? = null,
     val muscleBlockOrder: Int = 0,
     /** Series de calentamiento planificadas para este ejercicio (no cuentan como series efectivas). */
-    val warmupSets: Int = 0
+    val warmupSets: Int = 0,
+    /** Identificador compartido para agrupar ejercicios en superserie. */
+    val supersetGroupId: String? = null
 )
 
 @Entity(
@@ -252,7 +254,9 @@ data class WorkoutSetEntity(
     val manualRmKg: Double? = null,
     val replacedFromExerciseId: Long? = null,
     /** Momento en que se marcó la serie; define el orden real de los ejercicios en la sesión. */
-    val completedAt: Long? = null
+    val completedAt: Long? = null,
+    /** Identificador compartido si esta serie se hizo en superserie. */
+    val supersetGroupId: String? = null
 ) {
     fun effectiveSetType(): SetType {
         if (isWarmup) return SetType.WARMUP
@@ -337,8 +341,11 @@ data class UserPreferencesEntity(
     val recommendRirToFailure: Boolean = true,
     val recommendSmallMuscleDropWeight: Boolean = true,
     val weightModeMigrationPrompted: Boolean = false,
-    val trackingStartEpochDay: Long = 0L
+    val trackingStartEpochDay: Long = 0L,
+    /** Descanso al final de una ronda de superserie; null = usa defaultRestSeconds. */
+    val supersetRestSeconds: Int? = null
 ) {
+    fun effectiveSupersetRestSeconds(): Int = (supersetRestSeconds ?: defaultRestSeconds).coerceIn(30, 300)
     fun isGymOpenOn(dayOfWeekIso: Int): Boolean =
         dayOfWeekIso in 1..7 && (openDaysMask and (1 shl (dayOfWeekIso - 1))) != 0
 

@@ -59,7 +59,8 @@ data class ProgressPoint(
     val orderChanged: Boolean = false,
     val contextTags: List<SessionContextTag> = emptyList(),
     val isOutlier: Boolean = false,
-    val outlierExplained: Boolean = false
+    val outlierExplained: Boolean = false,
+    val inSuperset: Boolean = false
 )
 
 fun exerciseIdsWithWeightData(workouts: List<WorkoutWithSets>): List<Long> =
@@ -109,7 +110,8 @@ fun progressPointsFor(
                     rirAdjustedRmKg = rirAdj,
                     orderIndex = order,
                     orderChanged = orderChanged,
-                    contextTags = tags
+                    contextTags = tags,
+                    inSuperset = valid.any { !it.supersetGroupId.isNullOrBlank() }
                 )
             }
         }
@@ -139,10 +141,14 @@ fun ExerciseProgressChart(
     }
 
     var excludeOutliers by remember { mutableStateOf(false) }
+    var hideSupersets by remember { mutableStateOf(false) }
     var selectedIdx by remember(points) { mutableStateOf<Int?>(null) }
     val hasOutliers = points.any { it.isOutlier || it.contextTags.isNotEmpty() || it.orderChanged }
-    val visiblePoints = remember(points, excludeOutliers) {
-        if (excludeOutliers) points.filterNot { it.isOutlier }.ifEmpty { points } else points
+    val hasSupersets = points.any { it.inSuperset }
+    val visiblePoints = remember(points, excludeOutliers, hideSupersets) {
+        points
+            .filter { (!excludeOutliers || !it.isOutlier) && (!hideSupersets || !it.inSuperset) }
+            .ifEmpty { points }
     }
     val weightedAvgRm = remember(visiblePoints) {
         var sumW = 0.0
@@ -180,20 +186,43 @@ fun ExerciseProgressChart(
                 fontWeight = FontWeight.SemiBold
             )
         }
-        if (hasOutliers) {
-            FilterChip(
-                selected = excludeOutliers,
-                onClick = {
-                    excludeOutliers = !excludeOutliers
-                    selectedIdx = null
-                },
-                label = {
-                    Text(
-                        if (isEs) "Excluir casos borde / outliers" else "Exclude edge cases / outliers",
-                        fontSize = 11.sp
-                    )
+        if (hasOutliers || hasSupersets) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (hasOutliers) {
+                    item {
+                        FilterChip(
+                            selected = excludeOutliers,
+                            onClick = {
+                                excludeOutliers = !excludeOutliers
+                                selectedIdx = null
+                            },
+                            label = {
+                                Text(
+                                    if (isEs) "Excluir casos borde / outliers" else "Exclude edge cases / outliers",
+                                    fontSize = 11.sp
+                                )
+                            }
+                        )
+                    }
                 }
-            )
+                if (hasSupersets) {
+                    item {
+                        FilterChip(
+                            selected = hideSupersets,
+                            onClick = {
+                                hideSupersets = !hideSupersets
+                                selectedIdx = null
+                            },
+                            label = {
+                                Text(
+                                    if (isEs) "Ocultar superseries" else "Hide supersets",
+                                    fontSize = 11.sp
+                                )
+                            }
+                        )
+                    }
+                }
+            }
         }
         Canvas(
             modifier = Modifier
@@ -258,12 +287,21 @@ fun ExerciseProgressChart(
             }
             visiblePoints.forEachIndexed { index, point ->
                 val x = xFor(index)
-                val dotColor = if (point.isOutlier || point.outlierExplained) outlierColor else rmColor
+                val dotColor = when {
+                    point.inSuperset -> GymColors.SupersetViolet
+                    point.isOutlier || point.outlierExplained -> outlierColor
+                    else -> rmColor
+                }
+                val wDotColor = when {
+                    point.inSuperset -> GymColors.SupersetViolet
+                    point.isOutlier || point.outlierExplained -> outlierColor
+                    else -> weightColor
+                }
                 drawCircle(color = GymColors.Surface, radius = 4.5.dp.toPx(), center = Offset(x, yFor(point.rirAdjustedRmKg)))
                 drawCircle(color = dotColor, radius = 3.dp.toPx(), center = Offset(x, yFor(point.rirAdjustedRmKg)))
                 drawCircle(color = GymColors.Surface, radius = 5.dp.toPx(), center = Offset(x, yFor(point.maxWeightKg)))
                 drawCircle(
-                    color = if (point.isOutlier || point.outlierExplained) outlierColor else weightColor,
+                    color = wDotColor,
                     radius = 3.5.dp.toPx(),
                     center = Offset(x, yFor(point.maxWeightKg))
                 )
@@ -285,11 +323,16 @@ fun ExerciseProgressChart(
                             color = GymColors.TextPrimary
                         )
                         val orderTxt = if (pt.orderChanged) (if (isEs) "Orden #${pt.orderIndex} (cambió)" else "Order #${pt.orderIndex} (changed)") else (if (isEs) "Orden #${pt.orderIndex}" else "Order #${pt.orderIndex}")
+                        val ssTxt = if (pt.inSuperset) (if (isEs) "Superserie" else "Superset") else null
                         val tagsTxt = pt.contextTags.joinToString(", ") { it.label(if (isEs) AppLanguage.ES else AppLanguage.EN) }
                         Text(
-                            listOfNotNull(rirTxt, orderTxt, tagsTxt.takeIf { it.isNotBlank() }).joinToString(" • "),
+                            listOfNotNull(rirTxt, orderTxt, ssTxt, tagsTxt.takeIf { it.isNotBlank() }).joinToString(" • "),
                             fontSize = 11.sp,
-                            color = if (pt.isOutlier) outlierColor else GymColors.TextSecondary
+                            color = when {
+                                pt.inSuperset -> GymColors.SupersetViolet
+                                pt.isOutlier -> outlierColor
+                                else -> GymColors.TextSecondary
+                            }
                         )
                     }
                 }
