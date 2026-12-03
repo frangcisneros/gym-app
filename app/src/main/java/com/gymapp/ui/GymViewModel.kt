@@ -87,6 +87,16 @@ data class FreeWorkoutSavePrompt(
     val items: List<RoutineDraftItem>
 )
 
+/** Rutina modificada durante la sesión: ofrece actualizar la rutina original o dejarla igual. */
+data class RoutineUpdatePrompt(
+    val routineId: Long,
+    val routineTitle: String,
+    val exercises: List<Pair<Long, Int>>,
+    val addedCount: Int,
+    val removedCount: Int,
+    val reordered: Boolean
+)
+
 data class GymUiState(
     val language: AppLanguage = AppLanguage.ES,
     val preferences: UserPreferencesEntity = UserPreferencesEntity(),
@@ -137,7 +147,9 @@ data class GymUiState(
     /** Modo calentamiento: las series que se hagan ahora se cargan como calentamiento. */
     val warmupMode: Boolean = false,
     /** Si terminó un entreno libre, se ofrece guardarlo como rutina. */
-    val freeWorkoutSavePrompt: FreeWorkoutSavePrompt? = null
+    val freeWorkoutSavePrompt: FreeWorkoutSavePrompt? = null,
+    /** Si modificó una rutina durante la sesión, se ofrece actualizarla. */
+    val routineUpdatePrompt: RoutineUpdatePrompt? = null
 )
 
 class GymViewModel(
@@ -156,6 +168,7 @@ class GymViewModel(
     private val _orderSuggestion = MutableStateFlow<OrderSuggestion?>(null)
     private val _warmupMode = MutableStateFlow(false)
     private val _freeWorkoutSavePrompt = MutableStateFlow<FreeWorkoutSavePrompt?>(null)
+    private val _routineUpdatePrompt = MutableStateFlow<RoutineUpdatePrompt?>(null)
     private val _pendingPreWorkoutCheckIn = MutableStateFlow(false)
     private var restJob: Job? = null
     private var restNetAdjustmentInSession = 0
@@ -267,9 +280,10 @@ class GymViewModel(
             _orderSuggestion,
             _warmupMode,
             _freeWorkoutSavePrompt,
-            _pendingPreWorkoutCheckIn
-        ) { orderSuggestion, warmupMode, freeWorkoutPrompt, checkIn ->
-            listOf<Any?>(orderSuggestion, warmupMode, freeWorkoutPrompt, checkIn)
+            _pendingPreWorkoutCheckIn,
+            _routineUpdatePrompt
+        ) { orderSuggestion, warmupMode, freeWorkoutPrompt, checkIn, routineUpdatePrompt ->
+            listOf<Any?>(orderSuggestion, warmupMode, freeWorkoutPrompt, checkIn, routineUpdatePrompt)
         }
     ) { a, b -> a + b }
 
@@ -288,6 +302,7 @@ class GymViewModel(
         val warmupMode = transient[6] as Boolean
         val freeWorkoutSavePrompt = transient[7] as FreeWorkoutSavePrompt?
         val pendingCheckIn = transient[8] as Boolean
+        val routineUpdatePrompt = transient[9] as RoutineUpdatePrompt?
 
         val prefs = dom.preferences
         val clock = OffsetAppClock(dayOffsetDays = prefs.debugDayOffsetDays, baseClock = baseClock)
@@ -523,7 +538,8 @@ class GymViewModel(
             missedPromptVisible = missedPromptVisible,
             orderSuggestion = orderSuggestion,
             warmupMode = warmupMode,
-            freeWorkoutSavePrompt = freeWorkoutSavePrompt
+            freeWorkoutSavePrompt = freeWorkoutSavePrompt,
+            routineUpdatePrompt = routineUpdatePrompt
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1324,7 +1340,12 @@ class GymViewModel(
                 _freeWorkoutSavePrompt.value = buildFreeWorkoutPrompt(workout, state)
             }
             workout.routineId?.let { routineId ->
-                _orderSuggestion.value = buildOrderSuggestion(routineId, state, finishedAt)
+                val updatePrompt = buildRoutineUpdatePrompt(routineId, state)
+                if (updatePrompt != null) {
+                    _routineUpdatePrompt.value = updatePrompt
+                } else {
+                    _orderSuggestion.value = buildOrderSuggestion(routineId, state, finishedAt)
+                }
             }
         }
     }
@@ -1368,6 +1389,63 @@ class GymViewModel(
 
     fun dismissFreeWorkoutSavePrompt() {
         _freeWorkoutSavePrompt.value = null
+    }
+
+    private fun buildRoutineUpdatePrompt(routineId: Long, state: GymUiState): RoutineUpdatePrompt? {
+        val routine = state.routines.firstOrNull { it.routine.id == routineId } ?: return null
+        val originalOrder = routine.items.sortedBy { it.sortOrder }.map { it.exerciseId }
+        val setsByExercise = state.activeSets.groupBy { it.exerciseId }
+        val completedExercises = SessionComparison.sessionOrder(state.activeSets).mapNotNull { exId ->
+            val sets = setsByExercise[exId].orEmpty()
+            if (sets.none { it.isCompleted }) return@mapNotNull null
+            exId to sets.count { it.isCompleted && it.isWorkingSet() }.coerceAtLeast(1)
+        }
+        if (completedExercises.isEmpty()) return null
+
+        val originalSet = originalOrder.toSet()
+        val actualOrder = completedExercises.map { it.first }
+        val actualSet = actualOrder.toSet()
+        val addedCount = actualOrder.count { it !in originalSet }
+        val removedCount = originalOrder.count { it !in actualSet }
+        val reordered = originalOrder.filter { it in actualSet } != actualOrder.filter { it in originalSet }
+        if (addedCount == 0 && removedCount == 0 && !reordered) return null
+
+        return RoutineUpdatePrompt(
+            routineId = routineId,
+            routineTitle = routine.routine.name,
+            exercises = completedExercises,
+            addedCount = addedCount,
+            removedCount = removedCount,
+            reordered = reordered
+        )
+    }
+
+    fun applyRoutineUpdatePrompt() {
+        val prompt = _routineUpdatePrompt.value ?: return
+        _routineUpdatePrompt.value = null
+        viewModelScope.launch {
+            val existingByEx = uiState.value.routines
+                .firstOrNull { it.routine.id == prompt.routineId }
+                ?.items
+                ?.associateBy { it.exerciseId }
+                .orEmpty()
+            val entities = prompt.exercises.mapIndexed { index, (exerciseId, setsCount) ->
+                existingByEx[exerciseId]?.copy(sortOrder = index, defaultSets = setsCount)
+                    ?: RoutineExerciseEntity(
+                        routineId = prompt.routineId,
+                        exerciseId = exerciseId,
+                        sortOrder = index,
+                        defaultSets = setsCount,
+                        restSeconds = restSecondsFor(exerciseId)
+                    )
+            }
+            dao.replaceRoutineExercises(prompt.routineId, entities)
+            dao.setOrderSuggestionDismissedAt(prompt.routineId, null)
+        }
+    }
+
+    fun dismissRoutineUpdatePrompt() {
+        _routineUpdatePrompt.value = null
     }
 
     /** WP4: si las últimas sesiones repitieron un orden distinto, propone guardarlo. */
@@ -1691,23 +1769,38 @@ class GymViewModel(
         }
     }
 
-    fun createCustomExercise(name: String, muscleGroup: String, equipment: String) {
+    fun createCustomExercise(
+        name: String,
+        muscleGroup: String,
+        equipment: String,
+        onCreated: (Long) -> Unit = {}
+    ) {
         val cleanName = name.trim()
         if (cleanName.isEmpty()) return
         val cleanMuscle = muscleGroup.trim().ifEmpty { "Other" }
         val cleanEquip = equipment.trim().ifEmpty { "Other" }
-        viewModelScope.launch {
-            dao.insertExercise(
-                ExerciseEntity(
-                    nameEn = cleanName,
-                    nameEs = cleanName,
-                    muscleGroupEn = cleanMuscle,
-                    muscleGroupEs = cleanMuscle,
-                    equipmentEn = cleanEquip,
-                    equipmentEs = cleanEquip,
-                    isCustom = true
-                )
+        val draft = ExerciseEntity(
+            nameEn = cleanName,
+            nameEs = cleanName,
+            muscleGroupEn = cleanMuscle,
+            muscleGroupEs = cleanMuscle,
+            equipmentEn = cleanEquip,
+            equipmentEs = cleanEquip,
+            isCustom = true
+        )
+        val resolvedMuscle = VolumeCalculator.fallbackMuscleFromLabels(draft)
+        val entity = if (resolvedMuscle != null) {
+            draft.copy(
+                muscleGroupEn = resolvedMuscle.labelEn,
+                muscleGroupEs = resolvedMuscle.labelEs,
+                primaryMuscles = resolvedMuscle.name
             )
+        } else {
+            draft
+        }
+        viewModelScope.launch {
+            val id = dao.insertExercise(entity)
+            onCreated(id)
         }
     }
 

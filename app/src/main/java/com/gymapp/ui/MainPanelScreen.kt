@@ -20,6 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.ShowChart
@@ -31,6 +34,7 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -46,12 +50,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gymapp.data.AppLanguage
+import com.gymapp.data.ExerciseEntity
+import com.gymapp.data.MuscleGroup
 import com.gymapp.data.OverrideType
 import com.gymapp.data.UserPreferencesEntity
+import com.gymapp.data.WorkoutWithSets
 import com.gymapp.domain.RecoveryOption
 import com.gymapp.domain.ScheduleStatus
+import com.gymapp.domain.VolumeCalculator
 import com.gymapp.domain.VolumeStatus
 import com.gymapp.domain.WorkoutMath
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -163,6 +175,7 @@ fun MainPanelScreen(
     val dateFormatter = remember(lang) {
         DateTimeFormatter.ofPattern("EEEE d MMM", if (isEs) Locale("es", "AR") else Locale.ENGLISH)
     }
+    var showFeedback by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -183,7 +196,7 @@ fun MainPanelScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = state.logicalToday.format(dateFormatter).replaceFirstChar { it.uppercase() },
                                 style = MaterialTheme.typography.labelLarge,
@@ -195,16 +208,25 @@ fun MainPanelScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        if (eval != null) {
-                            val statusLabel = when (eval.status) {
-                                ScheduleStatus.ON_TRACK -> if (isEs) "Al día" else "On track"
-                                ScheduleStatus.RECOVERABLE_WITHOUT_REST -> if (isEs) "Recuperable" else "Recoverable"
-                                ScheduleStatus.IMPOSSIBLE_NO_OPEN_DAYS -> if (isEs) "Sin días" else "No open days"
-                                ScheduleStatus.REST_DAY -> if (isEs) "Descanso" else "Rest day"
-                                ScheduleStatus.GYM_CLOSED_TODAY -> if (isEs) "Gym cerrado" else "Gym closed"
-                                ScheduleStatus.NO_ACTIVE_GROUP -> if (isEs) "Sin grupo" else "No group"
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { showFeedback = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.Feedback,
+                                    contentDescription = if (isEs) "Enviar comentarios" else "Send feedback",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
-                            AssistChip(onClick = { onNavigate(AppDestination.ROUTINES) }, label = { Text(statusLabel) })
+                            if (eval != null) {
+                                val statusLabel = when (eval.status) {
+                                    ScheduleStatus.ON_TRACK -> if (isEs) "Al día" else "On track"
+                                    ScheduleStatus.RECOVERABLE_WITHOUT_REST -> if (isEs) "Recuperable" else "Recoverable"
+                                    ScheduleStatus.IMPOSSIBLE_NO_OPEN_DAYS -> if (isEs) "Sin días" else "No open days"
+                                    ScheduleStatus.REST_DAY -> if (isEs) "Descanso" else "Rest day"
+                                    ScheduleStatus.GYM_CLOSED_TODAY -> if (isEs) "Gym cerrado" else "Gym closed"
+                                    ScheduleStatus.NO_ACTIVE_GROUP -> if (isEs) "Sin grupo" else "No group"
+                                }
+                                AssistChip(onClick = { onNavigate(AppDestination.ROUTINES) }, label = { Text(statusLabel) })
+                            }
                         }
                     }
 
@@ -442,6 +464,16 @@ fun MainPanelScreen(
             }
         }
 
+        // Card 3.5: Monthly Report
+        item {
+            MonthlyReportCard(
+                completedWorkouts = state.completedWorkouts,
+                exerciseMap = state.exerciseMap,
+                logicalToday = state.logicalToday,
+                lang = lang
+            )
+        }
+
         // Card 4: Goals & Rich Notes
         item {
             val activeGoalsCount = state.goals.count { it.isActive }
@@ -550,6 +582,11 @@ fun MainPanelScreen(
         }
     }
 
+    if (showFeedback) {
+        val usageStats = "workouts=${state.completedWorkouts.size},routines=${state.routines.size},goals=${state.goals.size}"
+        FeedbackDialog(isEs = isEs, usageStats = usageStats, onDismiss = { showFeedback = false })
+    }
+
     var showMissedOptions by remember { mutableStateOf(false) }
     if (state.missedPromptVisible) {
         if (!showMissedOptions) {
@@ -627,6 +664,156 @@ fun MainPanelScreen(
                 },
                 confirmButton = {}
             )
+        }
+    }
+}
+
+@Composable
+private fun MonthlyReportCard(
+    completedWorkouts: List<WorkoutWithSets>,
+    exerciseMap: Map<Long, ExerciseEntity>,
+    logicalToday: LocalDate,
+    lang: AppLanguage
+) {
+    val isEs = lang == AppLanguage.ES
+    val currentMonth = remember(logicalToday) { YearMonth.from(logicalToday) }
+    var selectedMonth by remember(currentMonth) { mutableStateOf(currentMonth) }
+    val monthFormatter = remember(lang) {
+        DateTimeFormatter.ofPattern("MMM yyyy", if (isEs) Locale("es", "AR") else Locale.ENGLISH)
+    }
+
+    val byMonth = remember(completedWorkouts) {
+        completedWorkouts.groupBy { w ->
+            val date = if (w.workout.logicalEpochDay > 0L) {
+                LocalDate.ofEpochDay(w.workout.logicalEpochDay)
+            } else {
+                Instant.ofEpochMilli(w.workout.startedAt).atZone(ZoneId.systemDefault()).toLocalDate()
+            }
+            YearMonth.from(date)
+        }
+    }
+
+    val monthWorkouts = byMonth[selectedMonth].orEmpty()
+    val prevWorkouts = byMonth[selectedMonth.minusMonths(1)].orEmpty()
+
+    val summaries = remember(monthWorkouts, exerciseMap) {
+        monthWorkouts.map { it to VolumeCalculator.computeSessionVolume(it.sets, exerciseMap) }
+    }
+    val totalSessions = monthWorkouts.size
+    val totalWorkingSets = summaries.sumOf { it.second.workingSetsCount }
+    val totalVolumeKg = summaries.sumOf { it.second.totalVolumeKg }
+    val maxSession = summaries.maxByOrNull { it.second.totalVolumeKg }
+    val topMuscles = remember(summaries) {
+        val acc = linkedMapOf<MuscleGroup, Double>()
+        for ((_, s) in summaries) {
+            for ((muscle, b) in s.byMuscle) {
+                acc[muscle] = (acc[muscle] ?: 0.0) + b.effectiveSets
+            }
+        }
+        acc.entries.sortedByDescending { it.value }.take(4)
+    }
+
+    val prevSessions = prevWorkouts.size
+    val prevVolumeKg = remember(prevWorkouts) { prevWorkouts.sumOf { WorkoutMath.totalVolumeKg(it.sets) } }
+    val sessionsDelta = totalSessions - prevSessions
+    val volumeDelta = totalVolumeKg - prevVolumeKg
+
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isEs) "Informe mensual" else "Monthly report",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { selectedMonth = selectedMonth.minusMonths(1) },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.ChevronLeft,
+                            contentDescription = if (isEs) "Mes anterior" else "Previous month"
+                        )
+                    }
+                    Text(
+                        text = selectedMonth.atDay(1).format(monthFormatter).replaceFirstChar { it.uppercase() },
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    IconButton(
+                        onClick = { if (selectedMonth < currentMonth) selectedMonth = selectedMonth.plusMonths(1) },
+                        enabled = selectedMonth < currentMonth,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.ChevronRight,
+                            contentDescription = if (isEs) "Mes siguiente" else "Next month"
+                        )
+                    }
+                }
+            }
+
+            if (totalSessions == 0) {
+                Text(
+                    text = if (isEs) "Sin sesiones en este mes" else "No sessions this month",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    text = if (isEs) {
+                        "$totalSessions sesiones · $totalWorkingSets series · ${WorkoutMath.formatWeight(totalVolumeKg)} kg"
+                    } else {
+                        "$totalSessions sessions · $totalWorkingSets sets · ${WorkoutMath.formatWeight(totalVolumeKg)} kg"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                val sesSign = if (sessionsDelta >= 0) "+" else ""
+                val volSign = if (volumeDelta >= 0) "+" else "-"
+                Text(
+                    text = if (isEs) {
+                        "Vs mes anterior: $sesSign$sessionsDelta ses · $volSign${WorkoutMath.formatWeight(kotlin.math.abs(volumeDelta))} kg"
+                    } else {
+                        "Vs prev month: $sesSign$sessionsDelta sess · $volSign${WorkoutMath.formatWeight(kotlin.math.abs(volumeDelta))} kg"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                maxSession?.let { (w, s) ->
+                    Text(
+                        text = if (isEs) {
+                            "Mayor volumen: ${w.workout.title} (${WorkoutMath.formatWeight(s.totalVolumeKg)} kg)"
+                        } else {
+                            "Top session: ${w.workout.title} (${WorkoutMath.formatWeight(s.totalVolumeKg)} kg)"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                if (topMuscles.isNotEmpty()) {
+                    topMuscles.forEach { (muscle, effSets) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(muscle.label(lang), style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                text = WorkoutMath.formatWeight(effSets) + if (isEs) " series ef." else " eff. sets",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

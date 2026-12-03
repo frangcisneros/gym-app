@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShowChart
@@ -111,6 +112,8 @@ import com.gymapp.domain.SubstitutionAdvice
 import com.gymapp.domain.VolumeCalculator
 import com.gymapp.domain.VolumeFunFacts
 import com.gymapp.domain.WorkoutMath
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 @Composable
 fun WorkoutScreen(
@@ -258,6 +261,8 @@ private fun ActiveWorkoutView(
     var plateTargetKg by remember { mutableStateOf<Double?>(null) }
     var showFinishDialog by remember { mutableStateOf(false) }
     var showNoteDialog by remember { mutableStateOf(false) }
+    var showWorkoutCharts by remember { mutableStateOf(false) }
+    var showFeedback by remember { mutableStateOf(false) }
     var detailExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
     var replaceTargetExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
     var rmEditSet by remember { mutableStateOf<WorkoutSetEntity?>(null) }
@@ -269,6 +274,7 @@ private fun ActiveWorkoutView(
 
     val lang = state.language
     val isEs = lang == AppLanguage.ES
+    val chartDateFormat = remember { SimpleDateFormat("d/M", Locale.getDefault()) }
     val sessionVol = state.activeSessionVolume
     val groupedSets = remember(state.activeSets) {
         state.activeSets.groupBy { it.exerciseId }
@@ -341,6 +347,12 @@ private fun ActiveWorkoutView(
                         fontWeight = FontWeight.SemiBold,
                         color = GymColors.Primary
                     )
+                }
+                IconButton(onClick = { showWorkoutCharts = true }) {
+                    Icon(Icons.Default.ShowChart, contentDescription = if (isEs) "Estadísticas" else "Stats")
+                }
+                IconButton(onClick = { showFeedback = true }) {
+                    Icon(Icons.Default.Feedback, contentDescription = "Feedback")
                 }
                 IconButton(onClick = { showNoteDialog = true }) {
                     Icon(Icons.Default.EditNote, contentDescription = if (isEs) "Nota" else "Note")
@@ -427,7 +439,11 @@ private fun ActiveWorkoutView(
                     onAdjustRest = { viewModel.adjustRestTimer(it) },
                     onSkipRest = {
                         viewModel.skipRestTimer()
-                        pendingRestNextIndex?.let { focusedSetIndex = it }
+                        val target = pendingRestNextIndex
+                            ?: (safeSetIndex + 1).takeIf {
+                                it < focusedSets.size && focusedSets.getOrNull(safeSetIndex)?.isCompleted == true
+                            }
+                        if (target != null) focusedSetIndex = target
                         pendingRestNextIndex = null
                         restWasRunning = false
                     },
@@ -438,7 +454,33 @@ private fun ActiveWorkoutView(
                         plateTargetKg = defaultKg
                     },
                     warmupMode = state.warmupMode,
-                    onPreviousSet = { focusedSetIndex = (safeSetIndex - 1).coerceAtLeast(0) },
+                    onPreviousSet = {
+                        focusedSetIndex = (safeSetIndex - 1).coerceAtLeast(0)
+                        pendingRestNextIndex = null
+                        restWasRunning = false
+                    },
+                    onNextSet = {
+                        focusedSetIndex = (safeSetIndex + 1).coerceAtMost(focusedSets.lastIndex.coerceAtLeast(0))
+                        pendingRestNextIndex = null
+                        restWasRunning = false
+                    },
+                    onCompleteAndAddSet = {
+                        val current = focusedSets.getOrNull(safeSetIndex)
+                        if (current != null && !current.isCompleted) {
+                            val effectiveSet = if (state.usuallyTrainsToFailure && current.rir == null && !current.reachedFailure) {
+                                WorkoutMath.withFailure(current, true)
+                            } else {
+                                current
+                            }
+                            viewModel.completeSetInMode(effectiveSet)
+                        }
+                        viewModel.addSet(focusedId)
+                        val nextIdx = focusedSets.size
+                        focusedSetIndex = nextIdx
+                        if (!state.warmupMode && current?.isWorkingSet() == true && state.preferences.autoAdvanceOnComplete) {
+                            pendingRestNextIndex = nextIdx
+                        }
+                    },
 
                     onToggleWarmupMode = {
                         viewModel.setWarmupMode(!state.warmupMode, focusedSets.getOrNull(safeSetIndex))
@@ -483,12 +525,9 @@ private fun ActiveWorkoutView(
                                 }
                             } else {
                                 val currentIndex = focusedSets.indexOfFirst { it.id == set.id }
-                                val nextIndex = focusedSets.withIndex()
-                                    .firstOrNull { (i, s) -> i > currentIndex && !s.isCompleted && s.id != set.id }
-                                    ?.index
-                                    ?: focusedSets.withIndex()
-                                        .firstOrNull { (_, s) -> !s.isCompleted && s.id != set.id }
-                                        ?.index
+                                val nextIndex = (currentIndex + 1 until focusedSets.size)
+                                    .firstOrNull { !focusedSets[it].isCompleted }
+                                    ?: (currentIndex + 1).takeIf { it < focusedSets.size }
                                 if (state.preferences.autoAdvanceOnComplete && set.isWorkingSet() && nextIndex != null) {
                                     // El descanso ocupa toda la card; al saltarlo o terminar pasa a la siguiente serie.
                                     pendingRestNextIndex = nextIndex
@@ -505,6 +544,9 @@ private fun ActiveWorkoutView(
                                     }
                                 }
                             }
+                        } else {
+                            pendingRestNextIndex = null
+                            restWasRunning = false
                         }
                     },
                     onUpdateSet = { viewModel.updateSet(it) },
@@ -564,7 +606,11 @@ private fun ActiveWorkoutView(
                     warningByExercise = state.sessionComparisonByExercise.mapValues { it.value.hasWarning },
                     workoutStartedAt = workout.startedAt,
                     elapsedSeconds = elapsedSeconds,
-                    onFocus = { focusedExerciseId = it },
+                    onFocus = {
+                        focusedExerciseId = it
+                        pendingRestNextIndex = null
+                        restWasRunning = false
+                    },
                     onAddExercise = { showAddExercise = true }
                 )
             }
@@ -579,6 +625,13 @@ private fun ActiveWorkoutView(
             onSelect = { exercise ->
                 viewModel.addExerciseToActiveWorkout(exercise.id)
                 showAddExercise = false
+            },
+            onCreate = { name, muscle, equipment ->
+                viewModel.createCustomExercise(name, muscle, equipment) { newId ->
+                    viewModel.addExerciseToActiveWorkout(newId)
+                    focusedExerciseId = newId
+                    showAddExercise = false
+                }
             }
         )
     }
@@ -594,6 +647,13 @@ private fun ActiveWorkoutView(
                 viewModel.replaceExerciseInActiveWorkout(occupied.id, alt.id)
                 replaceTargetExercise = null
             },
+            onCreate = { name, muscle, equipment ->
+                viewModel.createCustomExercise(name, muscle, equipment) { newId ->
+                    viewModel.replaceExerciseInActiveWorkout(occupied.id, newId)
+                    if (focusedExerciseId == occupied.id) focusedExerciseId = newId
+                    replaceTargetExercise = null
+                }
+            },
             adviceFor = { alt -> viewModel.substitutionAdvice(occupied.id, alt.id) },
             onMakeDefault = { alt ->
                 state.activeWorkout?.routineId?.let { routineId ->
@@ -608,7 +668,26 @@ private fun ActiveWorkoutView(
             exercise = ex,
             language = lang,
             bestPr = state.bestPrByExercise[ex.id],
+            progress = progressPointsFor(state.completedWorkouts, ex.id, chartDateFormat, state.sessionNotes),
             onDismiss = { detailExercise = null }
+        )
+    }
+
+    if (showWorkoutCharts) {
+        val workoutExercises = orderedIds.mapNotNull { state.exerciseMap[it] }
+        ExerciseChartsDialog(
+            title = if (isEs) "Estadísticas de la sesión" else "Session Stats",
+            exercises = workoutExercises,
+            workouts = state.completedWorkouts,
+            language = lang,
+            onDismiss = { showWorkoutCharts = false }
+        )
+    }
+
+    if (showFeedback) {
+        FeedbackDialog(
+            isEs = isEs,
+            onDismiss = { showFeedback = false }
         )
     }
 
@@ -683,7 +762,9 @@ private fun FocusedExerciseCard(
     onOpenAlternative: () -> Unit,
     onOpenPlateCalc: () -> Unit,
     onPreviousSet: () -> Unit,
+    onNextSet: () -> Unit = {},
     onToggleCompleted: (WorkoutSetEntity) -> Unit,
+    onCompleteAndAddSet: () -> Unit = {},
     onUpdateSet: (WorkoutSetEntity) -> Unit,
     warmupMode: Boolean = false,
     onToggleWarmupMode: () -> Unit = {},
@@ -895,6 +976,15 @@ private fun FocusedExerciseCard(
                         maxLines = 1
                     )
                 }
+                nextSet?.let { next ->
+                    NavPill(
+                        label = WorkoutMath.setPositionLabel(next, sets, isEs, includeTotal = false),
+                        left = false,
+                        isEs = isEs,
+                        modifier = Modifier.weight(1f),
+                        onClick = onNextSet
+                    )
+                }
 
                 WarmupPill(
                     active = warmupMode,
@@ -917,6 +1007,33 @@ private fun FocusedExerciseCard(
                         tint = Color.White,
                         modifier = Modifier.size(26.dp)
                     )
+                }
+                Box(
+                    modifier = Modifier
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(25.dp))
+                        .background(GymColors.SurfaceVariant)
+                        .clickable { onCompleteAndAddSet() }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = null,
+                            tint = GymColors.Primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = if (isEs) "Completar y agregar serie" else "Complete and add set",
+                            tint = GymColors.Primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
 
@@ -1707,11 +1824,13 @@ private fun AlternativeExerciseDialog(
     language: AppLanguage,
     onDismiss: () -> Unit,
     onSelect: (ExerciseEntity) -> Unit,
+    onCreate: ((String, String, String) -> Unit)? = null,
     adviceFor: (ExerciseEntity) -> SubstitutionAdvice? = { null },
     onMakeDefault: (ExerciseEntity) -> Unit = {}
 ) {
     val isEs = language == AppLanguage.ES
     var query by remember { mutableStateOf("") }
+    var showCreate by remember { mutableStateOf(false) }
     val options = remember(occupied, allExercises, alreadyInWorkoutIds, query) {
         AlternativeExerciseEngine.rankAlternatives(
             occupiedExercise = occupied,
@@ -1820,8 +1939,26 @@ private fun AlternativeExerciseDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text(if (isEs) "Cerrar" else "Close") }
-        }
+        },
+        dismissButton = if (onCreate != null) {
+            {
+                TextButton(onClick = { showCreate = true }) {
+                    Text(if (isEs) "+ Crear ejercicio" else "+ Create exercise")
+                }
+            }
+        } else null
     )
+
+    if (showCreate && onCreate != null) {
+        CreateExerciseDialog(
+            isEs = isEs,
+            onDismiss = { showCreate = false },
+            onCreate = { name, muscle, equipment ->
+                showCreate = false
+                onCreate(name, muscle, equipment)
+            }
+        )
+    }
 }
 
 @Composable
@@ -1915,10 +2052,12 @@ private fun ExercisePickerDialog(
     exercises: List<ExerciseEntity>,
     language: AppLanguage,
     onDismiss: () -> Unit,
-    onSelect: (ExerciseEntity) -> Unit
+    onSelect: (ExerciseEntity) -> Unit,
+    onCreate: ((String, String, String) -> Unit)? = null
 ) {
     val isEs = language == AppLanguage.ES
     var query by remember { mutableStateOf("") }
+    var showCreate by remember { mutableStateOf(false) }
     val filtered = remember(exercises, query) {
         exercises.filter { it.matchesQuery(query) }
     }
@@ -1965,8 +2104,26 @@ private fun ExercisePickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text(if (isEs) "Cerrar" else "Close") }
-        }
+        },
+        dismissButton = if (onCreate != null) {
+            {
+                TextButton(onClick = { showCreate = true }) {
+                    Text(if (isEs) "+ Crear ejercicio" else "+ Create exercise")
+                }
+            }
+        } else null
     )
+
+    if (showCreate && onCreate != null) {
+        CreateExerciseDialog(
+            isEs = isEs,
+            onDismiss = { showCreate = false },
+            onCreate = { name, muscle, equipment ->
+                showCreate = false
+                onCreate(name, muscle, equipment)
+            }
+        )
+    }
 }
 
 @Composable

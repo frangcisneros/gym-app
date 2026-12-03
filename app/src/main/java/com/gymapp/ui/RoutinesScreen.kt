@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
@@ -63,6 +64,7 @@ fun RoutinesScreen(
     var showGroupDialog by remember { mutableStateOf(false) }
     var routineToDelete by remember { mutableStateOf<Long?>(null) }
     var routineToClear by remember { mutableStateOf<Long?>(null) }
+    var chartsRoutineId by remember { mutableStateOf<Long?>(null) }
     val eval = state.scheduleEvaluation
     val routinesById = remember(state.routines) { state.routines.associateBy { it.routine.id } }
     val dayNames = if (isEs) {
@@ -218,6 +220,7 @@ fun RoutinesScreen(
                     isEs = isEs,
                     viewModel = viewModel,
                     onEditRoutine = onEditRoutine,
+                    onCharts = { chartsRoutineId = it },
                     onDelete = { routineToDelete = it },
                     onClear = { routineToClear = it }
                 )
@@ -259,6 +262,16 @@ fun RoutinesScreen(
             dismissButton = {
                 TextButton(onClick = { routineToDelete = null }) { Text(if (isEs) "Cancelar" else "Cancel") }
             }
+        )
+    }
+
+    routinesById[chartsRoutineId]?.let { routine ->
+        ExerciseChartsDialog(
+            title = routine.routine.name,
+            exercises = routine.exercises,
+            workouts = state.completedWorkouts,
+            language = lang,
+            onDismiss = { chartsRoutineId = null }
         )
     }
 
@@ -401,6 +414,7 @@ private fun RoutineCard(
     isEs: Boolean,
     viewModel: GymViewModel,
     onEditRoutine: (Long) -> Unit,
+    onCharts: (Long) -> Unit,
     onDelete: (Long) -> Unit,
     onClear: (Long) -> Unit
 ) {
@@ -427,6 +441,15 @@ private fun RoutineCard(
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = { onCharts(id) },
+                    enabled = routine.exercises.isNotEmpty()
+                ) {
+                    Icon(
+                        Icons.Default.ShowChart,
+                        contentDescription = if (isEs) "Gráficos de la rutina" else "Routine charts"
                     )
                 }
                 IconButton(onClick = { onDelete(id) }) {

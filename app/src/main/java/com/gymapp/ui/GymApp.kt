@@ -295,6 +295,44 @@ fun GymApp(viewModel: GymViewModel) {
         )
     }
 
+    val routinePrompt = state.routineUpdatePrompt
+    if (state.lastFinishedSummary == null && state.orderSuggestion == null && routinePrompt != null) {
+        val parts = buildList {
+            if (routinePrompt.addedCount > 0) {
+                add(if (isEs) "${routinePrompt.addedCount} ejercicio(s) agregado(s)" else "${routinePrompt.addedCount} exercise(s) added")
+            }
+            if (routinePrompt.removedCount > 0) {
+                add(if (isEs) "${routinePrompt.removedCount} ejercicio(s) quitado(s)" else "${routinePrompt.removedCount} exercise(s) removed")
+            }
+            if (routinePrompt.reordered) {
+                add(if (isEs) "orden modificado" else "order changed")
+            }
+        }.joinToString(", ")
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissRoutineUpdatePrompt() },
+            title = { Text(if (isEs) "¿Actualizar rutina?" else "Update routine?") },
+            text = {
+                Text(
+                    if (isEs) {
+                        "Modificaste \"${routinePrompt.routineTitle}\" en esta sesión ($parts). ¿Querés actualizar la rutina original o dejarla como estaba?"
+                    } else {
+                        "You modified \"${routinePrompt.routineTitle}\" in this session ($parts). Update the original routine or keep it as-is?"
+                    }
+                )
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.applyRoutineUpdatePrompt() }) {
+                    Text(if (isEs) "Actualizar rutina" else "Update routine")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissRoutineUpdatePrompt() }) {
+                    Text(if (isEs) "Solo por esta vez" else "Just this once")
+                }
+            }
+        )
+    }
+
     val freePrompt = state.freeWorkoutSavePrompt
     if (state.lastFinishedSummary == null && state.orderSuggestion == null && freePrompt != null) {
         var freeRoutineName by remember(freePrompt) { mutableStateOf(freePrompt.defaultName) }

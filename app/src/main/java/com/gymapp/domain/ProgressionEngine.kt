@@ -104,6 +104,13 @@ object ProgressionEngine {
                 repsMax = ISOLATION_REPS_MAX
             )
         }
+        compoundLightDropAdvice(input)?.let { droppedWeight ->
+            return target.copy(
+                weightKg = droppedWeight,
+                repsMin = 8,
+                repsMax = COMPOUND_REPS_MAX
+            )
+        }
 
         // Estancamiento local: recién la 2ª sesión seguida bajo el piso justifica bajar carga [R2].
         if (missedFloor && input.falloPisoPrevSession && target.weightKg > 0.0) {
@@ -170,6 +177,20 @@ object ProgressionEngine {
         return capped.takeIf { it > 0.0 && it < lowRepHardSet.weightKg }
     }
 
+    private fun compoundLightDropAdvice(input: ProgressionInput): Double? {
+        if (!input.isCompound) return null
+        val working = input.lastWorkingSets.filter { it.weightKg > 0.0 && it.reps > 0 }
+        if (working.isEmpty()) return null
+        val lowRepLightHardSet = working.lastOrNull {
+            it.weightKg <= 10.0 && it.reps <= COMPOUND_REPS_MIN && (it.rir == null || it.rir <= 2)
+        } ?: return null
+        val step = input.incrementKg.coerceAtLeast(0.5)
+        val e1rm = WorkoutMath.estimatedOneRepMax(lowRepLightHardSet.weightKg, lowRepLightHardSet.reps)
+        val idealFor10 = e1rm / (1.0 + 10.0 / 30.0)
+        val capped = minOf(round(input, idealFor10), round(input, lowRepLightHardSet.weightKg - step))
+        return capped.takeIf { it > 0.0 && it < lowRepLightHardSet.weightKg }
+    }
+
     /** Estima el peso necesario para alcanzar RIR 0 (fallo) manteniendo las mismas repeticiones. */
     fun recommendWeightForFailure(
         weightKg: Double,
@@ -198,11 +219,14 @@ object ProgressionEngine {
     ): Double {
         val isBarbell = equipment == EquipmentKind.BARBELL
         val floor = if (isBarbell) barWeightKg.coerceAtLeast(0.0) else 0.0
-        if (incrementKg <= 0.0) return weightKg.coerceAtLeast(floor)
-        val base = if (isBarbell) floor else 0.0
+        if (incrementKg <= 0.0) {
+            return if (isBarbell && weightKg > 0.0 && weightKg < floor) weightKg else weightKg.coerceAtLeast(floor)
+        }
+        // Cargas livianas (< barra estándar) no se fuerzan a 20 kg: se redondean por escalón.
+        val useBarFloor = isBarbell && (weightKg <= 0.0 || weightKg >= floor)
+        val base = if (useBarFloor) floor else 0.0
         val rounded = base + ((weightKg - base) / incrementKg).roundToLong() * incrementKg
-        // Fuera de la barra, con carga real, no bajar del primer escalón disponible.
-        val minimum = if (!isBarbell && weightKg > 0.0) incrementKg else floor
+        val minimum = if (!useBarFloor && weightKg > 0.0) incrementKg else floor
         return rounded.coerceAtLeast(minimum)
     }
 

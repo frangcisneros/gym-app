@@ -2,6 +2,7 @@ package com.gymapp.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +19,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
@@ -32,10 +36,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,11 +49,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.gymapp.data.AppLanguage
+import com.gymapp.data.ExerciseEntity
 import com.gymapp.data.MovementSlot
 import com.gymapp.data.MuscleGroup
 import com.gymapp.domain.CoverageAlertType
@@ -57,6 +67,8 @@ import com.gymapp.domain.PatternCoverage
 import com.gymapp.domain.VolumeCalculator
 import com.gymapp.domain.RoutineDraftItem
 import com.gymapp.domain.RoutineOrderer
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -75,6 +87,13 @@ fun RoutineBuilderScreen(
     val draftItems = remember { mutableStateListOf<RoutineDraftItem>() }
     var selectedPreset by remember { mutableStateOf(OrderPreset.MANUAL) }
     var initializedFromRoutine by remember(editingRoutineId) { mutableStateOf(false) }
+    var showCreateExerciseDialog by remember { mutableStateOf(false) }
+    var detailExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
+    var showRoutineCharts by remember { mutableStateOf(false) }
+    val chartDateFormat = remember { SimpleDateFormat("d/M", Locale.getDefault()) }
+    val listState = rememberLazyListState()
+    var draggedExerciseId by remember { mutableStateOf<Long?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(editingRoutineId, state.routines) {
         if (editingRoutineId == null || initializedFromRoutine) return@LaunchedEffect
@@ -118,6 +137,7 @@ fun RoutineBuilderScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -211,6 +231,11 @@ fun RoutineBuilderScreen(
                                 )
                             }
                         }
+                        TextButton(onClick = { showCreateExerciseDialog = true }) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (isEs) "+ Crear ejercicio" else "+ Create exercise")
+                        }
                     }
                 }
             }
@@ -220,11 +245,26 @@ fun RoutineBuilderScreen(
         item {
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = if (isEs) "3. Orden de ejercicios (${draftItems.size})" else "3. Exercise order (${draftItems.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isEs) "3. Orden de ejercicios (${draftItems.size})" else "3. Exercise order (${draftItems.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(
+                            onClick = { showRoutineCharts = true },
+                            enabled = draftItems.isNotEmpty()
+                        ) {
+                            Icon(
+                                Icons.Default.ShowChart,
+                                contentDescription = if (isEs) "Gráficos de la rutina" else "Routine charts"
+                            )
+                        }
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OrderPreset.entries.forEach { preset ->
                             FilterChip(
@@ -297,9 +337,66 @@ fun RoutineBuilderScreen(
             }
         }
 
-        itemsIndexed(draftItems, key = { idx, item -> "${item.exerciseId}_$idx" }) { index, item ->
+        itemsIndexed(draftItems, key = { _, item -> item.exerciseId }) { index, item ->
             val ex = state.exerciseMap[item.exerciseId]
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+            val isDragging = draggedExerciseId == item.exerciseId
+            ElevatedCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zIndex(if (isDragging) 1f else 0f)
+                    .graphicsLayer {
+                        translationY = if (isDragging) dragOffsetY else 0f
+                    }
+                    .pointerInput(item.exerciseId) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                draggedExerciseId = item.exerciseId
+                                dragOffsetY = 0f
+                            },
+                            onDragEnd = {
+                                draggedExerciseId = null
+                                dragOffsetY = 0f
+                            },
+                            onDragCancel = {
+                                draggedExerciseId = null
+                                dragOffsetY = 0f
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                dragOffsetY += dragAmount.y
+                                val currentIndex = draftItems.indexOfFirst { it.exerciseId == item.exerciseId }
+                                if (currentIndex < 0) return@detectDragGesturesAfterLongPress
+                                val visible = listState.layoutInfo.visibleItemsInfo
+                                val currentInfo = visible.firstOrNull { it.key == item.exerciseId }
+                                    ?: return@detectDragGesturesAfterLongPress
+                                val draggedCenter = currentInfo.offset + currentInfo.size / 2f + dragOffsetY
+                                if (currentIndex > 0) {
+                                    val prevId = draftItems[currentIndex - 1].exerciseId
+                                    val prevInfo = visible.firstOrNull { it.key == prevId }
+                                    if (prevInfo != null && draggedCenter < prevInfo.offset + prevInfo.size / 2f) {
+                                        selectedPreset = OrderPreset.MANUAL
+                                        val moved = RoutineOrderer.moveItem(draftItems.toList(), currentIndex, currentIndex - 1)
+                                        draftItems.clear()
+                                        draftItems.addAll(moved)
+                                        dragOffsetY += (currentInfo.offset - prevInfo.offset)
+                                        return@detectDragGesturesAfterLongPress
+                                    }
+                                }
+                                if (currentIndex < draftItems.lastIndex) {
+                                    val nextId = draftItems[currentIndex + 1].exerciseId
+                                    val nextInfo = visible.firstOrNull { it.key == nextId }
+                                    if (nextInfo != null && draggedCenter > nextInfo.offset + nextInfo.size / 2f) {
+                                        selectedPreset = OrderPreset.MANUAL
+                                        val moved = RoutineOrderer.moveItem(draftItems.toList(), currentIndex, currentIndex + 1)
+                                        draftItems.clear()
+                                        draftItems.addAll(moved)
+                                        dragOffsetY -= (nextInfo.offset - currentInfo.offset)
+                                    }
+                                }
+                            }
+                        )
+                    }
+            ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -316,6 +413,14 @@ fun RoutineBuilderScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                        if (ex != null) {
+                            IconButton(onClick = { detailExercise = ex }) {
+                                Icon(
+                                    Icons.Default.ShowChart,
+                                    contentDescription = if (isEs) "Estadísticas" else "Stats"
+                                )
+                            }
                         }
                         IconButton(
                             enabled = index > 0,
@@ -408,6 +513,50 @@ fun RoutineBuilderScreen(
                 )
             }
         }
+    }
+
+    if (showCreateExerciseDialog) {
+        CreateExerciseDialog(
+            isEs = isEs,
+            onDismiss = { showCreateExerciseDialog = false },
+            onCreate = { name, muscle, equipment ->
+                viewModel.createCustomExercise(name, muscle, equipment) { newId ->
+                    val blockOrder = activeMuscle?.let { muscleSequence.indexOf(it).coerceAtLeast(0) } ?: 0
+                    draftItems.add(
+                        RoutineDraftItem(
+                            exerciseId = newId,
+                            defaultSets = 3,
+                            targetRir = 2,
+                            muscleBlockOrder = blockOrder
+                        )
+                    )
+                    if (selectedPreset != OrderPreset.MANUAL) {
+                        applyOrder(selectedPreset)
+                    }
+                }
+                showCreateExerciseDialog = false
+            }
+        )
+    }
+
+    detailExercise?.let { ex ->
+        ExerciseDetailDialog(
+            exercise = ex,
+            language = lang,
+            bestPr = state.bestPrByExercise[ex.id],
+            progress = progressPointsFor(state.completedWorkouts, ex.id, chartDateFormat, state.sessionNotes),
+            onDismiss = { detailExercise = null }
+        )
+    }
+
+    if (showRoutineCharts) {
+        ExerciseChartsDialog(
+            title = routineName.trim().ifEmpty { if (isEs) "Rutina actual" else "Current routine" },
+            exercises = draftItems.mapNotNull { state.exerciseMap[it.exerciseId] },
+            workouts = state.completedWorkouts,
+            language = lang,
+            onDismiss = { showRoutineCharts = false }
+        )
     }
 }
 

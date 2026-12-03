@@ -184,7 +184,22 @@ class ProgressionEngineTest {
     @Test
     fun roundWeight_barbellSnapsToBarAndIncrement() {
         assertEquals(62.5, ProgressionEngine.roundWeight(61.3, EquipmentKind.BARBELL, 2.5, 20.0), 0.001)
-        assertEquals(20.0, ProgressionEngine.roundWeight(10.0, EquipmentKind.BARBELL, 2.5, 20.0), 0.001)
+        assertEquals(20.0, ProgressionEngine.roundWeight(0.0, EquipmentKind.BARBELL, 2.5, 20.0), 0.001)
+        assertEquals(5.0, ProgressionEngine.roundWeight(5.0, EquipmentKind.BARBELL, 2.5, 20.0), 0.001)
+    }
+
+    @Test
+    fun advance_compoundLightLowRepsRecommendsLowerWeightAndHigherReps() {
+        val signal = input(
+            sets = listOf(set(5.0, 6, 1), set(5.0, 6, 1), set(5.0, 6, 1)),
+            target = ProgressionTarget(5.0, 6, 12, 2),
+            isCompound = true,
+            equipment = EquipmentKind.BARBELL,
+            barWeightKg = 20.0,
+            incrementKg = 2.5
+        )
+        val next = ProgressionEngine.advance(signal)!!
+        assertEquals(ProgressionTarget(2.5, 8, 12, 2), next)
     }
 
     @Test

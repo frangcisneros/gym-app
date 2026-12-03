@@ -220,12 +220,18 @@ fun ExercisesScreen(state: GymUiState, viewModel: GymViewModel) {
     }
 
     if (showCreateDialog) {
+        var pendingIdea by remember { mutableStateOf<Triple<String, String, String>?>(null) }
         CreateExerciseDialog(
             isEs = isEs,
             onDismiss = { showCreateDialog = false },
-            onSave = { name, muscle, equipment, asIdea ->
+            onCreate = { name, muscle, equipment ->
+                pendingIdea = Triple(name, muscle, equipment)
                 viewModel.createCustomExercise(name, muscle, equipment)
-                if (asIdea) {
+                showCreateDialog = false
+            },
+            onRequestIdea = if (BuildConfig.FEEDBACK_KEY.isNotBlank()) {
+                {
+                    val (name, muscle, equipment) = pendingIdea ?: Triple("", "", "")
                     scope.launch {
                         val sent = FeedbackSender.send(
                             kind = "idea",
@@ -243,8 +249,7 @@ fun ExercisesScreen(state: GymUiState, viewModel: GymViewModel) {
                         android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
-                showCreateDialog = false
-            }
+            } else null
         )
     }
 }
@@ -268,10 +273,11 @@ fun LanguagePill(language: AppLanguage, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CreateExerciseDialog(
+fun CreateExerciseDialog(
     isEs: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, Boolean) -> Unit
+    onCreate: (name: String, muscle: String, equipment: String) -> Unit,
+    onRequestIdea: (() -> Unit)? = null
 ) {
     var name by remember { mutableStateOf("") }
     var muscle by remember { mutableStateOf(if (isEs) "Pecho" else "Chest") }
@@ -310,7 +316,7 @@ private fun CreateExerciseDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                if (BuildConfig.FEEDBACK_KEY.isNotBlank()) {
+                if (onRequestIdea != null && BuildConfig.FEEDBACK_KEY.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = asIdea, onCheckedChange = { asIdea = it })
                         Column {
@@ -331,7 +337,10 @@ private fun CreateExerciseDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(name, muscle, equipment, asIdea) },
+                onClick = {
+                    onCreate(name, muscle, equipment)
+                    if (asIdea) onRequestIdea?.invoke()
+                },
                 enabled = name.isNotBlank()
             ) {
                 Text(if (isEs) "Agregar" else "Add")
