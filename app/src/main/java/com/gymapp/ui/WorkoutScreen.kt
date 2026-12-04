@@ -478,6 +478,7 @@ private fun ActiveWorkoutView(
                     exerciseMap = state.exerciseMap,
                     restRemaining = state.restRemainingSeconds,
                     restTotal = state.restTotalSeconds,
+                    onStartRest = { viewModel.startManualRest(focusedId) },
                     onAdjustRest = { viewModel.adjustRestTimer(it) },
                     onSkipRest = {
                         viewModel.skipRestTimer()
@@ -869,6 +870,7 @@ private fun FocusedExerciseCard(
     onOpenDetail: () -> Unit,
     onOpenAlternative: () -> Unit,
     onOpenPlateCalc: () -> Unit,
+    onStartRest: () -> Unit = {},
     onPreviousSet: () -> Unit,
     onNextSet: () -> Unit = {},
     onToggleCompleted: (WorkoutSetEntity) -> Unit,
@@ -1040,6 +1042,16 @@ private fun FocusedExerciseCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (restRemaining <= 0) {
+                    IconButton(onClick = onStartRest, modifier = Modifier.size(42.dp)) {
+                        Icon(
+                            Icons.Default.Timer,
+                            contentDescription = if (isEs) "Iniciar descanso" else "Start rest",
+                            tint = GymColors.TextSecondary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
                 IconButton(onClick = onOpenAlternative, modifier = Modifier.size(42.dp)) {
                     Icon(
                         Icons.Default.SwapHoriz,

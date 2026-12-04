@@ -15,7 +15,7 @@ enum class LoadVariant(val labelEs: String, val labelEn: String) {
     BARBELL_PER_SIDE("Discos por lado", "Plates per side"),
     BARBELL_NO_BAR("Total sin barra", "Total without bar"),
     BARBELL_WITH_BAR("Total con barra", "Total with bar"),
-    MACHINE_TOTAL("Discos / Total", "Plates / Total"),
+    MACHINE_TOTAL("Peso total", "Total weight"),
     MACHINE_PER_SIDE("Discos por lado", "Plates per side"),
     MACHINE_STACK("Plaquitas", "Pin stack");
 

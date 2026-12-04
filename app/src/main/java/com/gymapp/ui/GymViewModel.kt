@@ -75,6 +75,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -180,6 +181,7 @@ class GymViewModel(
         RestTimerBridge.onSkip = { skipRestTimer() }
         RestTimerBridge.onAdjust = { delta -> adjustRestTimer(delta) }
         RestTimerBridge.onCompleteSet = { completeNextUncompletedSetFromLockscreen() }
+        restoreRestTimerIfPending()
     }
 
     private val activeWorkoutFlow = dao.observeActiveWorkout()
@@ -1328,20 +1330,40 @@ class GymViewModel(
         _lastFinishedSummary.value = null
     }
 
+    fun startManualRest(exerciseId: Long? = null) {
+        val state = uiState.value
+        if (state.activeWorkout == null) return
+        val ssGroup = exerciseId?.let { id ->
+            state.activeSets.firstOrNull { it.exerciseId == id }?.supersetGroupId
+        }
+        val secs = when {
+            ssGroup != null -> state.preferences.effectiveSupersetRestSeconds()
+            exerciseId != null -> restSecondsFor(exerciseId)
+            else -> state.preferences.defaultRestSeconds
+        }
+        startRestTimer(secs)
+    }
+
     private fun startRestTimer(seconds: Int) {
-        restJob?.cancel()
         val safeSeconds = seconds.coerceAtLeast(1)
         val endMillis = System.currentTimeMillis() + safeSeconds * 1000L
         _restTotalSeconds.value = safeSeconds
         _restEndTimeMillis.value = endMillis
         _restRemainingSeconds.value = safeSeconds
+        persistRestTimer(endMillis, safeSeconds)
         syncLockscreenNotification(endMillis, safeSeconds)
+        launchRestLoop()
+    }
+
+    private fun launchRestLoop() {
+        restJob?.cancel()
         restJob = viewModelScope.launch {
             while (true) {
                 val rem = ((_restEndTimeMillis.value - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(0)
                 _restRemainingSeconds.value = rem
                 if (rem <= 0) {
                     _restEndTimeMillis.value = 0L
+                    clearPersistedRestTimer()
                     appContext?.let { RestAlarmPlayer.playRestFinished(it) }
                     syncLockscreenNotification(0L, 0)
                     break
@@ -1349,6 +1371,53 @@ class GymViewModel(
                 delay(500L)
             }
         }
+    }
+
+    private fun restoreRestTimerIfPending() {
+        val prefs = appContext?.getSharedPreferences(REST_PREFS_NAME, Context.MODE_PRIVATE) ?: return
+        val savedEnd = prefs.getLong(KEY_REST_END_MS, 0L)
+        val savedTotal = prefs.getInt(KEY_REST_TOTAL_S, 90)
+        val savedWorkoutId = prefs.getLong(KEY_REST_WORKOUT_ID, -1L)
+        if (savedEnd <= System.currentTimeMillis()) {
+            clearPersistedRestTimer()
+            return
+        }
+        viewModelScope.launch {
+            val active = dao.observeActiveWorkout().first()
+            if (active == null || (savedWorkoutId > 0L && savedWorkoutId != active.id)) {
+                clearPersistedRestTimer()
+                return@launch
+            }
+            val rem = ((savedEnd - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(0)
+            if (rem <= 0) {
+                clearPersistedRestTimer()
+                return@launch
+            }
+            _restTotalSeconds.value = savedTotal.coerceAtLeast(rem)
+            _restEndTimeMillis.value = savedEnd
+            _restRemainingSeconds.value = rem
+            syncLockscreenNotification(savedEnd, rem)
+            launchRestLoop()
+        }
+    }
+
+    private fun persistRestTimer(endMillis: Long, totalSeconds: Int) {
+        val prefs = appContext?.getSharedPreferences(REST_PREFS_NAME, Context.MODE_PRIVATE) ?: return
+        val workoutId = uiState.value.activeWorkout?.id ?: -1L
+        prefs.edit()
+            .putLong(KEY_REST_END_MS, endMillis)
+            .putInt(KEY_REST_TOTAL_S, totalSeconds)
+            .putLong(KEY_REST_WORKOUT_ID, workoutId)
+            .apply()
+    }
+
+    private fun clearPersistedRestTimer() {
+        appContext?.getSharedPreferences(REST_PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.remove(KEY_REST_END_MS)
+            ?.remove(KEY_REST_TOTAL_S)
+            ?.remove(KEY_REST_WORKOUT_ID)
+            ?.apply()
     }
 
     fun adjustRestTimer(deltaSeconds: Int) {
@@ -1382,6 +1451,7 @@ class GymViewModel(
             if (next > _restTotalSeconds.value) {
                 _restTotalSeconds.value = next
             }
+            persistRestTimer(newEnd, _restTotalSeconds.value)
             syncLockscreenNotification(newEnd, next)
         }
     }
@@ -1390,6 +1460,7 @@ class GymViewModel(
         restJob?.cancel()
         _restEndTimeMillis.value = 0L
         _restRemainingSeconds.value = 0
+        clearPersistedRestTimer()
         syncLockscreenNotification(0L, 0)
     }
 
@@ -1949,6 +2020,11 @@ class GymViewModel(
     }
 
     companion object {
+        private const val REST_PREFS_NAME = "rest_timer_prefs"
+        private const val KEY_REST_END_MS = "rest_end_ms"
+        private const val KEY_REST_TOTAL_S = "rest_total_s"
+        private const val KEY_REST_WORKOUT_ID = "rest_workout_id"
+
         fun factory(database: GymDatabase, appContext: Context? = null): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
