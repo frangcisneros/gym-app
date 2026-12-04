@@ -24,22 +24,7 @@ object FeedbackSender {
             val key = BuildConfig.FEEDBACK_KEY
             check(key.isNotBlank()) { "Falta configurar feedbackKey" }
             val safeMessage = message.ifBlank { ids.ifBlank { kind } }
-            val payload = JSONObject()
-                .put("kind", kind)
-                .put("message", message)
-                .put("contact", contact)
-                .put("ids", ids)
-                .put("version", BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")")
-                .put("device", Build.MODEL)
-                .put("android", Build.VERSION.RELEASE)
-                .put("locale", Locale.getDefault().toString())
-            if (ownerToken.isNotBlank()) {
-                payload.put("owner", ownerToken)
-            }
-            if (usageStats.isNotBlank()) {
-                payload.put("usageStats", usageStats)
-            }
-            // payload es lo que parsea tools/feedback/fetch_feedback.py; el resto es para leer el mail.
+            // Campos planos: Web3Forms rechaza con HTTP 400 si un campo contiene JSON ({...}).
             val body = JSONObject()
                 .put("access_key", key)
                 .put("subject", "GymApp " + kind + ": " + safeMessage.take(60))
@@ -47,8 +32,13 @@ object FeedbackSender {
                 .put("kind", kind)
                 .put("message", safeMessage)
                 .put("contact", contact.ifBlank { "-" })
-                .put("ids", ids)
-                .put("payload", payload.toString())
+                .put("version", BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")")
+                .put("device", Build.MODEL)
+                .put("android", Build.VERSION.RELEASE)
+                .put("locale", Locale.getDefault().toString())
+            if (ids.isNotBlank()) body.put("ids", ids)
+            if (ownerToken.isNotBlank()) body.put("owner", ownerToken)
+            if (usageStats.isNotBlank()) body.put("usageStats", usageStats)
             if (contact.contains("@")) body.put("replyto", contact)
 
             val connection = (URL("https://api.web3forms.com/submit").openConnection() as HttpURLConnection).apply {

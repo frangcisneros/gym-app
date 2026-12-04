@@ -64,6 +64,30 @@ def body_text(message):
     return message.get_content()
 
 
+FLAT_FIELDS = ("kind", "message", "contact", "ids", "owner", "version", "device", "android", "locale", "usagestats", "subject", "from name")
+
+
+def _parse_flat_fields(text):
+    fields = {}
+    current_key = None
+    buf = []
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        lower = line.lower().rstrip(":")
+        if lower in FLAT_FIELDS and (":" not in line or line.endswith(":")):
+            if current_key is not None:
+                fields[current_key] = "\n".join(buf).strip()
+            current_key = lower
+            buf = []
+        elif current_key is not None:
+            buf.append(raw_line.rstrip())
+    if current_key is not None:
+        fields[current_key] = "\n".join(buf).strip()
+    if fields.get("contact") == "-":
+        fields["contact"] = ""
+    return fields
+
+
 def parse_message(raw):
     message = email.message_from_bytes(raw, policy=policy.default)
     text = html.unescape(body_text(message) or "")
@@ -74,19 +98,22 @@ def parse_message(raw):
             payload = json.loads(match.group(0))
         except ValueError:
             payload = {}
+    flat = _parse_flat_fields(text) if not payload else {}
+    def get(k):
+        return payload.get(k) or flat.get(k, "")
     return {
         "id": message.get("Message-ID", ""),
         "date": message.get("Date", ""),
         "subject": str(make_header(decode_header(message.get("Subject", "")))),
-        "kind": payload.get("kind", ""),
-        "message": payload.get("message", ""),
-        "contact": payload.get("contact", ""),
-        "ids": payload.get("ids", ""),
-        "owner": payload.get("owner", ""),
-        "version": payload.get("version", ""),
-        "device": payload.get("device", ""),
-        "android": payload.get("android", ""),
-        "locale": payload.get("locale", ""),
+        "kind": get("kind"),
+        "message": get("message"),
+        "contact": get("contact"),
+        "ids": get("ids"),
+        "owner": get("owner"),
+        "version": get("version"),
+        "device": get("device"),
+        "android": get("android"),
+        "locale": get("locale"),
     }
 
 
@@ -242,6 +269,20 @@ def selftest():
     assert item["message"] == "no guarda", item
     assert item["version"] == "0.2.0 (200)", item
     assert item["id"] == "<x@y>", item
+
+    raw_flat = (
+        b"Subject: GymApp bug: no ordena\r\n"
+        b"Message-ID: <flat@y>\r\n"
+        b"Content-Type: text/plain; charset=utf-8\r\n\r\n"
+        b"Kind\r\nbug\r\nMessage\r\nno ordena\r\ncarrusel\r\n"
+        b"Contact\r\n-\r\nVersion\r\n0.3.5 (305)\r\nDevice\r\nPixel 8\r\n"
+    )
+    flat_item = parse_message(raw_flat)
+    assert flat_item["kind"] == "bug", flat_item
+    assert flat_item["message"] == "no ordena\ncarrusel", flat_item
+    assert flat_item["contact"] == "", flat_item
+    assert flat_item["version"] == "0.3.5 (305)", flat_item
+    assert flat_item["device"] == "Pixel 8", flat_item
 
     with tempfile.TemporaryDirectory() as tmp:
         fpath = Path(tmp) / "features.json"
