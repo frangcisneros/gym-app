@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gymapp.data.AppLanguage
+import com.gymapp.data.UsageLogger
 import com.gymapp.data.GoalTargetScope
 import com.gymapp.data.GoalType
 import com.gymapp.data.OwnerMode
@@ -383,6 +384,7 @@ fun SettingsScreen(
     var ownerToken by remember { mutableStateOf(OwnerMode.token(context)) }
     var ownerDraft by remember { mutableStateOf(ownerToken) }
     var pendingImportJson by remember { mutableStateOf<String?>(null) }
+    var telemetryLevel by remember { mutableStateOf(UsageLogger.getLevel(context)) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -721,6 +723,35 @@ fun SettingsScreen(
                             Text(if (isEs) "Abrir cola" else "Open queue")
                         }
                     }
+                }
+            }
+        }
+
+        item {
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (isEs) "Datos de uso y diagnóstico" else "Usage & diagnostics data",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isEs) {
+                            "Elegí qué información se guarda localmente y se adjunta cuando mandás un bug o una idea."
+                        } else {
+                            "Choose what information is saved locally and attached when you send a bug or idea."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TelemetryLevelSelector(
+                        selected = telemetryLevel,
+                        isEs = isEs,
+                        onSelect = { level ->
+                            telemetryLevel = level
+                            UsageLogger.setLevel(context, level)
+                        }
+                    )
                 }
             }
         }

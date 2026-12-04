@@ -1,6 +1,5 @@
 package com.gymapp.ui
 
-import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,14 +12,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,9 +37,72 @@ import androidx.compose.ui.window.DialogProperties
 import com.gymapp.BuildConfig
 import com.gymapp.data.FeedbackSender
 import com.gymapp.data.OwnerMode
+import com.gymapp.data.TelemetryLevel
+import com.gymapp.data.UsageLogger
 import kotlinx.coroutines.launch
 
 private val kinds = listOf("bug", "idea", "other")
+
+@Composable
+fun TelemetryLevelSelector(
+    selected: TelemetryLevel,
+    isEs: Boolean,
+    onSelect: (TelemetryLevel) -> Unit
+) {
+    val options = listOf(
+        Triple(
+            TelemetryLevel.FULL,
+            if (isEs) "Full (recomendado)" else "Full (recommended)",
+            if (isEs) {
+                "Guarda logs detallados de uso (timers, entrenos, pantallas, errores) y datos del dispositivo (modelo, Android, versión). Se envían solo al mandar un bug o idea; nunca datos personales."
+            } else {
+                "Saves detailed usage logs (timers, workouts, screens, errors) and device info (model, Android, version). Sent only when you submit a bug or idea; no personal data."
+            }
+        ),
+        Triple(
+            TelemetryLevel.MEDIUM,
+            if (isEs) "Media" else "Medium",
+            if (isEs) {
+                "Solo estadísticas generales (rutinas, sesiones, ajustes) y datos básicos del dispositivo. Sin registro detallado de eventos."
+            } else {
+                "Summary stats only (routines, sessions, settings) and basic device info. No detailed event log."
+            }
+        ),
+        Triple(
+            TelemetryLevel.NONE,
+            if (isEs) "Sin mandar" else "None",
+            if (isEs) {
+                "No guarda ni envía datos de uso ni detalles extra del dispositivo."
+            } else {
+                "Does not save or send usage data or extra device details."
+            }
+        )
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.forEach { (level, title, desc) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(level) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                RadioButton(
+                    selected = selected == level,
+                    onClick = { onSelect(level) }
+                )
+                Column(modifier = Modifier.padding(start = 6.dp, top = 6.dp)) {
+                    Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        desc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun FeedbackDialog(
@@ -49,17 +112,20 @@ fun FeedbackDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val feedbackPrefs = remember(context) { context.getSharedPreferences("feedback_prefs", Context.MODE_PRIVATE) }
     var kind by remember { mutableStateOf(initialKind) }
     var message by remember { mutableStateOf("") }
     var contact by remember { mutableStateOf("") }
-    var includeUsage by remember { mutableStateOf(feedbackPrefs.getBoolean("include_usage", true)) }
+    var telemetryLevel by remember { mutableStateOf(UsageLogger.getLevel(context)) }
     var sending by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val configured = BuildConfig.FEEDBACK_KEY.isNotBlank()
     val ownerToken = OwnerMode.token(context)
     val sent = status == (if (isEs) "Enviado. ¡Gracias!" else "Sent. Thanks!")
+
+    LaunchedEffect(Unit) {
+        UsageLogger.log(context, "feedback_open", "kind=$initialKind")
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -105,15 +171,23 @@ fun FeedbackDialog(
                                 sending = true
                                 status = null
                                 scope.launch {
+                                    UsageLogger.log(context, "feedback_send", "kind=$kind level=${telemetryLevel.key}")
+                                    val payload = UsageLogger.buildFeedbackPayload(context, usageStats)
                                     FeedbackSender.send(
                                         kind = kind,
                                         message = message.trim(),
                                         contact = contact.trim(),
                                         ownerToken = ownerToken,
-                                        usageStats = if (includeUsage) usageStats else ""
+                                        usageStats = payload
                                     ).fold(
-                                        onSuccess = { onDismiss() },
-                                        onFailure = { status = (if (isEs) "No se pudo enviar: " else "Could not send: ") + it.message }
+                                        onSuccess = {
+                                            UsageLogger.log(context, "feedback_result", "ok=true")
+                                            onDismiss()
+                                        },
+                                        onFailure = {
+                                            UsageLogger.log(context, "feedback_result", "ok=false err=${it.message.orEmpty()}")
+                                            status = (if (isEs) "No se pudo enviar: " else "Could not send: ") + it.message
+                                        }
                                     )
                                     sending = false
                                 }
@@ -168,31 +242,45 @@ fun FeedbackDialog(
                             label = { Text(if (isEs) "Contacto (opcional)" else "Contact (optional)") },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
                         )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    includeUsage = !includeUsage
-                                    feedbackPrefs.edit().putBoolean("include_usage", includeUsage).apply()
-                                },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = includeUsage,
-                                onCheckedChange = { checked ->
-                                    includeUsage = checked
-                                    feedbackPrefs.edit().putBoolean("include_usage", checked).apply()
-                                }
-                            )
-                            Text(
-                                if (isEs) "Enviar datos de uso anonimizados (cantidad de rutinas, sesiones y ajustes; sin datos personales)"
-                                else "Send anonymized usage data (routine/session counts and settings; no personal data)",
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                        Text(
+                            if (isEs) "Datos de uso y dispositivo adjuntos" else "Attached usage & device data",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                TelemetryLevel.FULL to "Full",
+                                TelemetryLevel.MEDIUM to (if (isEs) "Media" else "Medium"),
+                                TelemetryLevel.NONE to (if (isEs) "Sin mandar" else "None")
+                            ).forEach { (level, label) ->
+                                FilterChip(
+                                    selected = telemetryLevel == level,
+                                    onClick = {
+                                        telemetryLevel = level
+                                        UsageLogger.setLevel(context, level)
+                                    },
+                                    label = { Text(label) }
+                                )
+                            }
                         }
                         Text(
-                            if (isEs) "Se manda tu mensaje con la versión de la app, el modelo de teléfono y el idioma."
-                            else "Your message is sent with the app version, phone model and language.",
+                            when (telemetryLevel) {
+                                TelemetryLevel.FULL -> if (isEs) {
+                                    "Incluye logs detallados de uso (timers, entrenos, errores), estadísticas, modelo de teléfono y versión de Android."
+                                } else {
+                                    "Includes detailed usage logs (timers, workouts, errors), stats, phone model and Android version."
+                                }
+                                TelemetryLevel.MEDIUM -> if (isEs) {
+                                    "Incluye estadísticas generales y datos básicos del dispositivo (sin logs paso a paso)."
+                                } else {
+                                    "Includes summary stats and basic device info (no step-by-step logs)."
+                                }
+                                TelemetryLevel.NONE -> if (isEs) {
+                                    "No se adjuntan logs ni estadísticas extra de uso."
+                                } else {
+                                    "No extra usage logs or stats attached."
+                                }
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

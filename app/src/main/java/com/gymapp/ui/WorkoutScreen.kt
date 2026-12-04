@@ -757,8 +757,10 @@ private fun ActiveWorkoutView(
     }
 
     if (showFeedback) {
+        val usageStats = "activeWorkout=${workout.id},sets=${state.activeSets.count { it.isCompleted }}/${state.activeSets.size},restRem=${state.restRemainingSeconds}s,workouts=${state.completedWorkouts.size},routines=${state.routines.size}"
         FeedbackDialog(
             isEs = isEs,
+            usageStats = usageStats,
             onDismiss = { showFeedback = false }
         )
     }

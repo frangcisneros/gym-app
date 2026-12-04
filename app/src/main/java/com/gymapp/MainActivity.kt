@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gymapp.data.UsageLogger
 import com.gymapp.ui.GymApp
 import com.gymapp.ui.GymTheme
 import com.gymapp.ui.GymViewModel
@@ -24,6 +25,16 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         val app = application as GymApplication
+        UsageLogger.log(app.applicationContext, "app_open")
+        val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            UsageLogger.log(
+                app.applicationContext,
+                "uncaught_exception",
+                "${throwable.javaClass.simpleName}: ${throwable.message.orEmpty().take(180)}"
+            )
+            prevHandler?.uncaughtException(thread, throwable)
+        }
         setContent {
             val vm: GymViewModel = viewModel(factory = GymViewModel.factory(app.database, app.applicationContext))
             val uiState by vm.uiState.collectAsState()

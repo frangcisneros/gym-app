@@ -35,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,11 +43,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gymapp.data.AppLanguage
+import com.gymapp.data.TelemetryLevel
+import com.gymapp.data.UsageLogger
 import com.gymapp.domain.LoadVariant
 import com.gymapp.domain.VolumeFunFacts
 import com.gymapp.domain.WorkoutMath
@@ -72,6 +76,12 @@ fun GymApp(viewModel: GymViewModel) {
     var editingRoutineId by rememberSaveable { mutableStateOf(0L) }
     val lang = state.language
     val isEs = lang == AppLanguage.ES
+    val context = LocalContext.current
+    var showTelemetryPrompt by remember { mutableStateOf(UsageLogger.shouldShowPrompt(context)) }
+
+    LaunchedEffect(destination) {
+        UsageLogger.log(context, "screen_view", "dest=${destination.name}")
+    }
 
     if (!state.preferences.onboardingCompleted) {
         OnboardingScreen(
@@ -218,6 +228,42 @@ fun GymApp(viewModel: GymViewModel) {
                 AppDestination.FEATURES -> FeaturesScreen(isEs = isEs)
             }
         }
+    }
+
+    if (showTelemetryPrompt) {
+        var selectedLevel by remember { mutableStateOf(TelemetryLevel.FULL) }
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(if (isEs) "¿Nos ayudás a mejorar?" else "Help us improve?") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        if (isEs) {
+                            "Podés elegir guardar datos de uso y del dispositivo (modelo, versión de Android y versión de la app) para detectar bugs difíciles de reproducir en ciertos teléfonos. Solo se envían cuando mandás un bug o una idea; nunca datos personales."
+                        } else {
+                            "You can choose to save usage and device data (model, Android version, app version) to help fix device-specific bugs. It is only sent when you submit a bug or idea; never personal data."
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TelemetryLevelSelector(
+                        selected = selectedLevel,
+                        isEs = isEs,
+                        onSelect = { selectedLevel = it }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    UsageLogger.markPromptSeen(context, selectedLevel)
+                    showTelemetryPrompt = false
+                }) {
+                    Text(if (isEs) "Aceptar" else "Confirm")
+                }
+            }
+        )
     }
 
     if (state.pendingPreWorkoutCheckIn) {

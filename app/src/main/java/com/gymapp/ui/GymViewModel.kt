@@ -28,6 +28,7 @@ import com.gymapp.data.SessionContextTag
 import com.gymapp.data.SessionNoteEntity
 import com.gymapp.data.SetType
 import com.gymapp.data.SystemAppClock
+import com.gymapp.data.UsageLogger
 import com.gymapp.data.UserPreferencesEntity
 import com.gymapp.data.WorkoutEntity
 import com.gymapp.data.WorkoutSetEntity
@@ -176,10 +177,12 @@ class GymViewModel(
     private var restJob: Job? = null
     private var restNetAdjustmentInSession = 0
     private var restAdjustedCount = 0
+    private var restStartedAtMillis = 0L
+    private var restPlannedSeconds = 0
 
     init {
-        RestTimerBridge.onSkip = { skipRestTimer() }
-        RestTimerBridge.onAdjust = { delta -> adjustRestTimer(delta) }
+        RestTimerBridge.onSkip = { skipRestTimer("user_skip_notification") }
+        RestTimerBridge.onAdjust = { delta -> adjustRestTimer(delta, source = "notification") }
         RestTimerBridge.onCompleteSet = { completeNextUncompletedSetFromLockscreen() }
         restoreRestTimerIfPending()
     }
@@ -578,6 +581,7 @@ class GymViewModel(
     }
 
     fun setLanguage(language: AppLanguage) {
+        UsageLogger.log(appContext, "settings_change", "key=language val=${language.name}")
         viewModelScope.launch {
             if (dao.getPreferencesOnce() == null) {
                 dao.upsertPreferences(UserPreferencesEntity(language = language))
@@ -638,11 +642,15 @@ class GymViewModel(
     }
 
     fun setDefaultRestSeconds(seconds: Int) {
-        updatePreferences { it.copy(defaultRestSeconds = seconds.coerceIn(30, 300)) }
+        val clamped = seconds.coerceIn(30, 300)
+        UsageLogger.log(appContext, "settings_change", "key=defaultRest val=${clamped}s")
+        updatePreferences { it.copy(defaultRestSeconds = clamped) }
     }
 
     fun setSupersetRestSeconds(seconds: Int?) {
-        updatePreferences { it.copy(supersetRestSeconds = seconds?.coerceIn(30, 300)) }
+        val clamped = seconds?.coerceIn(30, 300)
+        UsageLogger.log(appContext, "settings_change", "key=supersetRest val=${clamped ?: "auto"}")
+        updatePreferences { it.copy(supersetRestSeconds = clamped) }
     }
 
     fun setAutoRirFailure(enabled: Boolean) {
@@ -741,13 +749,17 @@ class GymViewModel(
 
     fun exportBackup(onResult: (Result<String>) -> Unit) {
         viewModelScope.launch {
-            onResult(runCatching { backupRepository.exportJson() })
+            val res = runCatching { backupRepository.exportJson() }
+            UsageLogger.log(appContext, "backup_export", "ok=${res.isSuccess} err=${res.exceptionOrNull()?.message.orEmpty()}")
+            onResult(res)
         }
     }
 
     fun importBackup(json: String, onResult: (Result<Unit>) -> Unit) {
         viewModelScope.launch {
-            onResult(runCatching { backupRepository.importJson(json) })
+            val res = runCatching { backupRepository.importJson(json) }
+            UsageLogger.log(appContext, "backup_import", "ok=${res.isSuccess} err=${res.exceptionOrNull()?.message.orEmpty()}")
+            onResult(res)
         }
     }
 
@@ -903,6 +915,7 @@ class GymViewModel(
     fun startEmptyWorkout() {
         _warmupMode.value = false
         _pendingPreWorkoutCheckIn.value = true
+        UsageLogger.log(appContext, "workout_start", "type=free")
         viewModelScope.launch {
             if (uiState.value.activeWorkout != null) return@launch
             val clock = currentLogicalClock()
@@ -920,6 +933,7 @@ class GymViewModel(
 
     fun startRoutine(routineId: Long) {
         _pendingPreWorkoutCheckIn.value = true
+        UsageLogger.log(appContext, "workout_start", "type=routine routineId=$routineId")
         viewModelScope.launch {
             if (uiState.value.activeWorkout != null) return@launch
             val routine = uiState.value.routines.find { it.routine.id == routineId } ?: return@launch
@@ -1151,6 +1165,7 @@ class GymViewModel(
                 }
             }
         }
+        var triggeredRestSecs: Int? = null
         if (nextCompleted && updated.isWorkingSet()) {
             val step = SupersetEngine.nextStepAfterSet(
                 activeSets = uiState.value.activeSets,
@@ -1163,9 +1178,15 @@ class GymViewModel(
                 } else {
                     restSecondsFor(set.exerciseId)
                 }
-                startRestTimer(restSecs)
+                triggeredRestSecs = restSecs
+                startRestTimer(restSecs, source = "auto_after_set")
             }
         }
+        UsageLogger.log(
+            appContext,
+            "set_toggle",
+            "exId=${set.exerciseId} set=${set.setNumber} done=$nextCompleted working=${updated.isWorkingSet()} ss=${updated.supersetGroupId != null} rest=${triggeredRestSecs ?: 0}s"
+        )
     }
 
     /** Agrupa 2 o 3 ejercicios de la sesión en una superserie; agrega los que falten y opcionalmente guarda en rutina. */
@@ -1341,15 +1362,19 @@ class GymViewModel(
             exerciseId != null -> restSecondsFor(exerciseId)
             else -> state.preferences.defaultRestSeconds
         }
-        startRestTimer(secs)
+        startRestTimer(secs, source = "manual")
     }
 
-    private fun startRestTimer(seconds: Int) {
+    private fun startRestTimer(seconds: Int, source: String = "manual") {
         val safeSeconds = seconds.coerceAtLeast(1)
-        val endMillis = System.currentTimeMillis() + safeSeconds * 1000L
+        val now = System.currentTimeMillis()
+        val endMillis = now + safeSeconds * 1000L
+        restStartedAtMillis = now
+        restPlannedSeconds = safeSeconds
         _restTotalSeconds.value = safeSeconds
         _restEndTimeMillis.value = endMillis
         _restRemainingSeconds.value = safeSeconds
+        UsageLogger.log(appContext, "rest_start", "secs=${safeSeconds}s source=$source workoutId=${uiState.value.activeWorkout?.id ?: -1}")
         persistRestTimer(endMillis, safeSeconds)
         syncLockscreenNotification(endMillis, safeSeconds)
         launchRestLoop()
@@ -1362,6 +1387,17 @@ class GymViewModel(
                 val rem = ((_restEndTimeMillis.value - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(0)
                 _restRemainingSeconds.value = rem
                 if (rem <= 0) {
+                    val elapsed = if (restStartedAtMillis > 0L) {
+                        ((System.currentTimeMillis() - restStartedAtMillis) / 1000L).coerceAtLeast(0L)
+                    } else {
+                        restPlannedSeconds.toLong()
+                    }
+                    UsageLogger.log(
+                        appContext,
+                        "rest_end",
+                        "reason=natural_countdown planned=${restPlannedSeconds}s elapsed=${elapsed}s rem=0s"
+                    )
+                    restStartedAtMillis = 0L
                     _restEndTimeMillis.value = 0L
                     clearPersistedRestTimer()
                     appContext?.let { RestAlarmPlayer.playRestFinished(it) }
@@ -1379,6 +1415,7 @@ class GymViewModel(
         val savedTotal = prefs.getInt(KEY_REST_TOTAL_S, 90)
         val savedWorkoutId = prefs.getLong(KEY_REST_WORKOUT_ID, -1L)
         if (savedEnd <= System.currentTimeMillis()) {
+            if (savedEnd > 0L) UsageLogger.log(appContext, "rest_restore_expired", "workoutId=$savedWorkoutId")
             clearPersistedRestTimer()
             return
         }
@@ -1393,9 +1430,12 @@ class GymViewModel(
                 clearPersistedRestTimer()
                 return@launch
             }
-            _restTotalSeconds.value = savedTotal.coerceAtLeast(rem)
+            restPlannedSeconds = savedTotal.coerceAtLeast(rem)
+            restStartedAtMillis = savedEnd - restPlannedSeconds * 1000L
+            _restTotalSeconds.value = restPlannedSeconds
             _restEndTimeMillis.value = savedEnd
             _restRemainingSeconds.value = rem
+            UsageLogger.log(appContext, "rest_restore", "rem=${rem}s total=${savedTotal}s workoutId=${active.id}")
             syncLockscreenNotification(savedEnd, rem)
             launchRestLoop()
         }
@@ -1420,7 +1460,7 @@ class GymViewModel(
             ?.apply()
     }
 
-    fun adjustRestTimer(deltaSeconds: Int) {
+    fun adjustRestTimer(deltaSeconds: Int, source: String = "ui") {
         if (deltaSeconds != 0) {
             restNetAdjustmentInSession += deltaSeconds
             restAdjustedCount += 1
@@ -1439,11 +1479,12 @@ class GymViewModel(
         }
         val next = (currentRem + deltaSeconds).coerceAtLeast(0)
         if (next == 0) {
-            skipRestTimer()
+            skipRestTimer("adjusted_to_zero_$source")
             return
         }
+        UsageLogger.log(appContext, "rest_adjust", "delta=$deltaSeconds prevRem=${currentRem}s nextRem=${next}s source=$source")
         if (restJob?.isActive != true) {
-            startRestTimer(next)
+            startRestTimer(next, source = "adjust_$source")
         } else {
             val newEnd = System.currentTimeMillis() + next * 1000L
             _restEndTimeMillis.value = newEnd
@@ -1456,7 +1497,26 @@ class GymViewModel(
         }
     }
 
-    fun skipRestTimer() {
+    fun skipRestTimer(reason: String = "user_skip_ui") {
+        val wasRunning = _restEndTimeMillis.value > 0L || _restRemainingSeconds.value > 0 || restJob?.isActive == true
+        if (wasRunning) {
+            val rem = if (_restEndTimeMillis.value > 0L) {
+                ((_restEndTimeMillis.value - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(0)
+            } else {
+                _restRemainingSeconds.value
+            }
+            val elapsed = if (restStartedAtMillis > 0L) {
+                ((System.currentTimeMillis() - restStartedAtMillis) / 1000L).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+            UsageLogger.log(
+                appContext,
+                "rest_end",
+                "reason=$reason planned=${restPlannedSeconds}s elapsed=${elapsed}s rem=${rem}s"
+            )
+        }
+        restStartedAtMillis = 0L
         restJob?.cancel()
         _restEndTimeMillis.value = 0L
         _restRemainingSeconds.value = 0
@@ -1468,6 +1528,7 @@ class GymViewModel(
         val state = uiState.value
         if (state.activeWorkout == null) return
         val nextSet = state.activeSets.firstOrNull { !it.isCompleted } ?: return
+        UsageLogger.log(appContext, "lockscreen_complete_set", "exId=${nextSet.exerciseId} set=${nextSet.setNumber}")
         completeSetInMode(nextSet)
     }
 
@@ -1502,7 +1563,12 @@ class GymViewModel(
         val state = uiState.value
         val summary = VolumeCalculator.computeSessionVolume(state.activeSets, state.exerciseMap)
         val clock = currentLogicalClock()
-        skipRestTimer()
+        skipRestTimer("workout_finished")
+        UsageLogger.log(
+            appContext,
+            "workout_finish",
+            "id=${workout.id} sets=${state.activeSets.count { it.isCompleted }}/${state.activeSets.size}"
+        )
         viewModelScope.launch {
             val finishedAt = clock.nowMillis()
             dao.finishWorkout(workout.id, finishedAt, notes.trim())
@@ -1695,7 +1761,8 @@ class GymViewModel(
     fun discardWorkout() {
         val workout = uiState.value.activeWorkout ?: return
         _warmupMode.value = false
-        skipRestTimer()
+        skipRestTimer("workout_discarded")
+        UsageLogger.log(appContext, "workout_discard", "id=${workout.id}")
         viewModelScope.launch {
             dao.deleteWorkout(workout.id)
         }
