@@ -409,8 +409,8 @@ fun RoutineBuilderScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "${ex?.displayMuscle(lang).orEmpty()} • ${item.defaultSets} series • " +
-                                    "${item.warmupSets} calent. • RIR ${item.targetRir ?: "-"}",
+                                text = "${ex?.displayMuscle(lang).orEmpty()} • ${item.defaultSets} ${if (isEs) "series" else "sets"} • " +
+                                    "${item.warmupSets} ${if (isEs) "calent." else "warm."} • RIR ${item.targetRir ?: "-"}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

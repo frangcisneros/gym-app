@@ -155,7 +155,7 @@ fun GoalsAndNotesScreen(
                         }
                     }
                     IconButton(onClick = { viewModel.deleteSessionNote(note.id) }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete note")
+                        Icon(Icons.Default.Delete, contentDescription = if (isEs) "Eliminar nota" else "Delete note")
                     }
                 }
             }
@@ -192,9 +192,9 @@ fun GoalsAndNotesScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(goal.title, fontWeight = FontWeight.Bold)
                             val detail = if (goal.goalType == GoalType.RIR_BASED) {
-                                "${goal.targetSets} series • RIR ≤ ${goal.targetRir ?: 2}"
+                                "${goal.targetSets} ${if (isEs) "series" else "sets"} • RIR ≤ ${goal.targetRir ?: 2}"
                             } else {
-                                "${goal.targetSets} series • ${goal.targetRepsMin}-${goal.targetRepsMax} reps"
+                                "${goal.targetSets} ${if (isEs) "series" else "sets"} • ${goal.targetRepsMin}-${goal.targetRepsMax} reps"
                             }
                             Text(
                                 text = detail,
@@ -203,7 +203,7 @@ fun GoalsAndNotesScreen(
                             )
                         }
                         IconButton(onClick = { viewModel.deleteGoal(goal.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete goal")
+                            Icon(Icons.Default.Delete, contentDescription = if (isEs) "Eliminar objetivo" else "Delete goal")
                         }
                     }
                     if (progress != null) {
@@ -312,7 +312,7 @@ private fun AddGoalDialog(
                         OutlinedTextField(
                             value = rirText,
                             onValueChange = { rirText = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("RIR máx") },
+                            label = { Text(if (isEs) "RIR máx" else "Max RIR") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f)
                         )
@@ -396,7 +396,7 @@ fun SettingsScreen(
                     val writeResult = runCatching {
                         withContext(Dispatchers.IO) {
                             context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray()) }
-                                ?: error("No se pudo abrir el archivo")
+                                ?: error(if (isEs) "No se pudo abrir el archivo" else "Could not open file")
                         }
                     }
                     backupStatus = if (writeResult.isSuccess) {

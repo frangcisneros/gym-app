@@ -33,6 +33,7 @@ import com.gymapp.data.UserPreferencesEntity
 import com.gymapp.data.WorkoutEntity
 import com.gymapp.data.WorkoutSetEntity
 import com.gymapp.data.WorkoutWithSets
+import com.gymapp.data.defaultAppLanguage
 import com.gymapp.domain.AdaptiveScheduler
 import com.gymapp.domain.GoalEvaluator
 import com.gymapp.domain.EquipmentKind
@@ -102,7 +103,7 @@ data class RoutineUpdatePrompt(
 )
 
 data class GymUiState(
-    val language: AppLanguage = AppLanguage.ES,
+    val language: AppLanguage = defaultAppLanguage(),
     val preferences: UserPreferencesEntity = UserPreferencesEntity(),
     val logicalToday: LocalDate = LocalDate.now(),
     val exercises: List<ExerciseEntity> = emptyList(),

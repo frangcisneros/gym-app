@@ -244,7 +244,7 @@ private fun HistoryWorkoutCard(
 
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "${WorkoutMath.formatDuration(durationSec)} • ${summary.workingSetsCount} series • ${WorkoutMath.formatWeight(summary.totalVolumeKg)} kg",
+                text = "${WorkoutMath.formatDuration(durationSec)} • ${summary.workingSetsCount} ${if (isEs) "series" else "sets"} • ${WorkoutMath.formatWeight(summary.totalVolumeKg)} kg",
                 color = GymColors.Primary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold

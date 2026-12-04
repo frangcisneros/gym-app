@@ -114,7 +114,7 @@ class SeedCatalogTest {
 
         val prefs = dao.preferences
         assertNotNull(prefs)
-        assertEquals(AppLanguage.ES, prefs!!.language)
+        assertEquals(defaultAppLanguage(), prefs!!.language)
         assertEquals(false, prefs.onboardingCompleted)
         assertEquals(UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK, prefs.openDaysMask)
         assertEquals(fourDay.id, prefs.activeRoutineGroupId)
@@ -270,6 +270,13 @@ class SeedCatalogTest {
         assertEquals(null, slotsByDay[5]?.routineId)
 
         assertEquals(group.id, dao.preferences?.activeRoutineGroupId)
+    }
+
+    @Test
+    fun defaultLanguageForLocale_returnsEnForEnglishAndEsForSpanish() {
+        assertEquals(AppLanguage.EN, defaultAppLanguage(java.util.Locale.ENGLISH))
+        assertEquals(AppLanguage.ES, defaultAppLanguage(java.util.Locale("es", "AR")))
+        assertEquals(AppLanguage.EN, defaultAppLanguage(java.util.Locale("est")))
     }
 
     private class FakeGymDao : GymDao {

@@ -453,7 +453,7 @@ fun GymApp(viewModel: GymViewModel) {
                     }
                     summary.byMuscle.values.sortedByDescending { it.effectiveSets }.forEach { m ->
                         Text(
-                            "• ${m.muscle.label(lang)}: ${WorkoutMath.formatWeight(m.effectiveSets)} series eff. • ${WorkoutMath.formatWeight(m.volumeKg)} kg",
+                            "• ${m.muscle.label(lang)}: ${WorkoutMath.formatWeight(m.effectiveSets)} ${if (isEs) "series ef." else "eff. sets"} • ${WorkoutMath.formatWeight(m.volumeKg)} kg",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }

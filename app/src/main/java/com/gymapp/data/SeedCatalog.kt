@@ -539,7 +539,7 @@ object SeedCatalog {
                     dao.upsertPreferences(
                         UserPreferencesEntity(
                             id = 1,
-                            language = AppLanguage.ES,
+                            language = defaultAppLanguage(),
                             onboardingCompleted = false,
                             openDaysMask = UserPreferencesEntity.DEFAULT_OPEN_DAYS_MASK,
                             activeRoutineGroupId = defaultGroupId,

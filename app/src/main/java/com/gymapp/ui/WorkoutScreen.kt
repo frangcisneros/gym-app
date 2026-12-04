@@ -359,7 +359,7 @@ private fun ActiveWorkoutView(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${WorkoutMath.formatDuration(elapsedSeconds)} • ${sessionVol.workingSetsCount} series • ${WorkoutMath.formatWeight(sessionVol.totalVolumeKg)} kg",
+                        text = "${WorkoutMath.formatDuration(elapsedSeconds)} • ${sessionVol.workingSetsCount} ${if (isEs) "series" else "sets"} • ${WorkoutMath.formatWeight(sessionVol.totalVolumeKg)} kg",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = GymColors.Primary
@@ -2401,7 +2401,7 @@ private fun FinishWorkoutDialog(
         text = {
             Column {
                 Text(
-                    text = "${WorkoutMath.formatDuration(elapsedSeconds)} • $completedSets series • ${WorkoutMath.formatWeight(volumeKg)} kg",
+                    text = "${WorkoutMath.formatDuration(elapsedSeconds)} • $completedSets ${if (isEs) "series" else "sets"} • ${WorkoutMath.formatWeight(volumeKg)} kg",
                     color = GymColors.TextSecondary,
                     fontSize = 13.sp
                 )

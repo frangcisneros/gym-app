@@ -9,6 +9,9 @@ import androidx.room.Relation
 
 enum class AppLanguage { ES, EN }
 
+fun defaultAppLanguage(locale: java.util.Locale = java.util.Locale.getDefault()): AppLanguage =
+    if (locale.language.equals("es", ignoreCase = true)) AppLanguage.ES else AppLanguage.EN
+
 enum class MuscleGroup(
     val labelEs: String,
     val labelEn: String,
@@ -312,7 +315,7 @@ data class WorkoutWithSets(
 @Entity(tableName = "user_preferences")
 data class UserPreferencesEntity(
     @PrimaryKey val id: Int = 1,
-    val language: AppLanguage = AppLanguage.ES,
+    val language: AppLanguage = defaultAppLanguage(),
     val onboardingCompleted: Boolean = false,
     val openDaysMask: Int = DEFAULT_OPEN_DAYS_MASK,
     val activeRoutineGroupId: Long? = null,
