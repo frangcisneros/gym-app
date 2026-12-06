@@ -67,22 +67,36 @@ def body_text(message):
 FLAT_FIELDS = ("kind", "message", "contact", "ids", "owner", "version", "device", "android", "locale", "usagestats", "subject", "from name")
 
 
+FIELD_LINE = re.compile(r"^([A-Za-z][A-Za-z ]{0,20}?)\s*:\s*(.*)$")
+
+
 def _parse_flat_fields(text):
+    """Lee el cuerpo en texto plano. Hay dos formatos: "kind  : bug" (Web3Forms
+    actual, valor en la misma línea) y "Kind\nbug" (formato viejo)."""
     fields = {}
     current_key = None
     buf = []
+
+    def flush():
+        if current_key is not None:
+            fields[current_key] = "\n".join(buf).strip()
+
     for raw_line in text.splitlines():
         line = raw_line.strip()
-        lower = line.lower().rstrip(":")
-        if lower in FLAT_FIELDS and (":" not in line or line.endswith(":")):
-            if current_key is not None:
-                fields[current_key] = "\n".join(buf).strip()
-            current_key = lower
-            buf = []
+        match = FIELD_LINE.match(line)
+        if match:
+            candidate = match.group(1).strip().lower()
+            value = match.group(2).strip()
+        else:
+            candidate = line.lower().rstrip(":")
+            value = None
+        if candidate in FLAT_FIELDS and (value is not None or ":" not in line):
+            flush()
+            current_key = candidate
+            buf = [value] if value else []
         elif current_key is not None:
             buf.append(raw_line.rstrip())
-    if current_key is not None:
-        fields[current_key] = "\n".join(buf).strip()
+    flush()
     if fields.get("contact") == "-":
         fields["contact"] = ""
     return fields
@@ -277,6 +291,26 @@ def selftest():
         b"Kind\r\nbug\r\nMessage\r\nno ordena\r\ncarrusel\r\n"
         b"Contact\r\n-\r\nVersion\r\n0.3.5 (305)\r\nDevice\r\nPixel 8\r\n"
     )
+    raw_colon = (
+        b"Subject: GymApp bug: teclado tapa\r\n"
+        b"Message-ID: <colon@y>\r\n"
+        b"Content-Type: text/plain; charset=utf-8\r\n\r\n"
+        b"kind  : bug\r\n"
+        b"message  : abre el teclado y tapa la\r\ninterfaz\r\n"
+        b"contact  : -\r\n"
+        b"version  : 0.3.6 (306)\r\n"
+        b"owner  : own_tok\r\n"
+        b"usageStats  : [level=full] sets=7/30\r\n"
+        b"--- LOGS ---\r\n"
+        b"12-04 20:04:19.009 | app_open\r\n"
+    )
+    colon_item = parse_message(raw_colon)
+    assert colon_item["kind"] == "bug", colon_item
+    assert colon_item["message"] == "abre el teclado y tapa la\ninterfaz", colon_item
+    assert colon_item["contact"] == "", colon_item
+    assert colon_item["version"] == "0.3.6 (306)", colon_item
+    assert colon_item["owner"] == "own_tok", colon_item
+
     flat_item = parse_message(raw_flat)
     assert flat_item["kind"] == "bug", flat_item
     assert flat_item["message"] == "no ordena\ncarrusel", flat_item

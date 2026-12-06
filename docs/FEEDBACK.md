@@ -19,6 +19,15 @@ App (Ajustes -> Feedback) --POST--> Web3Forms --mail--> gymappfeedback@gmail.com
 
 Mensaje, tipo (bug/idea/otro), contacto opcional, versión de la app, modelo de teléfono, Android e idioma. Nada de entrenamientos.
 
+## Formato del mail
+
+Web3Forms manda el cuerpo como texto plano con etiquetas. Hay dos formas y el lector acepta las dos:
+
+- `kind  : bug` (valor en la misma línea, formato actual desde 0.3.6).
+- `Kind` y el valor en la línea siguiente (formato viejo).
+
+Si cambia el formato, los campos quedan vacíos y el mail se ignora sin error: la corrida sigue en verde. Por eso `fetch_feedback.py --selftest` cubre ambos formatos y hay que correrlo antes de tocar el parser.
+
 ## Dueño vs. público
 
 Es una sola APK. En Ajustes → **Modo dueño** se pega una vez el código secreto (`ownerToken` de `keystore.properties`). Con el código cargado aparecen el panel **Features pedidas** y el feedback viaja marcado como del dueño.
