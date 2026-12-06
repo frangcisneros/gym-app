@@ -5,10 +5,20 @@ import com.gymapp.data.MuscleGroup
 import com.gymapp.data.WorkoutSetEntity
 import com.gymapp.data.WorkoutWithSets
 
+/** Fase de la superserie al completar una serie. */
+enum class SupersetStepPhase {
+    /** Queda un ejercicio de la misma ronda pendiente: se salta sin descanso. */
+    SAME_ROUND,
+    /** La ronda cerró: arranca el descanso y el foco vuelve al primero del grupo. */
+    ROUND_COMPLETE
+}
+
 data class SupersetStepResult(
     val nextExerciseId: Long?,
     val shouldStartRest: Boolean,
-    val groupExerciseIds: List<Long>
+    val groupExerciseIds: List<Long>,
+    val phase: SupersetStepPhase =
+        if (shouldStartRest) SupersetStepPhase.ROUND_COMPLETE else SupersetStepPhase.SAME_ROUND
 )
 
 data class SupersetSuggestion(
@@ -43,9 +53,14 @@ object SupersetEngine {
 
         // Consideramos el set recién completado aunque el estado todavía no se haya refrescado.
         val effectiveSets = activeSets.map { if (it.id == completedSet.id) completedSet else it }
-        val groupSets = effectiveSets.filter { it.supersetGroupId == groupId }
+        // Los drops pertenecen a su serie padre: no son series del grupo ni cierran ronda.
+        val groupSets = effectiveSets.filter { it.supersetGroupId == groupId && !it.isDropSet() }
         val groupExIds = orderedExerciseIds.filter { exId -> groupSets.any { it.exerciseId == exId } }
             .ifEmpty { groupSets.map { it.exerciseId }.distinct() }
+
+        if (completedSet.isDropSet()) {
+            return SupersetStepResult(nextExerciseId = null, shouldStartRest = false, groupExerciseIds = groupExIds)
+        }
 
         if (groupExIds.size < 2 || !completedSet.isWorkingSet()) {
             return SupersetStepResult(nextExerciseId = null, shouldStartRest = true, groupExerciseIds = groupExIds)
@@ -74,14 +89,17 @@ object SupersetEngine {
             )
         }
 
-        // Ronda completa: arranca el descanso y el próximo foco vuelve al primero con series pendientes.
+        // Ronda completa: arranca el descanso y el próximo foco vuelve al primero con series efectivas
+        // pendientes. Los calentamientos no cuentan: un warmup suelto no debe ganarle al primer real.
+        // Si ya no hay series efectivas pendientes (serie extra/drop), el foco vuelve al primero del grupo.
         val nextRoundEx = groupExIds.firstOrNull { exId ->
-            groupSets.any { it.exerciseId == exId && !it.isCompleted }
-        }
+            groupSets.any { it.exerciseId == exId && it.isWorkingSet() && !it.isCompleted }
+        } ?: groupExIds.firstOrNull()
         return SupersetStepResult(
             nextExerciseId = nextRoundEx,
             shouldStartRest = true,
-            groupExerciseIds = groupExIds
+            groupExerciseIds = groupExIds,
+            phase = SupersetStepPhase.ROUND_COMPLETE
         )
     }
 

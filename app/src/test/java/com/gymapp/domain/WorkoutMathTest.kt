@@ -31,6 +31,27 @@ class WorkoutMathTest {
     }
 
     @Test
+    fun fromTotalKg_toTotalKg_roundTripsCableAndMachinePlates() {
+        val cableTotal = 250.0
+        val cableDisplay = WorkoutMath.fromTotalKg(cableTotal, LoadVariant.CABLE_PLATES, 0.0, 5.0)
+        assertEquals(50.0, cableDisplay, 0.001)
+        assertEquals(cableTotal, WorkoutMath.toTotalKg(cableDisplay, LoadVariant.CABLE_PLATES, 0.0, 5.0), 0.001)
+
+        val machineTotal = 112.5
+        val machineDisplay = WorkoutMath.fromTotalKg(machineTotal, LoadVariant.MACHINE_STACK, 0.0, 5.0)
+        assertEquals(22.5, machineDisplay, 0.001)
+        assertEquals(machineTotal, WorkoutMath.toTotalKg(machineDisplay, LoadVariant.MACHINE_STACK, 0.0, 5.0), 0.001)
+    }
+
+    @Test
+    fun fromTotalKg_toTotalKg_roundTripsPerSideAndBarbell() {
+        assertEquals(40.0, WorkoutMath.fromTotalKg(80.0, LoadVariant.MACHINE_PER_SIDE, 0.0, 5.0), 0.001)
+        assertEquals(80.0, WorkoutMath.toTotalKg(40.0, LoadVariant.MACHINE_PER_SIDE, 0.0, 5.0), 0.001)
+        assertEquals(21.25, WorkoutMath.fromTotalKg(62.5, LoadVariant.BARBELL_PER_SIDE, 20.0, 5.0), 0.001)
+        assertEquals(62.5, WorkoutMath.toTotalKg(21.25, LoadVariant.BARBELL_PER_SIDE, 20.0, 5.0), 0.001)
+    }
+
+    @Test
     fun formatDuration_formatsMinutesHoursAndClampsNegative() {
         assertEquals("00:00", WorkoutMath.formatDuration(-5))
         assertEquals("01:30", WorkoutMath.formatDuration(90))
@@ -146,5 +167,47 @@ class WorkoutMathTest {
 
         val warmup = WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = 4, weightKg = 100.0, reps = 6, isWarmup = true, manualRmKg = 125.0)
         assertEquals(0.0, WorkoutMath.effectiveRmKg(warmup), 0.001)
+    }
+
+    @Test
+    fun plannedSetCounts_ignoresDropSets() {
+        val previous = listOf(
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = 1, isCompleted = true),
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = 2, isCompleted = true),
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = 3, isCompleted = true),
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = 4, isCompleted = true, dropGroupId = "g1", dropIndex = 1),
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1, setNumber = 5, isCompleted = true, dropGroupId = "g1", dropIndex = 2)
+        )
+        // Tres efectivas + dos drops: los drops no son series planificadas extra.
+        assertEquals(3 to 0, WorkoutMath.plannedSetCounts(3, 0, previous, rememberWarmups = true))
+    }
+
+    @Test
+    fun setPositionLabel_dropsInheritParentPositionAndIgnoreThemselves() {
+        val working1 = WorkoutSetEntity(id = 1, workoutId = 1, exerciseId = 1, setNumber = 1)
+        val drop1 = WorkoutSetEntity(id = 2, workoutId = 1, exerciseId = 1, setNumber = 2, weightKg = 30.0, reps = 8, dropGroupId = "g1", dropIndex = 1)
+        val drop2 = WorkoutSetEntity(id = 3, workoutId = 1, exerciseId = 1, setNumber = 3, weightKg = 20.0, reps = 6, dropGroupId = "g1", dropIndex = 2)
+        val working2 = WorkoutSetEntity(id = 4, workoutId = 1, exerciseId = 1, setNumber = 4)
+        val sets = listOf(working1, drop1, drop2, working2)
+
+        assertEquals("Serie 1 de 2", WorkoutMath.setPositionLabel(working1, sets, isEs = true))
+        assertEquals("Serie 1 de 2 · Drop 1", WorkoutMath.setPositionLabel(drop1, sets, isEs = true))
+        assertEquals("Serie 1 de 2 · Drop 2", WorkoutMath.setPositionLabel(drop2, sets, isEs = true))
+        assertEquals("Serie 2 de 2", WorkoutMath.setPositionLabel(working2, sets, isEs = true))
+        assertEquals("Set 1 · Drop 1", WorkoutMath.setPositionLabel(drop1, sets, isEs = false, includeTotal = false))
+    }
+
+    @Test
+    fun recommendDropWeight_rounds90PercentToRealEquipmentSteps() {
+        // Polea/máquina: 90% de 40 = 36, redondeado al escalón de 2,5 kg -> 35.
+        assertEquals(35.0, recommendDropWeight(40.0, EquipmentKind.MACHINE_CABLE, 2.5, 0.0), 0.001)
+        // Escalón de 5 kg -> 35 (no 36).
+        assertEquals(35.0, recommendDropWeight(40.0, EquipmentKind.MACHINE_CABLE, 5.0, 0.0), 0.001)
+        // Barra: 90% de 100 con barra de 20 sigue siendo múltiplo del escalón.
+        assertEquals(90.0, recommendDropWeight(100.0, EquipmentKind.BARBELL, 2.5, 20.0), 0.001)
+        // Mancuerna: 90% de 40 = 36, múltiplo de 2.
+        assertEquals(36.0, recommendDropWeight(40.0, EquipmentKind.DUMBBELL, 2.0, 0.0), 0.001)
+        // Carga liviana por debajo de la barra: no se fuerza al piso de 20 kg.
+        assertEquals(12.5, recommendDropWeight(15.0, EquipmentKind.BARBELL, 2.5, 20.0), 0.001)
     }
 }

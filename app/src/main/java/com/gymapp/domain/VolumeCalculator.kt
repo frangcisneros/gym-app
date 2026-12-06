@@ -53,28 +53,34 @@ object VolumeCalculator {
                 SetType.FEEDER -> feederSetsCount++
                 SetType.WORKING -> {
                     if (set.reps <= 0) continue
-                    workingSetsCount++
+                    // Un drop suma volumen pero no es una serie efectiva extra: pertenece a su padre.
+                    val isDrop = set.isDropSet()
+                    if (!isDrop) workingSetsCount++
                     val setKg = if (set.weightKg > 0.0) set.weightKg * set.reps else 0.0
                     totalVolumeKg += setKg
 
                     val exercise = exercisesById[set.exerciseId]
                     val primaries = exercise?.let { resolvePrimaryMuscles(it) }.orEmpty()
                     if (primaries.isEmpty()) {
-                        unmappedSetsCount++
+                        if (!isDrop) unmappedSetsCount++
                         unmappedVolumeKg += setKg
                     } else {
                         val primarySet = primaries.toSet()
                         for (muscle in primaries) {
                             val bucket = acc.getOrPut(muscle) { MuscleAccumulator() }
-                            bucket.directSets += 1
-                            bucket.effectiveSets += 1.0
+                            if (!isDrop) {
+                                bucket.directSets += 1
+                                bucket.effectiveSets += 1.0
+                            }
                             bucket.volumeKg += setKg
                         }
-                        val secondaries = exercise!!.secondaryMuscleList().filter { it !in primarySet }
-                        for (muscle in secondaries) {
-                            val bucket = acc.getOrPut(muscle) { MuscleAccumulator() }
-                            bucket.indirectSets += 1
-                            bucket.effectiveSets += 0.5
+                        if (!isDrop) {
+                            val secondaries = exercise!!.secondaryMuscleList().filter { it !in primarySet }
+                            for (muscle in secondaries) {
+                                val bucket = acc.getOrPut(muscle) { MuscleAccumulator() }
+                                bucket.indirectSets += 1
+                                bucket.effectiveSets += 0.5
+                            }
                         }
                     }
                 }

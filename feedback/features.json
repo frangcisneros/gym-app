@@ -150,7 +150,7 @@
       "text": "El cuadro donde esta la serie actual, no debe ser scrolleable, debe entrar todo solamente en el recuadro, acomodar la ui para ello",
       "from": "owner",
       "date": "2026-12-04",
-      "status": "pending",
+      "status": "done",
       "mailId": "<010001a2436fc3e5-c273316c-30e7-43f5-9d0c-e791ee15bd60-000000@email.amazonses.com>",
       "issueNumber": 26,
       "issueUrl": "https://github.com/frangcisneros/gym-app/issues/26"
@@ -161,7 +161,7 @@
       "text": "Sigo sin poder ordenar los ejercicios dejandolos apretados en el carrusel",
       "from": "owner",
       "date": "2026-12-04",
-      "status": "pending",
+      "status": "done",
       "mailId": "<010001a24376ef25-fef96738-cbd3-4e56-8032-189125c5f36c-000000@email.amazonses.com>",
       "issueNumber": 27,
       "issueUrl": "https://github.com/frangcisneros/gym-app/issues/27"
@@ -172,7 +172,7 @@
       "text": "se me relleno solo el dato de un ejercicio después que termino el descanso y abri la app",
       "from": "owner",
       "date": "2026-12-04",
-      "status": "pending",
+      "status": "done",
       "mailId": "<010001a2438016d9-0cb6bf7e-f41a-4f55-b099-decaa1d39161-000000@email.amazonses.com>",
       "issueNumber": 28,
       "issueUrl": "https://github.com/frangcisneros/gym-app/issues/28"
@@ -183,7 +183,7 @@
       "text": "Cuando abro el teclado, me tapa la interfaz de manera molesta, se puede solucionar? se me ocurre abriendo en foco lo que estoy anotando (trayendolo adelante bien visible y difuminando el fondo pero que quede justo arriba del teclado pero sin moverlo demasiado)",
       "from": "owner",
       "date": "2026-12-05",
-      "status": "pending",
+      "status": "done",
       "mailId": "<010001a24382ed74-9451cfb0-b390-4c1b-984d-14ea3e89c718-000000@email.amazonses.com>",
       "issueNumber": 29,
       "issueUrl": "https://github.com/frangcisneros/gym-app/issues/29"
@@ -194,7 +194,7 @@
       "text": "hice 50x11 en ext de tríceps y me recomienda hacer 40x10 por qué?",
       "from": "owner",
       "date": "2026-12-05",
-      "status": "pending",
+      "status": "done",
       "mailId": "<010001a24383cedb-f4040a0d-8b35-4955-a259-539536f3d92d-000000@email.amazonses.com>",
       "issueNumber": 30,
       "issueUrl": "https://github.com/frangcisneros/gym-app/issues/30"
@@ -205,7 +205,7 @@
       "text": "cuando creo un ejercicio personalizado dentro de la rutina no me deja enviarlo como idea",
       "from": "owner",
       "date": "2026-12-05",
-      "status": "pending",
+      "status": "done",
       "mailId": "<010001a243950103-1a39a5d8-2f47-4345-879b-26b00e850c70-000000@email.amazonses.com>",
       "issueNumber": 31,
       "issueUrl": "https://github.com/frangcisneros/gym-app/issues/31"
@@ -216,7 +216,7 @@
       "text": "hice 40x8 y me recomendo hacer 50x11 no tiene sentido",
       "from": "owner",
       "date": "2026-12-05",
-      "status": "pending",
+      "status": "done",
       "mailId": "<010001a2439bf485-0f89590c-305a-41ca-9ba9-991023247f8d-000000@email.amazonses.com>",
       "issueNumber": 32,
       "issueUrl": "https://github.com/frangcisneros/gym-app/issues/32"
@@ -227,7 +227,7 @@
       "text": "Termino la superserie (el segundo ejercicio) tiene q volver al primero",
       "from": "owner",
       "date": "2026-12-05",
-      "status": "pending",
+      "status": "done",
       "mailId": "<010001a243a44232-4cb78c40-6d3e-47d7-b52d-6f3018ca3c21-000000@email.amazonses.com>",
       "issueNumber": 33,
       "issueUrl": "https://github.com/frangcisneros/gym-app/issues/33"
@@ -238,10 +238,18 @@
       "text": "posibilidad de hacer droñ",
       "from": "anon",
       "date": "2026-12-05",
-      "status": "pending",
+      "status": "done",
       "mailId": "<010001a243ac0c5c-4b2850c2-c845-42bd-88bf-39873f7b68bf-000000@email.amazonses.com>",
       "issueNumber": 34,
       "issueUrl": "https://github.com/frangcisneros/gym-app/issues/34"
+    },
+    {
+      "id": "desactivar-anotacion-calentamientos",
+      "type": "idea",
+      "text": "Desactivar la anotación de calentamientos",
+      "from": "owner",
+      "date": "2026-12-06",
+      "status": "done"
     }
   ]
 }

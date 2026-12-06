@@ -1,6 +1,6 @@
 # GymApp — Operación y estado actual
 
-> Última actualización: **2026-11-29**. Ver [`PROYECTO.md`](PROYECTO.md) para arquitectura, modelo de datos, reglas de dominio y bitácora completa, y [`ROADMAP.md`](ROADMAP.md) para el backlog.
+> Última actualización: **2026-12-06**. Ver [`PROYECTO.md`](PROYECTO.md) para arquitectura, modelo de datos, reglas de dominio y bitácora completa, y [`ROADMAP.md`](ROADMAP.md) para el backlog.
 
 ## 1. Una app
 
@@ -20,6 +20,14 @@ adb install -r app\build\outputs\apk\prod\debug\app-prod-debug.apk
 ```
 
 Ruta: `app\build\outputs\apk\prod\debug\app-prod-debug.apk`.
+
+E2E de regresiones W8 (los casos de `tools/e2e/cases/`):
+
+```powershell
+python tools/e2e/adb_e2e_verify.py --flow workout --cases
+```
+
+Los artefactos de fallo van a `tools/e2e/artifacts/` (ignorado por git). `--cases` no falla si no hay casos.
 
 ## 3. Datos
 
@@ -41,19 +49,21 @@ Arranca con el catálogo de 38 ejercicios, las 6 rutinas y los grupos 4/5 días,
 
 ## 7. Verificación de una iteración
 
-1. `:app:testProdDebugUnitTest` (hoy **189 tests**) y ambos `assemble`.
+1. `:app:testProdDebugUnitTest` (hoy **239 tests**) y ambos `assemble`.
 2. E2E en dev (emulador `medium_phone` API 35 headless o el Motorola) siguiendo [`EMULADOR.md`](EMULADOR.md) §8.
 3. Capturas nuevas en `docs/img/` y actualizar `PROYECTO.md` (bitácora) y `ROADMAP.md`.
 4. Si tocaste prod: `adb install -r` y verificar que el historial sigue (contar filas con `tools/e2e/check_db.py`).
 
 ## 8. Estado funcional (resumen)
 
-Sesión por serie con una sola card, OK como único avance, descanso a pantalla completa con saltar, calentamiento como modo + saltar, placeholders grises, RIR aprendido, RM auto/manual, doble progresión, calentamiento automático, día perdido con planes, memoria de orden, sustitutos por defecto, cobertura, récords con festejo, volumen semanal/descarga, sesión corta, notificación de descanso, rutinas editables/vaciables/borrables, semanas 3/4/5 días, entreno libre que se puede guardar como rutina, backup JSON e historial con gráficos.
+Sesión por serie con una sola card, OK como único avance, descanso a pantalla completa con saltar, calentamiento como modo + saltar, placeholders grises, RIR aprendido, RM auto/manual, doble progresión, calentamiento automático, día perdido con planes, memoria de orden, sustitutos por defecto, cobertura, récords con festejo, volumen semanal/descarga, sesión corta, notificación de descanso, rutinas editables/vaciables/borrables, semanas 3/4/5 días, entreno libre que se puede guardar como rutina, backup JSON e historial con gráficos. En W8 se suman carrusel reordenable por long-press, toggle *Anotar calentamientos*, sugerencia anclada a la sesión, card compacta sobre el teclado y dropset completo (Drop 1/2 sin descanso, visible en historial).
 
 ## 9. Límites conocidos
 
 - Los GIF de 6 ejercicios nuevos reutilizan animaciones parecidas (placeholder).
-- El orden sugerido se prueba por dominio; falta la pasada E2E completa de reordenar y finalizar.
+- El reorden del carrusel tiene caso E2E (`issue_27`) y pasó en emulador.
 - El festejo usa emojis del sistema (no arte propio).
 - Borrar una rutina deja `workouts.routineId` huérfano (no rompe nada, sólo no compara por rutina esas sesiones).
 - El "Enter" del teclado en REPS todavía no completa la serie; se usa OK.
+- El dropset está completo y con caso E2E (`issue_34.py`).
+- `--flow all` deja una deuda del harness legacy en `adaptive`: la nota guardada no se ve en Historial hasta expandir la sesión. El gate obligatorio es `--flow workout --cases`.

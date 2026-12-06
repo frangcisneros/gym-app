@@ -61,7 +61,8 @@ object GoalEvaluator {
     }
 
     private fun setQualifies(goal: GoalEntity, set: WorkoutSetEntity): Boolean {
-        if (!set.isCompleted || !set.isWorkingSet()) return false
+        // Un drop pertenece a su serie padre: no suma una serie efectiva para la meta.
+        if (!set.isCompleted || !set.isWorkingSet() || set.isDropSet()) return false
 
         val minWeight = goal.targetWeightKg
         if (minWeight != null && minWeight > 0.0 && set.weightKg + 1e-6 < minWeight) {

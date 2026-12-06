@@ -71,6 +71,7 @@ import com.gymapp.domain.SessionComparison
 import com.gymapp.domain.SessionVolumeSummary
 import com.gymapp.domain.VolumeCalculator
 import com.gymapp.domain.WorkoutMath
+import com.gymapp.domain.recommendDropWeight
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -122,6 +123,8 @@ data class GymUiState(
     val restRemainingSeconds: Int = 0,
     val restTotalSeconds: Int = 90,
     val restEndTimeMillis: Long = 0L,
+    /** Próximo ejercicio de la superserie a enfocar al terminar el descanso (issue #33). */
+    val restPendingNextExerciseId: Long? = null,
     val usuallyTrainsToFailure: Boolean = false,
     val pendingPreWorkoutCheckIn: Boolean = false,
     val weightModeMigrationVisible: Boolean = false,
@@ -157,6 +160,15 @@ data class GymUiState(
     val routineUpdatePrompt: RoutineUpdatePrompt? = null
 )
 
+/** CSV del orden manual del workout; null cuando está vacío (usar orden derivado). */
+private fun parseExerciseOrderCsv(csv: String?): List<Long>? {
+    if (csv.isNullOrBlank()) return null
+    return csv.split(',')
+        .mapNotNull { it.trim().toLongOrNull() }
+        .distinct()
+        .takeIf { it.isNotEmpty() }
+}
+
 class GymViewModel(
     private val dao: GymDao,
     private val database: GymDatabase,
@@ -168,6 +180,7 @@ class GymViewModel(
     private val _restRemainingSeconds = MutableStateFlow(0)
     private val _restTotalSeconds = MutableStateFlow(90)
     private val _restEndTimeMillis = MutableStateFlow(0L)
+    private val _restPendingNextExerciseId = MutableStateFlow<Long?>(null)
     private val _recentPrAlert = MutableStateFlow<PrAchievement?>(null)
     private val _lastFinishedSummary = MutableStateFlow<Pair<WorkoutEntity, SessionVolumeSummary>?>(null)
     private val _orderSuggestion = MutableStateFlow<OrderSuggestion?>(null)
@@ -292,8 +305,9 @@ class GymViewModel(
             _routineUpdatePrompt
         ) { orderSuggestion, warmupMode, freeWorkoutPrompt, checkIn, routineUpdatePrompt ->
             listOf<Any?>(orderSuggestion, warmupMode, freeWorkoutPrompt, checkIn, routineUpdatePrompt)
-        }
-    ) { a, b -> a + b }
+        },
+        _restPendingNextExerciseId
+    ) { a, b, restNextExerciseId -> a + b + listOf<Any?>(restNextExerciseId) }
 
     val uiState: StateFlow<GymUiState> = combine(
         coreFlow,
@@ -311,6 +325,7 @@ class GymViewModel(
         val freeWorkoutSavePrompt = transient[7] as FreeWorkoutSavePrompt?
         val pendingCheckIn = transient[8] as Boolean
         val routineUpdatePrompt = transient[9] as RoutineUpdatePrompt?
+        val restPendingNextExerciseId = transient[10] as Long?
 
         val prefs = dom.preferences
         val clock = OffsetAppClock(dayOffsetDays = prefs.debugDayOffsetDays, baseClock = baseClock)
@@ -405,7 +420,7 @@ class GymViewModel(
             core.activeSets.map { it.exerciseId }.distinct().mapNotNull { exerciseId ->
                 val exercise = exerciseMap[exerciseId] ?: return@mapNotNull null
                 val stored = prescriptions[exerciseId]
-                val target = stored?.let { ProgressionTarget(it.weightKg, it.repsMin, it.repsMax, it.rirTarget) }
+                val planned = stored?.let { ProgressionTarget(it.weightKg, it.repsMin, it.repsMax, it.rirTarget) }
                     ?: ProgressionEngine.suggestion(
                         ProgressionInput(
                             lastWorkingSets = performedWorkingSets(previousByExercise[exerciseId].orEmpty())
@@ -420,6 +435,20 @@ class GymViewModel(
                             recommendSmallMuscleDropWeight = prefs.recommendSmallMuscleDropWeight
                         )
                     )
+                // Issues #30/#32: con series hechas hoy la sugerencia sale de lo real, no del plan viejo.
+                val doneToday = performedWorkingSets(
+                    core.activeSets.filter { it.exerciseId == exerciseId }
+                ).sortedBy { it.setNumber }
+                val target = planned?.let { plan ->
+                    if (doneToday.isEmpty()) {
+                        plan
+                    } else {
+                        ProgressionEngine.inSessionTarget(
+                            planned = plan,
+                            performedSets = doneToday.map { SetPerformance(it.weightKg, it.reps, WorkoutMath.effectiveRir(it)) }
+                        )
+                    }
+                }
                 target?.let { exerciseId to it }
             }.toMap()
         }
@@ -518,12 +547,16 @@ class GymViewModel(
             activeWorkout = core.activeWorkout,
             activeSets = core.activeSets,
             activeSessionVolume = activeSessionVolume,
-            sessionOrder = SessionComparison.sessionOrder(core.activeSets),
+            sessionOrder = SessionComparison.sessionOrder(
+                core.activeSets,
+                parseExerciseOrderCsv(core.activeWorkout?.exerciseOrderCsv)
+            ),
             sessionComparisonByExercise = sessionComparisonByExercise,
             lastRoutineSession = lastRoutineSession,
             restRemainingSeconds = restRemaining,
             restTotalSeconds = restTotal,
             restEndTimeMillis = restEnd,
+            restPendingNextExerciseId = restPendingNextExerciseId,
             usuallyTrainsToFailure = usuallyTrainsToFailure,
             pendingPreWorkoutCheckIn = pendingCheckIn && core.activeWorkout != null,
             weightModeMigrationVisible = weightModeMigrationVisible,
@@ -612,6 +645,11 @@ class GymViewModel(
 
     fun setRememberWarmupSets(enabled: Boolean) {
         updatePreferences { it.copy(rememberWarmupSets = enabled) }
+    }
+
+    /** Apagado: no se crean series de calentamiento ni rampa automática al iniciar sesión. */
+    fun setLogWarmupSets(enabled: Boolean) {
+        updatePreferences { it.copy(logWarmupSets = enabled) }
     }
 
     fun setProgressionSuggestionsEnabled(enabled: Boolean) {
@@ -958,12 +996,14 @@ class GymViewModel(
             for (exercise in routine.exercises) {
                 val item = itemsByExercise[exercise.id]
                 val prevSets = dao.getPreviousWorkoutSets(exercise.id, workoutId)
-                val (workingCount, warmupCount) = WorkoutMath.plannedSetCounts(
+                val (workingCount, plannedWarmups) = WorkoutMath.plannedSetCounts(
                     defaultSets = item?.defaultSets ?: 3,
                     routineWarmupSets = item?.warmupSets ?: 0,
                     previousSets = prevSets,
                     rememberWarmups = prefs.rememberWarmupSets
                 )
+                // Preferencia global: sin anotación de calentamientos no se crea ninguna serie WARMUP.
+                val warmupCount = if (prefs.logWarmupSets) plannedWarmups else 0
                 val prevWarmups = prevSets.filter { !it.isWorkingSet() }
                 val prevWorking = prevSets.filter { it.isWorkingSet() }
                 val effectiveWorking = if (prefs.deloadPending) maxOf(1, workingCount / 2) else workingCount
@@ -986,7 +1026,7 @@ class GymViewModel(
                     ?: performed.maxOfOrNull { it.weightKg } ?: 0.0
 
                 // WP2: rampa por % del peso de trabajo cuando no hay calentamientos recordados.
-                val autoWarmups = if (prefs.rememberWarmupSets && prefs.autoWarmupPercent &&
+                val autoWarmups = if (prefs.logWarmupSets && prefs.rememberWarmupSets && prefs.autoWarmupPercent &&
                     warmupCount == 0 && prevWarmups.isEmpty() && workingWeight > 0.0 &&
                     (exercise.slot.isEmpty() || exercise.slot !in warmedSlots)
                 ) {
@@ -1057,21 +1097,39 @@ class GymViewModel(
         }
     }
 
+    /**
+     * Agrega un ejercicio a mitad de sesión con series efectivas nuevas en 0/0.
+     * No copia peso/reps de la sesión anterior: sólo cuenta las series efectivas existentes
+     * para numerar y usa la cantidad planificada de la rutina (default 3).
+     */
     fun addExerciseToActiveWorkout(exerciseId: Long) {
         viewModelScope.launch {
             val workout = uiState.value.activeWorkout ?: return@launch
             val existing = uiState.value.activeSets.filter { it.exerciseId == exerciseId }
-            val nextSetNum = existing.size + 1
-            val prev = dao.getPreviousWorkoutSets(exerciseId, workout.id).getOrNull(nextSetNum - 1)
-            dao.insertSet(
+            val existingWorking = existing.count { it.isWorkingSet() }
+            val planned = uiState.value.routines
+                .firstOrNull { it.routine.id == workout.routineId }
+                ?.items
+                ?.firstOrNull { it.exerciseId == exerciseId }
+                ?.defaultSets
+                ?.takeIf { it > 0 }
+                ?: 3
+            // Ejercicio nuevo en la sesión: la cantidad planificada. Ya presente: una serie más.
+            val toCreate = if (existing.isEmpty()) planned.coerceIn(1, 8) else 1
+            val rir = learnedRir()
+            val supersetGroupId = existing.firstNotNullOfOrNull { it.supersetGroupId }
+            val newSets = (1..toCreate).map { offset ->
                 WorkoutSetEntity(
                     workoutId = workout.id,
                     exerciseId = exerciseId,
-                    setNumber = nextSetNum,
-                    weightKg = prev?.weightKg ?: 0.0,
-                    reps = prev?.reps ?: 0
+                    setNumber = existingWorking + offset,
+                    weightKg = 0.0,
+                    reps = 0,
+                    rir = rir,
+                    supersetGroupId = supersetGroupId
                 )
-            )
+            }
+            dao.insertSets(newSets)
         }
     }
 
@@ -1121,12 +1179,33 @@ class GymViewModel(
         }
     }
 
+    /**
+     * Mueve un ejercicio del carrusel a [toIndex] y guarda el orden manual en el workout activo.
+     * Índice inválido o ejercicio ausente: no hace nada. Nunca duplica ids.
+     */
+    fun reorderSessionExercise(exerciseId: Long, toIndex: Int) {
+        val workout = uiState.value.activeWorkout ?: return
+        val currentOrder = uiState.value.sessionOrder
+        if (exerciseId !in currentOrder) return
+        if (toIndex !in currentOrder.indices) return
+        val reordered = currentOrder.toMutableList().apply {
+            remove(exerciseId)
+            add(toIndex.coerceIn(0, size), exerciseId)
+        }
+        if (reordered == currentOrder) return
+        viewModelScope.launch {
+            dao.updateWorkoutExerciseOrder(workout.id, reordered.joinToString(","))
+        }
+    }
+
     /** Agrega una serie al final; [warmup] la crea como calentamiento (sin descanso). */
     fun addSet(exerciseId: Long, warmup: Boolean = false) {
         viewModelScope.launch {
             val workout = uiState.value.activeWorkout ?: return@launch
             val existing = uiState.value.activeSets.filter { it.exerciseId == exerciseId }
             val existingGroupId = existing.firstNotNullOfOrNull { it.supersetGroupId }
+            // Sin anotación de calentamientos la serie pedida como warmup se crea efectiva.
+            val createWarmup = warmup && uiState.value.preferences.logWarmupSets
             dao.insertSet(
                 WorkoutSetEntity(
                     workoutId = workout.id,
@@ -1134,13 +1213,75 @@ class GymViewModel(
                     setNumber = existing.size + 1,
                     weightKg = 0.0,
                     reps = 0,
-                    isWarmup = warmup,
-                    setType = if (warmup) SetType.WARMUP.name else SetType.WORKING.name,
-                    rir = if (warmup) null else learnedRir(),
+                    isWarmup = createWarmup,
+                    setType = if (createWarmup) SetType.WARMUP.name else SetType.WORKING.name,
+                    rir = if (createWarmup) null else learnedRir(),
                     supersetGroupId = existingGroupId
                 )
             )
         }
+    }
+
+    /**
+     * Agrega un drop al final de la cadena del padre: misma serie, un escalón más de peso.
+     * Sin peso manual se recomienda el 90% del padre/drop anterior redondeado al equipo.
+     */
+    fun addDropSet(
+        exerciseId: Long,
+        parentSet: WorkoutSetEntity? = null,
+        weightKg: Double? = null,
+        onInserted: (Long) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val workout = uiState.value.activeWorkout ?: return@launch
+            val exercise = uiState.value.exerciseMap[exerciseId] ?: return@launch
+            val exerciseSets = uiState.value.activeSets.filter { it.exerciseId == exerciseId }
+            val parent = parentSet
+                ?: exerciseSets
+                    .sortedBy { it.id }
+                    .firstOrNull { it.isWorkingSet() && !it.isDropSet() && it.weightKg > 0.0 }
+                ?: return@launch
+            val groupId = parent.dropGroupId?.takeIf { it.isNotBlank() }
+                ?: "drop_${UUID.randomUUID().toString().take(8)}"
+            val groupMax = exerciseSets
+                .filter { it.dropGroupId == groupId }
+                .maxOfOrNull { it.dropIndex } ?: 0
+            val prefs = uiState.value.preferences
+            val chosenWeight = weightKg?.takeIf { it > 0.0 }
+                ?: recommendDropWeight(
+                    parentWeightKg = parent.weightKg,
+                    equipment = equipmentKindFor(exercise),
+                    incrementKg = incrementFor(prefs, exercise),
+                    barWeightKg = barWeightFor(prefs, exercise)
+                )
+            val id = dao.insertSet(
+                WorkoutSetEntity(
+                    workoutId = workout.id,
+                    exerciseId = exerciseId,
+                    setNumber = parent.setNumber,
+                    weightKg = chosenWeight,
+                    reps = 0,
+                    rir = learnedRir(),
+                    setType = SetType.WORKING.name,
+                    dropGroupId = groupId,
+                    dropIndex = groupMax + 1,
+                    supersetGroupId = parent.supersetGroupId
+                )
+            )
+            onInserted(id)
+        }
+    }
+
+    /** Peso total recomendado para un drop del padre indicado (para precargar el diálogo). */
+    fun recommendDropWeightKg(exerciseId: Long, parentWeightKg: Double): Double? {
+        val exercise = uiState.value.exerciseMap[exerciseId] ?: return null
+        val prefs = uiState.value.preferences
+        return recommendDropWeight(
+            parentWeightKg = parentWeightKg,
+            equipment = equipmentKindFor(exercise),
+            incrementKg = incrementFor(prefs, exercise),
+            barWeightKg = barWeightFor(prefs, exercise)
+        )
     }
 
     fun updateSet(set: WorkoutSetEntity) {
@@ -1157,7 +1298,8 @@ class GymViewModel(
         )
         viewModelScope.launch {
             dao.updateSet(updated)
-            if (nextCompleted && updated.isWorkingSet()) {
+            // Un drop suma volumen pero no dispara PR propio: hereda la serie padre.
+            if (nextCompleted && updated.isWorkingSet() && !updated.isDropSet()) {
                 val priorSets = uiState.value.completedWorkouts.flatMap { it.sets } +
                     uiState.value.activeSets.filter { it.id != updated.id && it.isCompleted }
                 val pr = PrDetector.evaluateSet(updated, priorSets)
@@ -1167,7 +1309,8 @@ class GymViewModel(
             }
         }
         var triggeredRestSecs: Int? = null
-        if (nextCompleted && updated.isWorkingSet()) {
+        // Completar un drop no abre descanso ni cierra la ronda de superserie: sigue el usuario.
+        if (nextCompleted && updated.isWorkingSet() && !updated.isDropSet()) {
             val step = SupersetEngine.nextStepAfterSet(
                 activeSets = uiState.value.activeSets,
                 completedSet = updated,
@@ -1180,7 +1323,9 @@ class GymViewModel(
                     restSecondsFor(set.exerciseId)
                 }
                 triggeredRestSecs = restSecs
-                startRestTimer(restSecs, source = "auto_after_set")
+                // Issue #33: si la ronda cerró en superserie, el descanso recuerda a qué ejercicio volver.
+                val nextInGroup = step.nextExerciseId.takeIf { updated.supersetGroupId != null }
+                startRestTimer(restSecs, source = "auto_after_set", nextExerciseIdInGroup = nextInGroup)
             }
         }
         UsageLogger.log(
@@ -1219,7 +1364,9 @@ class GymViewModel(
                         )
                     }
                 } else {
-                    exSets.forEach { toUpdate.add(it.copy(supersetGroupId = groupId)) }
+                    // Sólo se etiquetan las series pendientes: no se reescribe historia ya completada.
+                    exSets.filter { !it.isCompleted }
+                        .forEach { toUpdate.add(it.copy(supersetGroupId = groupId)) }
                 }
             }
             if (toUpdate.isNotEmpty()) dao.updateSets(toUpdate)
@@ -1282,6 +1429,7 @@ class GymViewModel(
 
     /** Modo calentamiento: al prenderlo la serie actual pasa a calentamiento y las que sigan también. */
     fun setWarmupMode(enabled: Boolean, currentSet: WorkoutSetEntity?) {
+        if (enabled && !uiState.value.preferences.logWarmupSets) return
         _warmupMode.value = enabled
         if (currentSet == null) return
         val desired = if (enabled) SetType.WARMUP else SetType.WORKING
@@ -1366,7 +1514,11 @@ class GymViewModel(
         startRestTimer(secs, source = "manual")
     }
 
-    private fun startRestTimer(seconds: Int, source: String = "manual") {
+    private fun startRestTimer(
+        seconds: Int,
+        source: String = "manual",
+        nextExerciseIdInGroup: Long? = null
+    ) {
         val safeSeconds = seconds.coerceAtLeast(1)
         val now = System.currentTimeMillis()
         val endMillis = now + safeSeconds * 1000L
@@ -1376,7 +1528,8 @@ class GymViewModel(
         _restEndTimeMillis.value = endMillis
         _restRemainingSeconds.value = safeSeconds
         UsageLogger.log(appContext, "rest_start", "secs=${safeSeconds}s source=$source workoutId=${uiState.value.activeWorkout?.id ?: -1}")
-        persistRestTimer(endMillis, safeSeconds)
+        _restPendingNextExerciseId.value = nextExerciseIdInGroup
+        persistRestTimer(endMillis, safeSeconds, nextExerciseIdInGroup)
         syncLockscreenNotification(endMillis, safeSeconds)
         launchRestLoop()
     }
@@ -1415,6 +1568,7 @@ class GymViewModel(
         val savedEnd = prefs.getLong(KEY_REST_END_MS, 0L)
         val savedTotal = prefs.getInt(KEY_REST_TOTAL_S, 90)
         val savedWorkoutId = prefs.getLong(KEY_REST_WORKOUT_ID, -1L)
+        val savedNextExerciseId = prefs.getLong(KEY_REST_NEXT_EXERCISE_ID, -1L).takeIf { it > 0L }
         if (savedEnd <= System.currentTimeMillis()) {
             if (savedEnd > 0L) UsageLogger.log(appContext, "rest_restore_expired", "workoutId=$savedWorkoutId")
             clearPersistedRestTimer()
@@ -1436,20 +1590,34 @@ class GymViewModel(
             _restTotalSeconds.value = restPlannedSeconds
             _restEndTimeMillis.value = savedEnd
             _restRemainingSeconds.value = rem
-            UsageLogger.log(appContext, "rest_restore", "rem=${rem}s total=${savedTotal}s workoutId=${active.id}")
+            _restPendingNextExerciseId.value = savedNextExerciseId
+            UsageLogger.log(
+                appContext,
+                "rest_restore",
+                "rem=${rem}s total=${savedTotal}s workoutId=${active.id} nextEx=${savedNextExerciseId ?: -1}"
+            )
             syncLockscreenNotification(savedEnd, rem)
             launchRestLoop()
         }
     }
 
-    private fun persistRestTimer(endMillis: Long, totalSeconds: Int) {
+    private fun persistRestTimer(
+        endMillis: Long,
+        totalSeconds: Int,
+        nextExerciseIdInGroup: Long? = _restPendingNextExerciseId.value
+    ) {
         val prefs = appContext?.getSharedPreferences(REST_PREFS_NAME, Context.MODE_PRIVATE) ?: return
         val workoutId = uiState.value.activeWorkout?.id ?: -1L
-        prefs.edit()
+        val editor = prefs.edit()
             .putLong(KEY_REST_END_MS, endMillis)
             .putInt(KEY_REST_TOTAL_S, totalSeconds)
             .putLong(KEY_REST_WORKOUT_ID, workoutId)
-            .apply()
+        if (nextExerciseIdInGroup != null) {
+            editor.putLong(KEY_REST_NEXT_EXERCISE_ID, nextExerciseIdInGroup)
+        } else {
+            editor.remove(KEY_REST_NEXT_EXERCISE_ID)
+        }
+        editor.apply()
     }
 
     private fun clearPersistedRestTimer() {
@@ -1458,6 +1626,19 @@ class GymViewModel(
             ?.remove(KEY_REST_END_MS)
             ?.remove(KEY_REST_TOTAL_S)
             ?.remove(KEY_REST_WORKOUT_ID)
+            ?.remove(KEY_REST_NEXT_EXERCISE_ID)
+            ?.apply()
+    }
+
+    /**
+     * La pantalla ya aplicó el foco pendiente de la superserie al terminar/saltar el descanso.
+     * Se limpia el valor en memoria y el persistido sin tocar el resto del estado del timer.
+     */
+    fun clearRestPendingNextExercise() {
+        _restPendingNextExerciseId.value = null
+        appContext?.getSharedPreferences(REST_PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.remove(KEY_REST_NEXT_EXERCISE_ID)
             ?.apply()
     }
 
@@ -1596,10 +1777,7 @@ class GymViewModel(
      * el orden en que se completaron y la cantidad de series efectivas/calentamiento de cada uno.
      */
     private fun buildFreeWorkoutPrompt(workout: WorkoutEntity, state: GymUiState): FreeWorkoutSavePrompt? {
-        val items = state.activeSets
-            .sortedBy { it.completedAt ?: it.id }
-            .map { it.exerciseId }
-            .distinct()
+        val items = state.sessionOrder
             .mapNotNull { exerciseId ->
                 val sets = state.activeSets.filter { it.exerciseId == exerciseId }
                 val working = sets.count { it.isWorkingSet() }
@@ -1636,7 +1814,7 @@ class GymViewModel(
         val routine = state.routines.firstOrNull { it.routine.id == routineId } ?: return null
         val originalOrder = routine.items.sortedBy { it.sortOrder }.map { it.exerciseId }
         val setsByExercise = state.activeSets.groupBy { it.exerciseId }
-        val completedExercises = SessionComparison.sessionOrder(state.activeSets).mapNotNull { exId ->
+        val completedExercises = state.sessionOrder.mapNotNull { exId ->
             val sets = setsByExercise[exId].orEmpty()
             if (sets.none { it.isCompleted }) return@mapNotNull null
             exId to sets.count { it.isCompleted && it.isWorkingSet() }.coerceAtLeast(1)
@@ -2092,6 +2270,7 @@ class GymViewModel(
         private const val KEY_REST_END_MS = "rest_end_ms"
         private const val KEY_REST_TOTAL_S = "rest_total_s"
         private const val KEY_REST_WORKOUT_ID = "rest_workout_id"
+        private const val KEY_REST_NEXT_EXERCISE_ID = "rest_next_exercise_id"
 
         fun factory(database: GymDatabase, appContext: Context? = null): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

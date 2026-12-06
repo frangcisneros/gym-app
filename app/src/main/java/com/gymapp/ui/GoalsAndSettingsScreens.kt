@@ -493,6 +493,16 @@ fun SettingsScreen(
                         onCheckedChange = { viewModel.setRememberWarmupSets(it) }
                     )
                     SettingsSwitchRow(
+                        title = if (isEs) "Anotar calentamientos" else "Log warm-up sets",
+                        subtitle = if (isEs) {
+                            "Crea series de calentamiento y rampa automática al iniciar. Apagado: sólo series efectivas."
+                        } else {
+                            "Creates warm-up sets and the automatic ramp on start. Off: only working sets."
+                        },
+                        checked = state.preferences.logWarmupSets,
+                        onCheckedChange = { viewModel.setLogWarmupSets(it) }
+                    )
+                    SettingsSwitchRow(
                         title = if (isEs) "Sugerencias de progresión" else "Progression suggestions",
                         subtitle = if (isEs) {
                             "Precarga el peso/reps de la próxima sesión y muestra la sugerencia (doble progresión)."

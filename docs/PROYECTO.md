@@ -216,7 +216,7 @@ El backlog priorizado, con justificación científica, criterios de aceptación 
 - **P3**: timer en notificación (WP10), modo sesión corta (WP12).
 - **No construir**: fallo obligatorio, MEV/MAV/MRV como métricas, %1RM fijo, RIR decimales, readiness/HRV, deload por calendario, periodización automática, feed social (ver ROADMAP §5).
 
-Ideas sueltas todavía sin paquete: superseries, drop sets/rest-pause, ejercicios a peso corporal en volumen/gráficos, notas por serie/ejercicio, importar historial de Hevy (CSV), unidades lb, mediciones corporales y fotos, sincronización opcional.
+Ideas sueltas todavía sin paquete: superseries, rest-pause, ejercicios a peso corporal en volumen/gráficos, notas por serie/ejercicio, importar historial de Hevy (CSV), unidades lb, mediciones corporales y fotos, sincronización opcional.
 
 ## 9. Entorno de pruebas
 
@@ -633,3 +633,45 @@ Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 
 - **Releases firmadas:** keystore local + `keystore.properties` (ignorados por git), `versionCode` derivado de `version.txt`, publicación con `tools/release/publish.ps1` a GitHub Releases e instalación/actualización con Obtainium.
 - **Verificación:** 189 tests OK; `assembleProdDebug` y `assembleProdRelease` OK; feedback probado E2E desde la release en un emulador (llegó el mail con versión, dispositivo e idioma).
 - **Una sola app (2026-11-29):** se eliminó el flavor `dev` y sus herramientas (datos dummies, simulador de días, `tools/dev`). Queda `prod` con el modo dueño en Ajustes.
+
+## 17. Iteración 2026-12-06 (W8: cierre de issues #26-#34, 5b y release 0.3.8)
+
+### Alcance
+
+- Issues #26-#34 y pedido 5b: card sin scroll (#26), reordenar carrusel con long-press (#27), calentamientos sin precarga y preferencia *Anotar calentamientos* (#28 y 5b), teclado sobre la card (#29), sugerencia anclada a la sesión (#30/#32), idea de ejercicio propio (#31), foco al cerrar ronda de superserie (#33) y dropset (#34).
+- W7b terminó el alta de dropset en la card y su caso directo en emulador; el feature quedó completo.
+
+### Decisiones
+
+- Los casos E2E viven en `tools/e2e/cases/issue_*.py` y se cargan por descubrimiento dinámico (`--cases`).
+- `reset_app(driver)` deja estado determinista (`pm clear`, onboarding ES, permiso de notificaciones) al inicio de los casos que lo necesitan. Elimina borradores y sesiones residuales.
+- Cada fila de la matriz W8 apunta a su caso y canal. #34 tiene E2E (`issue_34.py`) más cobertura `JVM-Domain`.
+- El dropset quedó terminado: serie padre + Drop 1/2 sin descanso, volumen propio sin serie efectiva extra, sin PR y visible en historial.
+
+### Diagnóstico del flow base `workout` (W6b)
+
+El fallo `Expected 2 working series in header, got: [01:21 • 1 series • 400 kg]` era del harness, no de la app. La card avanzaba a un calentamiento y el harness escribía kg/reps ahí; `VolumeCalculator` sólo suma `WORKING`. Ahora el flow saltea pendientes, navega a una `Serie` real antes de escribir, espera las 2 series efectivas y calcula la carga PR sobre la card enfocada (y sobre la DB debug) para no depender del historial previo.
+
+### Verificación
+
+- `gradlew :app:assembleProdDebug`: **BUILD SUCCESSFUL**; `adb install -r`: **Success**.
+- `gradlew :app:testProdDebugUnitTest --rerun-tasks`: **239 tests, 0 fallos**.
+- `python tools/e2e/adb_e2e_verify.py --self-test`: **PASS**.
+- `python tools/e2e/adb_e2e_verify.py --flow workout --skip-install --cases`: **PASS**, 7/7 casos (`issue_26_29`, `issue_27`, `issue_28_5b`, `issue_30_32`, `issue_31`, `issue_33`, `issue_34`).
+- `--flow all --skip-install`: onboarding, panel, exercises, builder y workout **PASS**. `adaptive` falla en la aserción legacy `Saved session note not visible in HistoryScreen`: la nota se guarda, pero la pantalla de Historial no la muestra hasta expandir la sesión; queda como deuda del harness legacy, no de la app.
+- Release `0.3.8` publicada con este cierre.
+
+### Evidencia visual
+
+![Card compacta con teclado](img/teclado-card.png)
+![Toggle Anotar calentamientos](img/ajustes-calentamientos.png)
+![Carrusel reordenado](img/carrusel-reordenado.png)
+![Dropset en sesión](img/dropset-sesion.png)
+![Dropset en historial](img/dropset-historial.png)
+
+### Archivos de esta fase
+
+- `tools/e2e/adb_e2e_verify.py` y `tools/e2e/cases/*` (reset determinista, selectores y casos).
+- `tools/e2e/E2E_TEST_MATRIX.md`, `docs/PROYECTO.md`, `docs/FUNCIONALIDADES.md`, `docs/ROADMAP.md`, `docs/OPERACION.md`.
+- `feedback/features.json`, `version.txt` (0.3.8), `.gitignore` (`tools/e2e/artifacts/`).
+- Capturas en `docs/img/` (`teclado-card`, `ajustes-calentamientos`, `carrusel-reordenado`, `dropset-sesion`, `dropset-historial`).

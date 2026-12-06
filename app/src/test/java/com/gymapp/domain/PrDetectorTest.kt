@@ -101,4 +101,28 @@ class PrDetectorTest {
         assertEquals(12L, prs[1].setId)
         assertEquals(85.0, prs[1].previousBestWeightKg, 0.001)
     }
+
+    // --- Issue #34: un drop no detona PR, solo la serie padre. ---
+
+    @Test
+    fun evaluateSet_dropSetNeverEmitsPr() {
+        val prior = listOf(
+            WorkoutSetEntity(id = 1L, workoutId = 1L, exerciseId = 1L, setNumber = 1, weightKg = 80.0, reps = 5, isCompleted = true)
+        )
+        val drop = WorkoutSetEntity(
+            id = 2L, workoutId = 2L, exerciseId = 1L, setNumber = 1,
+            weightKg = 120.0, reps = 8, isCompleted = true,
+            dropGroupId = "drop_1", dropIndex = 1
+        )
+        assertNull(PrDetector.evaluateSet(drop, prior))
+        // El mismo peso como serie padre sí es PR: no se apaga el detector general.
+        assertEquals(PrType.BOTH, PrDetector.evaluateSet(drop.copy(dropGroupId = null, dropIndex = 0), prior)?.type)
+
+        // En la sesión, el drop tampoco entra al baseline rodante.
+        val parent = WorkoutSetEntity(
+            id = 3L, workoutId = 2L, exerciseId = 1L, setNumber = 1, weightKg = 100.0, reps = 5, isCompleted = true
+        )
+        val prs = PrDetector.evaluateSessionPrs(listOf(parent, drop), prior)
+        assertEquals(listOf(3L), prs.map { it.setId })
+    }
 }

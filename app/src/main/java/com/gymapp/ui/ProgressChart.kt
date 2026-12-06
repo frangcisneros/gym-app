@@ -80,9 +80,11 @@ fun progressPointsFor(
     val raw = workouts
         .asReversed()
         .mapNotNull { workoutWithSets ->
-            val valid = workoutWithSets.sets.filter {
+            val logged = workoutWithSets.sets.filter {
                 it.exerciseId == exerciseId && it.isCompleted && it.isWorkingSet() && it.weightKg > 0.0
             }
+            // Los drops no son un punto propio: el gráfico usa la serie padre (o el drop si no hay padre).
+            val valid = logged.filterNot { it.isDropSet() }.ifEmpty { logged }
             if (valid.isEmpty()) {
                 null
             } else {

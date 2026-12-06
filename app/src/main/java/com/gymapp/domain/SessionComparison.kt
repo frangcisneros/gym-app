@@ -29,9 +29,14 @@ object SessionComparison {
     /**
      * Orden real de una sesión: primero los ejercicios completados (por primer [WorkoutSetEntity.completedAt]),
      * después los pendientes en el orden en que se crearon sus series (orden de la rutina).
+     *
+     * [override] es el orden manual guardado en el workout: sus ids existentes van primero,
+     * el resto conserva la regla derivada.
      */
-    fun sessionOrder(sets: List<WorkoutSetEntity>): List<Long> =
-        sets.groupBy { it.exerciseId }
+    fun sessionOrder(sets: List<WorkoutSetEntity>, override: List<Long>? = null): List<Long> {
+        // Los drops no deciden el orden: ordenan por su serie padre, sin perder ejercicios.
+        val derived = sets.groupBy { it.exerciseId }
+            .mapValues { (_, group) -> group.filterNot { it.isDropSet() }.ifEmpty { group } }
             .entries
             .sortedWith(
                 compareBy(
@@ -40,6 +45,12 @@ object SessionComparison {
                 )
             )
             .map { it.key }
+        if (override == null) return derived
+        val existing = sets.map { it.exerciseId }.toSet()
+        val head = override.filter { it in existing }.distinct()
+        val headSet = head.toSet()
+        return head + derived.filter { it !in headSet }
+    }
 
     fun compare(
         currentSets: List<WorkoutSetEntity>,
@@ -92,8 +103,13 @@ object SessionComparison {
         currentNotes: List<SessionNoteEntity> = emptyList(),
         previousNotes: List<SessionNoteEntity> = emptyList()
     ): ExerciseSessionDelta? {
-        val currWorking = currentSets.filter { it.exerciseId == exerciseId && it.isCompleted && it.isWorkingSet() && it.weightKg > 0.0 }
-        val prevWorking = previousSets.filter { it.exerciseId == exerciseId && it.isCompleted && it.isWorkingSet() && it.weightKg > 0.0 }
+        // Los drops son parte de su serie padre: no cuentan como serie extra en el delta.
+        val currWorking = currentSets.filter {
+            it.exerciseId == exerciseId && it.isCompleted && it.isWorkingSet() && !it.isDropSet() && it.weightKg > 0.0
+        }
+        val prevWorking = previousSets.filter {
+            it.exerciseId == exerciseId && it.isCompleted && it.isWorkingSet() && !it.isDropSet() && it.weightKg > 0.0
+        }
         if (currWorking.isEmpty() || prevWorking.isEmpty()) return null
 
         val currOrder = sessionOrder(currentSets).indexOf(exerciseId).let { if (it >= 0) it + 1 else 1 }

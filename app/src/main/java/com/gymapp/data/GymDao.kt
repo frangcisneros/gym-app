@@ -65,6 +65,9 @@ interface GymDao {
     @Query("UPDATE workouts SET finishedAt = :finishedAt, notes = :notes WHERE id = :workoutId")
     suspend fun finishWorkout(workoutId: Long, finishedAt: Long, notes: String)
 
+    @Query("UPDATE workouts SET exerciseOrderCsv = :csv WHERE id = :workoutId")
+    suspend fun updateWorkoutExerciseOrder(workoutId: Long, csv: String)
+
     @Query("DELETE FROM workouts WHERE id = :workoutId")
     suspend fun deleteWorkout(workoutId: Long)
 

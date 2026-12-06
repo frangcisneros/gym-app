@@ -221,7 +221,9 @@ data class WorkoutEntity(
     val finishedAt: Long? = null,
     val notes: String = "",
     val routineGroupId: Long? = null,
-    val logicalEpochDay: Long = 0L
+    val logicalEpochDay: Long = 0L,
+    /** Orden manual de ejercicios de la sesión (ids separados por coma); vacío = orden derivado. */
+    val exerciseOrderCsv: String = ""
 )
 
 @Entity(
@@ -259,8 +261,17 @@ data class WorkoutSetEntity(
     /** Momento en que se marcó la serie; define el orden real de los ejercicios en la sesión. */
     val completedAt: Long? = null,
     /** Identificador compartido si esta serie se hizo en superserie. */
-    val supersetGroupId: String? = null
+    val supersetGroupId: String? = null,
+    /**
+     * Identificador compartido por las series de un dropset (padre + drops). Los drops
+     * pertenecen a la misma serie efectiva padre y no cuentan como serie extra.
+     */
+    val dropGroupId: String? = null,
+    /** Posición del drop dentro de su grupo (1 = primer drop tras la serie padre; 0 = serie normal). */
+    val dropIndex: Int = 0
 ) {
+    fun isDropSet(): Boolean = !dropGroupId.isNullOrBlank()
+
     fun effectiveSetType(): SetType {
         if (isWarmup) return SetType.WARMUP
         val parsed = SetType.entries.firstOrNull { it.name.equals(setType, ignoreCase = true) }
@@ -324,6 +335,11 @@ data class UserPreferencesEntity(
     val autoAdvanceOnComplete: Boolean = true,
     /** Replicar las series de calentamiento del ejercicio en la sesión siguiente. */
     val rememberWarmupSets: Boolean = true,
+    /**
+     * Anotar series de calentamiento. Apagado: no se crean series WARMUP ni rampa automática
+     * al iniciar rutina/entreno; sólo se registran series efectivas.
+     */
+    val logWarmupSets: Boolean = true,
     /** Mostrar y precargar la sugerencia de sobrecarga progresiva (WP1). */
     val progressionSuggestionsEnabled: Boolean = true,
     /** Generar rampa de calentamiento por % del peso de trabajo cuando no hay calentamientos recordados (WP2). */

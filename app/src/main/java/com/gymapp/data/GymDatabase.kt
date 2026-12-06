@@ -12,6 +12,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
+/**
+ * Versión de esquema única. Fuente de verdad para Room y para [GymDatabase.SCHEMA_VERSION].
+ * Al agregar una migración, subir este valor y actualizar SchemaVersionGuardTest.
+ */
+const val GYM_DB_VERSION = 12
+
 @Database(
     entities = [
         ExerciseEntity::class,
@@ -28,7 +34,7 @@ import kotlinx.coroutines.launch
         SessionNoteEntity::class,
         GoalEntity::class
     ],
-    version = 9,
+    version = GYM_DB_VERSION,
     exportSchema = false
 )
 @TypeConverters(GymTypeConverters::class)
@@ -40,8 +46,8 @@ abstract class GymDatabase : RoomDatabase() {
     }
 
     companion object {
-        /** Versión de esquema para los backups; mantener sincronizada con @Database(version). */
-        const val SCHEMA_VERSION = 8
+        /** Versión de esquema para los backups; siempre igual a [GYM_DB_VERSION]. */
+        const val SCHEMA_VERSION = GYM_DB_VERSION
 
         @Volatile
         private var instance: GymDatabase? = null
@@ -271,6 +277,25 @@ abstract class GymDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `workouts` ADD COLUMN `exerciseOrderCsv` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `user_preferences` ADD COLUMN `logWarmupSets` INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
+        val MIGRATION_11_12: Migration = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `workout_sets` ADD COLUMN `dropGroupId` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `workout_sets` ADD COLUMN `dropIndex` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): GymDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -278,7 +303,7 @@ abstract class GymDatabase : RoomDatabase() {
                     GymDatabase::class.java,
                     "gymapp.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
                     .addCallback(
                         object : Callback() {
                             override fun onOpen(db: SupportSQLiteDatabase) {

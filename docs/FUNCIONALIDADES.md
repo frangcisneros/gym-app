@@ -24,3 +24,9 @@ Lista completa de lo que hace la app. Para el estado técnico ver [PROYECTO.md](
 - **Historial y PRs:** Resumen de duración, series, volumen total (kg), 1RM estimado (Epley), gráficos por ejercicio con selección múltiple y gráficos también desde rutinas y desde el detalle de cada ejercicio.
 - **Catálogo de ejercicios:** 38 ejercicios precargados con búsqueda, filtro por grupo muscular y alta de ejercicios propios.
 - **Feedback:** formulario en Ajustes que llega al correo del proyecto; los bugs y las ideas se revisan todos los días.
+
+- **Dropset:** desde la card actual, `Drop` abre un diálogo precargado con ~90 % del peso padre; se encadenan drops (Drop 1, Drop 2...) sin descanso entre ellos. Se agrupan bajo su serie padre (`dropGroupId`/`dropIndex`), suman volumen y entran al 1RM, pero no cuentan como serie efectiva extra, no disparan PR, no suman series de meta y no cierran la ronda de una superserie. Quedan visibles en el historial.
+- **Carrusel reordenable:** durante la sesión, mantener presionada una card del carrusel y arrastrarla cambia el orden de los ejercicios; el orden usado persiste al reabrir la app y las cards quedan compactas (gap <= 12 % del ancho).
+- **Toggle de calentamientos:** Ajustes → *Anotar calentamientos*. Apagado, la sesión no muestra pill "Calent.", aviso de pendientes ni "Saltear", y no crea series de calentamiento; al prenderlo vuelven los controles.
+- **Sugerencia en sesión:** banner con `Sugerencia: peso × reps · RIR`, botón *Usar* y *Ocultar*. Se ancla a las series reales hechas hoy (peso/reps ejecutados) en vez de repetir la prescripción vieja.
+- **Teclado en la card:** al enfocar peso/reps, la card se compacta, el campo queda arriba del IME con un scrim suave, el carrusel se oculta y RIR/Quitar siguen visibles y tapeables.

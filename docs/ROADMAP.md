@@ -59,6 +59,7 @@ Se revisaron los pseudocódigos y la coherencia entre documentos. Aplicado:
 | Gestión de rutinas y semanas de 3/4/5 días (WP13) | ui/RoutinesScreen.kt, ui/RoutineBuilderScreen.kt, ui/RoutineGroupsScreen.kt |
 | Dos apps prod/dev + datos demo bajo demanda (WP14) | app/build.gradle.kts, GymApplication.kt, data/DevDemoSeeder.kt, GoalsAndSettingsScreens.kt |
 | Entreno libre → rutina + descanso a pantalla completa (WP15) | ui/GymApp.kt, ui/GymViewModel.kt, ui/WorkoutScreen.kt |
+| Dropset: agrupación por `dropGroupId`, volumen propio sin serie efectiva extra, sin PR ni cierre de ronda (WP16) | data/Entities.kt, domain/VolumeCalculator.kt, domain/PrDetector.kt, domain/GoalEvaluator.kt, domain/SupersetEngine.kt, domain/SessionComparison.kt |
 | Volumen, PRs, 1RM Epley, equivalencias divertidas, gráficos | domain/ |
 | Agenda adaptativa (días abiertos, overrides, déficit) | domain/AdaptiveScheduler.kt |
 | Sustitución de ejercicios por músculo/alternativas | domain/AlternativeExerciseEngine.kt |
@@ -77,6 +78,7 @@ Se revisaron los pseudocódigos y la coherencia entre documentos. Aplicado:
 | WP5 | Sustitutos por defecto (aprender de reemplazos repetidos) | Alto | M | P2 |
 | WP6 | Cobertura de patrones/ángulos (sólo con redundancia) | Medio | M | P2 |
 | WP11b | Catálogo fino: plano, longitud, unilateral, perfil, contraindicaciones | Habilitador | M | P2 |
+| WP16 | Dropset en sesión (dominio listo; alta desde la card pendiente) | Medio | S/M | P3 |
 | WP7 | Récords con festejo configurable | Medio | S | P3 |
 | WP8 | Volumen semanal (conteo directo/fraccional) + deload | Medio | M | P3 |
 | WP10 | Timer de descanso en notificación | Medio | M | P3 |
@@ -281,6 +283,10 @@ UX: notificación persistente con cuenta regresiva y acciones -15/+15/Saltar; se
 
 Prompt:
     En gym-app implementá WP10 del ROADMAP: timer en notificación. Leé docs/ROADMAP.md (WP10) y ui/GymViewModel.kt (timer actual). Agregá una notificación con chronometer (Foreground Service) que refleje el timer de descanso con acciones -15/+15/Saltar; el estado sigue en el ViewModel y la notificación es sólo una vista. Canal "Timer de descanso" y POST_NOTIFICATIONS pedido sólo la primera vez con explicación. E2E en emulador + docs.
+
+### WP16 - Dropset
+
+**Estado: dominio implementado 2026-12-06; alta desde la card en W7b, con caso E2E listo (`issue_34.py`).** El dropset dejó de ser una idea suelta: `workout_sets` guarda `dropGroupId`/`dropIndex` (migración 11→12) y las reglas de dominio ya tratan al drop como parte de su serie padre. Un drop suma volumen y entra al 1RM, pero `VolumeCalculator` no lo cuenta como serie efectiva extra, `PrDetector` no lo usa para PR ni baseline, `GoalEvaluator` no lo suma a la meta, `SupersetEngine` no lo considera para cerrar ronda y `SessionComparison`/`WorkoutMath` lo excluyen del orden y del conteo planificado. Tests JVM: `Migration11To12Test`, `GoalEvaluatorTest`, `PrDetectorTest`, `SupersetEngineTest`, `SessionComparisonTest`, `WorkoutMathTest.plannedSetCounts_ignoresDropSets`. El E2E de alta vive en `tools/e2e/cases/issue_34.py` (padre 40×10, Drop 1 a 30, Drop 2 a 20, 760 kg y 1 serie efectiva, historial con `Drop`).
 
 ## 5. No construir (la investigación lo desaconseja)
 

@@ -145,4 +145,27 @@ class VolumeCalculatorTest {
         assertEquals(300.0, summary.unmappedVolumeKg, 0.001)
         assertFalse(summary.byMuscle.isEmpty())
     }
+
+    @Test
+    fun computeSessionVolume_countsDropVolumeButOnlyParentEffectiveSet() {
+        val bench = exercise(1L, "Bench Press", primary = "CHEST")
+        val sets = listOf(
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1L, setNumber = 1, weightKg = 40.0, reps = 10, isCompleted = true),
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1L, setNumber = 2, weightKg = 30.0, reps = 8, isCompleted = true, dropGroupId = "g1", dropIndex = 1),
+            WorkoutSetEntity(workoutId = 1, exerciseId = 1L, setNumber = 3, weightKg = 20.0, reps = 6, isCompleted = true, dropGroupId = "g1", dropIndex = 2)
+        )
+
+        val summary = VolumeCalculator.computeSessionVolume(sets, mapOf(1L to bench))
+        // 40*10 + 30*8 + 20*6 = 400 + 240 + 120
+        assertEquals(760.0, summary.totalVolumeKg, 0.001)
+        // Sólo la serie padre cuenta como efectiva.
+        assertEquals(1, summary.workingSetsCount)
+        assertEquals(1.0, summary.totalEffectiveSets, 0.001)
+
+        val chest = summary.byMuscle.getValue(MuscleGroup.CHEST)
+        assertEquals(1, chest.directSets)
+        assertEquals(1.0, chest.effectiveSets, 0.001)
+        // El volumen por músculo incluye los drops.
+        assertEquals(760.0, chest.volumeKg, 0.001)
+    }
 }

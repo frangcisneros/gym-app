@@ -301,11 +301,11 @@ private fun HistoryWorkoutCard(
                             )
                         }
                     }
-                    exSets.forEachIndexed { idx, s ->
+                    exSets.forEach { s ->
                         val tag = when (s.effectiveSetType()) {
                             SetType.WARMUP -> "C"
                             SetType.FEEDER -> "A"
-                            SetType.WORKING -> "${idx + 1}"
+                            SetType.WORKING -> WorkoutMath.setPositionLabel(s, exSets, isEs, includeTotal = false)
                         }
                         val extras = buildList {
                             if (s.reachedFailure) add(if (isEs) "Fallo" else "Fail")

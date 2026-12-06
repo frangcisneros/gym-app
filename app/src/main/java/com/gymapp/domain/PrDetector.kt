@@ -92,6 +92,7 @@ object PrDetector {
         return achievements
     }
 
+    // Un drop pertenece a su serie padre: no detona PR ni entra como baseline histórico.
     private fun isValidPrSet(set: WorkoutSetEntity): Boolean =
-        set.isCompleted && set.isWorkingSet() && set.weightKg > 0.0 && set.reps > 0
+        set.isCompleted && set.isWorkingSet() && !set.isDropSet() && set.weightKg > 0.0 && set.reps > 0
 }

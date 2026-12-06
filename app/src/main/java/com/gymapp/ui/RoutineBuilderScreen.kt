@@ -45,21 +45,25 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.gymapp.BuildConfig
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.ExerciseEntity
 import com.gymapp.data.MovementSlot
 import com.gymapp.data.MuscleGroup
+import com.gymapp.data.sendCustomExerciseIdea
 import com.gymapp.domain.CoverageAlertType
 import com.gymapp.domain.ExercisePattern
 import com.gymapp.domain.OrderPreset
@@ -67,6 +71,7 @@ import com.gymapp.domain.PatternCoverage
 import com.gymapp.domain.VolumeCalculator
 import com.gymapp.domain.RoutineDraftItem
 import com.gymapp.domain.RoutineOrderer
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -91,6 +96,8 @@ fun RoutineBuilderScreen(
     var detailExercise by remember { mutableStateOf<ExerciseEntity?>(null) }
     var showRoutineCharts by remember { mutableStateOf(false) }
     val chartDateFormat = remember { SimpleDateFormat("d/M", Locale.getDefault()) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     var draggedExerciseId by remember { mutableStateOf<Long?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
@@ -536,7 +543,21 @@ fun RoutineBuilderScreen(
                     }
                 }
                 showCreateExerciseDialog = false
-            }
+            },
+            onRequestIdea = if (BuildConfig.FEEDBACK_KEY.isNotBlank()) {
+                { name, muscle, equipment ->
+                    scope.launch {
+                        val sent = sendCustomExerciseIdea(name, muscle, equipment, context)
+                        val text = when {
+                            sent && isEs -> "Idea enviada. ¡Gracias!"
+                            sent -> "Idea sent. Thanks!"
+                            isEs -> "No se pudo enviar la idea."
+                            else -> "Could not send the idea."
+                        }
+                        android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } else null
         )
     }
 

@@ -348,6 +348,7 @@ class SeedCatalogTest {
 
         override suspend fun insertWorkout(workout: WorkoutEntity): Long = 1L
         override suspend fun finishWorkout(workoutId: Long, finishedAt: Long, notes: String) {}
+        override suspend fun updateWorkoutExerciseOrder(workoutId: Long, csv: String) {}
         override suspend fun deleteWorkout(workoutId: Long) {}
         override suspend fun insertSet(set: WorkoutSetEntity): Long = 1L
         override suspend fun insertSets(sets: List<WorkoutSetEntity>) {}

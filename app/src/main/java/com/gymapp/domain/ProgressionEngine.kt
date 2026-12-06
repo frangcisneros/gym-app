@@ -83,6 +83,30 @@ object ProgressionEngine {
     }
 
     /**
+     * Target para la sesión abierta (issues #30/#32): si ya se hicieron series efectivas hoy,
+     * la sugerencia se ancla a la última serie real en vez de mostrar la prescripción guardada.
+     * Sin series, o si lo hecho coincide con el plan, devuelve [planned] sin tocar.
+     * Garantías: nunca sugiere más peso que el máximo hecho ni un piso de reps mayor a las reps hechas.
+     */
+    fun inSessionTarget(planned: ProgressionTarget, performedSets: List<SetPerformance>): ProgressionTarget {
+        if (performedSets.isEmpty()) return planned
+        val differs = performedSets.any { set ->
+            kotlin.math.abs(set.weightKg - planned.weightKg) > 1e-6 ||
+                set.reps !in planned.repsMin..planned.repsMax
+        }
+        if (!differs) return planned
+        val last = performedSets.last()
+        val maxWeight = performedSets.maxOf { it.weightKg }
+        val maxReps = performedSets.maxOf { it.reps }
+        return ProgressionTarget(
+            weightKg = last.weightKg.coerceAtMost(maxWeight),
+            repsMin = last.reps.coerceAtMost(maxReps),
+            repsMax = maxOf(last.reps, planned.repsMax),
+            rirTarget = last.rir ?: planned.rirTarget
+        )
+    }
+
+    /**
      * Target nuevo después de completar el ejercicio, usando [ProgressionInput.lastWorkingSets]
      * como la sesión recién hecha. Tres estados: tope del rango -> +peso; objetivo cumplido ->
      * +1 rep; no cumplió -> mismo target. Null sólo si no hay prescripción ni series.

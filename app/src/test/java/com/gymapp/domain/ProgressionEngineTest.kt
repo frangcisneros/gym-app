@@ -182,6 +182,52 @@ class ProgressionEngineTest {
     }
 
     @Test
+    fun inSessionTarget_planned40x10ButPerformed50x11AnchorsToRealSet() {
+        val planned = ProgressionTarget(weightKg = 40.0, repsMin = 10, repsMax = 15, rirTarget = 1)
+        val target = ProgressionEngine.inSessionTarget(
+            planned,
+            listOf(set(45.0, 10, 1), set(50.0, 11, 0))
+        )
+        assertEquals(ProgressionTarget(50.0, 11, 15, 0), target)
+    }
+
+    @Test
+    fun inSessionTarget_planned50x11ButPerformed40x8AnchorsToRealSet() {
+        val planned = ProgressionTarget(weightKg = 50.0, repsMin = 11, repsMax = 15, rirTarget = 1)
+        val target = ProgressionEngine.inSessionTarget(
+            planned,
+            listOf(set(50.0, 11, 1), set(40.0, 8, 2))
+        )
+        assertEquals(ProgressionTarget(40.0, 8, 15, 2), target)
+    }
+
+    @Test
+    fun inSessionTarget_withoutPerformedSetsKeepsPlan() {
+        val planned = ProgressionTarget(weightKg = 50.0, repsMin = 11, repsMax = 15, rirTarget = 1)
+        assertEquals(planned, ProgressionEngine.inSessionTarget(planned, emptyList()))
+    }
+
+    @Test
+    fun inSessionTarget_setsMatchingPlanKeepPlan() {
+        val planned = ProgressionTarget(weightKg = 40.0, repsMin = 10, repsMax = 15, rirTarget = 1)
+        val target = ProgressionEngine.inSessionTarget(
+            planned,
+            listOf(set(40.0, 10, 1), set(40.0, 12, 1))
+        )
+        assertEquals(planned, target)
+    }
+
+    @Test
+    fun inSessionTarget_neverExceedsPerformedRepsOrWeight() {
+        val planned = ProgressionTarget(weightKg = 60.0, repsMin = 10, repsMax = 12, rirTarget = 2)
+        val target = ProgressionEngine.inSessionTarget(planned, listOf(set(55.0, 9, null)))
+        assertEquals(55.0, target.weightKg, 0.001)
+        assertEquals(9, target.repsMin)
+        assertEquals(12, target.repsMax)
+        assertEquals(2, target.rirTarget)
+    }
+
+    @Test
     fun roundWeight_barbellSnapsToBarAndIncrement() {
         assertEquals(62.5, ProgressionEngine.roundWeight(61.3, EquipmentKind.BARBELL, 2.5, 20.0), 0.001)
         assertEquals(20.0, ProgressionEngine.roundWeight(0.0, EquipmentKind.BARBELL, 2.5, 20.0), 0.001)

@@ -14,7 +14,9 @@ class SessionComparisonTest {
         exerciseId: Long,
         setNumber: Int = 1,
         completedAt: Long? = null,
-        replacedFrom: Long? = null
+        replacedFrom: Long? = null,
+        dropGroupId: String? = null,
+        dropIndex: Int = 0
     ) = WorkoutSetEntity(
         id = id,
         workoutId = 1L,
@@ -22,7 +24,9 @@ class SessionComparisonTest {
         setNumber = setNumber,
         isCompleted = completedAt != null,
         completedAt = completedAt,
-        replacedFromExerciseId = replacedFrom
+        replacedFromExerciseId = replacedFrom,
+        dropGroupId = dropGroupId,
+        dropIndex = dropIndex
     )
 
     @Test
@@ -98,6 +102,77 @@ class SessionComparisonTest {
         assertNull(result.getValue(50).substitutedByExerciseId)
         assertTrue(result.getValue(50).hasWarning)
         assertFalse(result.getValue(40).differentOrder)
+    }
+
+    @Test
+    fun sessionOrder_overridePutsListedIdsFirst() {
+        val sets = listOf(
+            set(1, 10),
+            set(2, 11),
+            set(3, 12, completedAt = 100)
+        )
+        assertEquals(listOf(12L, 11L, 10L), SessionComparison.sessionOrder(sets, listOf(12L, 11L)))
+    }
+
+    @Test
+    fun sessionOrder_overrideIgnoresMissingAndDuplicateIds() {
+        val sets = listOf(
+            set(1, 10),
+            set(2, 11),
+            set(3, 12, completedAt = 100)
+        )
+        assertEquals(
+            listOf(12L, 10L, 11L),
+            SessionComparison.sessionOrder(sets, listOf(99L, 12L, 12L))
+        )
+    }
+
+    @Test
+    fun sessionOrder_nullOverrideKeepsDerivedOrder() {
+        val sets = listOf(
+            set(1, 10),
+            set(2, 11),
+            set(3, 12, completedAt = 100)
+        )
+        assertEquals(SessionComparison.sessionOrder(sets), SessionComparison.sessionOrder(sets, null))
+    }
+
+    // --- Issue #34: los drops no cambian orden ni cuentan como serie extra. ---
+
+    @Test
+    fun sessionOrder_ignoresDropCompletionTime() {
+        val sets = listOf(
+            set(1, 10, completedAt = 300),
+            set(2, 10, completedAt = 100, dropGroupId = "drop_1", dropIndex = 1),
+            set(3, 11, completedAt = 200)
+        )
+        assertEquals(listOf(11L, 10L), SessionComparison.sessionOrder(sets))
+    }
+
+    @Test
+    fun compareExerciseDelta_ignoresDropsAsExtraSets() {
+        val current = listOf(
+            WorkoutSetEntity(
+                id = 4L, workoutId = 1L, exerciseId = 10L, setNumber = 1,
+                weightKg = 100.0, reps = 8, rir = 1, isCompleted = true
+            ),
+            WorkoutSetEntity(
+                id = 5L, workoutId = 1L, exerciseId = 10L, setNumber = 1,
+                weightKg = 60.0, reps = 12, rir = 5, isCompleted = true,
+                dropGroupId = "drop_1", dropIndex = 1
+            )
+        )
+        val previous = listOf(
+            WorkoutSetEntity(
+                id = 6L, workoutId = 1L, exerciseId = 10L, setNumber = 1,
+                weightKg = 100.0, reps = 8, rir = 1, isCompleted = true
+            )
+        )
+
+        val delta = SessionComparison.compareExerciseDelta(10L, current, previous)
+        requireNotNull(delta)
+        assertEquals(0.0, delta.maxWeightDeltaKg, 0.001)
+        assertEquals(0.0, requireNotNull(delta.avgRirDelta), 0.001)
     }
 
     @Test

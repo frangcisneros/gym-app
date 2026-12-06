@@ -50,8 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.gymapp.BuildConfig
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.ExerciseEntity
-import com.gymapp.data.FeedbackSender
-import com.gymapp.data.OwnerMode
+import com.gymapp.data.sendCustomExerciseIdea
 import com.gymapp.domain.WorkoutMath
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -220,26 +219,17 @@ fun ExercisesScreen(state: GymUiState, viewModel: GymViewModel) {
     }
 
     if (showCreateDialog) {
-        var pendingIdea by remember { mutableStateOf<Triple<String, String, String>?>(null) }
         CreateExerciseDialog(
             isEs = isEs,
             onDismiss = { showCreateDialog = false },
             onCreate = { name, muscle, equipment ->
-                pendingIdea = Triple(name, muscle, equipment)
                 viewModel.createCustomExercise(name, muscle, equipment)
                 showCreateDialog = false
             },
             onRequestIdea = if (BuildConfig.FEEDBACK_KEY.isNotBlank()) {
-                {
-                    val (name, muscle, equipment) = pendingIdea ?: Triple("", "", "")
+                { name, muscle, equipment ->
                     scope.launch {
-                        val sent = FeedbackSender.send(
-                            kind = "idea",
-                            message = "Ejercicio personalizado: $name ($muscle, $equipment). " +
-                                "Sumarlo al catálogo y generar su gif.",
-                            contact = "",
-                            ownerToken = OwnerMode.token(context)
-                        ).isSuccess
+                        val sent = sendCustomExerciseIdea(name, muscle, equipment, context)
                         val text = when {
                             sent && isEs -> "Idea enviada. ¡Gracias!"
                             sent -> "Idea sent. Thanks!"
@@ -277,7 +267,7 @@ fun CreateExerciseDialog(
     isEs: Boolean,
     onDismiss: () -> Unit,
     onCreate: (name: String, muscle: String, equipment: String) -> Unit,
-    onRequestIdea: (() -> Unit)? = null
+    onRequestIdea: ((name: String, muscle: String, equipment: String) -> Unit)? = null
 ) {
     var name by remember { mutableStateOf("") }
     var muscle by remember { mutableStateOf(if (isEs) "Pecho" else "Chest") }
@@ -339,7 +329,7 @@ fun CreateExerciseDialog(
             Button(
                 onClick = {
                     onCreate(name, muscle, equipment)
-                    if (asIdea) onRequestIdea?.invoke()
+                    if (asIdea) onRequestIdea?.invoke(name, muscle, equipment)
                 },
                 enabled = name.isNotBlank()
             ) {

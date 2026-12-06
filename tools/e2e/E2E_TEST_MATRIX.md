@@ -371,3 +371,25 @@ Casos nuevos sobre la vista de sesión activa y los gráficos. Canal: ADB-UIAuto
 | T5-14 | Agregar serie al final | Última serie enfocada | Tocar x+1 | Se agrega una serie y el contador "de N" aumenta |
 | T5-15 | Completar y avanzar | Serie 1 pendiente | Tocar el check | La serie queda verde, arranca el descanso y avanza a la serie 2 |
 | T5-16 | Pills del cuerpo | Serie con datos | Observar toda la card | SERIE, DESCANSO, PESO, REPS, x-1/x+1 y acciones rellenan el ancho con 6 dp entre pills; sin espacios muertos |
+
+
+---
+
+## W8 - Regresiones issues #26-#34 y pedido 5b (2026-12-06)
+
+Casos de regresión del lote W8. La fuente ejecutable es `tools/e2e/cases/`; se corren con
+`python tools/e2e/adb_e2e_verify.py --flow <base> --cases` y se descubren por archivo
+`issue*.py` / función `flow_issue*`. El caso #34 hoy sólo tiene cobertura `JVM-Domain`.
+
+| Test ID | Issue | Título | Precondiciones | Pasos / caso | Assertions concretas | Caso E2E | Canal |
+|---|---|---|---|---|---|---|---|
+| W8-26 | #26 | Card de la serie actual entra completa sin scroll vertical | Sesión activa con card enfocada | Anclar límites con `Alternativa`/`Quitar`, recorrer nodos de la card | 0 contenedores `scrollable` con alto >= 120 px dentro de los límites de la card | `issue_26_29.py` | `ADB-UIAutomator` |
+| W8-27 | #27 | Reordenar carrusel con long-press drag y persistir | Sesión activa con >= 2 ejercicios | Long-press drag de la primera card a la posición de la segunda; force-stop + relanzar | Orden invertido en el dump; mismo orden tras reabrir; gap entre cards >= 0 y <= 12 % del ancho | `issue_27.py` | `ADB-UIAutomator` |
+| W8-28 | #28 | Preferencia "Anotar calentamientos" y campos limpios al agregar/completar | Acceso a Ajustes; sesión iniciada | Apagar `logWarmupSets`, iniciar rutina, agregar ejercicio, completar serie y avanzar | Sin pill/aviso/Saltear de calentamiento con la preferencia apagada; inputs del ejercicio agregado vacíos; set siguiente vacío y guía "ant. N" visible | `issue_28_5b.py` | `ADB-UIAutomator`, `JVM-Domain` (default `logWarmupSets`, `Migration10To11Test`) |
+| W8-29 | #29 | Teclado no tapa peso/reps; scrim y acciones siguen visibles | Sesión activa; foco en PESO | Tocar el campo de peso y leer `mImeSourceFrame` (o fallback 60 %) | Campo enfocado termina sobre el IME; scrim suave presente; `Quitar` y chips RIR (o pill `Fallo` si auto-fallo) visibles y tapeables | `issue_26_29.py` | `ADB-UIAutomator` |
+| W8-30 | #30 | Sugerencia anclada a la serie hecha en la sesión | Sesión activa con banner de sugerencia | Hacer serie desviada (peso +10, 11 reps) y completarla | Banner de la serie siguiente muestra el peso/reps ejecutados, no el target viejo; no repite el valor previo | `issue_30_32.py` | `ADB-UIAutomator`, `JVM-Domain` (`ProgressionEngineTest.inSessionTarget_*`) |
+| W8-31 | #31 | Checkbox "Enviar como idea" en ejercicio propio del builder | Build con `FEEDBACK_KEY`; builder abierto | Crear ejercicio propio, verificar y marcar el check, confirmar | Check presente y marcable; el diálogo se cierra y el ejercicio queda creado (envío corre en background) | `issue_31.py` | `ADB-UIAutomator` |
+| W8-32 | #32 | Unidades y target de la sugerencia en sesión | Misma precondición que #30 | Leer el banner antes y después de la serie desviada | Peso del banner en unidad de display; reps iguales a las hechas; si el target viejo difiere, el banner ya no lo muestra | `issue_30_32.py` | `ADB-UIAutomator`, `JVM-Domain` (`ProgressionEngineTest.inSessionTarget_*`) |
+| W8-33 | #33 | Foco vuelve al primer ejercicio al cerrar ronda de superserie | Sesión activa con >= 2 ejercicios; superserie creada | Completar A→B con OK, saltar descanso; repetir con OK+plus | Sin descanso a mitad de ronda; foco B tras A; al saltar descanso el foco vuelve a A en ambos caminos | `issue_33.py` | `ADB-UIAutomator`, `JVM-Domain` (`SupersetEngineTest` issue #33) |
+| W8-34 | #34 | Dropset desde la card, sin descanso ni serie efectiva extra | Sesión activa desde rutina de hoy | Serie padre 40×10; `Drop` → diálogo precargado < peso padre, cambiar a 30; completar Drop 1 (reps vacío); Drop 2 a 20; finalizar y abrir Historial | Drop 1/2 enfocados; completar drop no abre descanso; header 760 kg (1520 en por mancuerna) y 1 serie efectiva; historial muestra `Drop` | `issue_34.py` | `ADB-UIAutomator`, `JVM-Domain` (`VolumeCalculator`/`WorkoutMath`/`PrDetector`/`GoalEvaluator`/`SessionComparison`/`SupersetEngine` issue #34) |
+| W8-5B | 5b | Desactivar la anotación de calentamientos | Ajustes accesibles | Apagar "Anotar calentamientos", reiniciar rutina; volver a prender y reiniciar | Apagado: sin pill "Calent.", sin "Calentamientos pendientes" ni "Saltear"; prendido: vuelven los controles; la preferencia se restaura al terminar | `issue_28_5b.py` | `ADB-UIAutomator`, `JVM-Domain` (`Migration10To11Test.userPreferences_defaultLogWarmupSetsIsTrue`) |

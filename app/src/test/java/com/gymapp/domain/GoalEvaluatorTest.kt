@@ -144,4 +144,35 @@ class GoalEvaluatorTest {
         assertEquals(0f, unboundProgress.progressFraction, 0.001f)
         assertFalse(unboundProgress.isAchieved)
     }
+
+    // --- Issue #34: un drop no suma serie efectiva para la meta. ---
+
+    @Test
+    fun evaluate_dropSetDoesNotCountAsExtraSet() {
+        val goal = GoalEntity(
+            id = 5L,
+            title = "2x8-12 @ 80kg",
+            targetScope = GoalTargetScope.EXERCISE,
+            exerciseId = 10L,
+            goalType = GoalType.REP_BASED,
+            targetSets = 2,
+            targetRepsMin = 8,
+            targetRepsMax = 12,
+            targetWeightKg = 80.0
+        )
+        val parent = WorkoutSetEntity(
+            workoutId = 1L, exerciseId = 10L, setNumber = 1,
+            weightKg = 80.0, reps = 10, isCompleted = true
+        )
+        val drop = WorkoutSetEntity(
+            workoutId = 1L, exerciseId = 10L, setNumber = 1,
+            weightKg = 70.0, reps = 12, isCompleted = true,
+            dropGroupId = "drop_1", dropIndex = 1
+        )
+
+        val progress = GoalEvaluator.evaluate(goal, listOf(parent, drop))
+        assertEquals(1, progress.completedSets)
+        assertEquals(0.5f, progress.progressFraction, 0.001f)
+        assertFalse(progress.isAchieved)
+    }
 }

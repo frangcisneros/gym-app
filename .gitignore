@@ -12,6 +12,7 @@ local.properties
 
 __pycache__/
 *.pyc
+tools/e2e/artifacts/
 
 # Firma de release y credenciales locales (nunca al repo)
 keystore.properties

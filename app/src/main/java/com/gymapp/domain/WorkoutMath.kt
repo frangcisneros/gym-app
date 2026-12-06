@@ -183,7 +183,8 @@ object WorkoutMath {
         previousSets: List<WorkoutSetEntity>,
         rememberWarmups: Boolean
     ): Pair<Int, Int> {
-        val previousWorking = previousSets.count { it.isWorkingSet() }
+        // Los drops pertenecen a una serie efectiva padre: no suman series planificadas.
+        val previousWorking = previousSets.count { it.isWorkingSet() && !it.isDropSet() }
         val previousWarmup = previousSets.count { !it.isWorkingSet() }
         val working = maxOf(defaultSets, previousWorking).coerceIn(1, 8)
         val warmups = if (rememberWarmups) maxOf(routineWarmupSets, previousWarmup) else routineWarmupSets
@@ -201,9 +202,23 @@ object WorkoutMath {
         includeTotal: Boolean = true
     ): String {
         val working = set.isWorkingSet()
-        val group = exerciseSets.filter { it.isWorkingSet() == working }
-        val index = group.indexOfFirst { it === set }
-            .let { if (it >= 0) it else group.indexOfFirst { other -> other.id == set.id }.coerceAtLeast(0) }
+        // Los drops no son series efectivas propias: no cuentan en la posición ni en el total.
+        val group = if (working) {
+            exerciseSets.filter { it.isWorkingSet() && !it.isDropSet() }
+        } else {
+            exerciseSets.filter { !it.isWorkingSet() }
+        }
+        if (working && set.isDropSet()) {
+            val parent = parentDropSet(exerciseSets, set)
+            val parentIndex = group.indexOfFirst { sameSet(it, parent) }.let { if (it >= 0) it else 0 }
+            val base = if (includeTotal) {
+                if (isEs) "Serie ${parentIndex + 1} de ${group.size}" else "Set ${parentIndex + 1} of ${group.size}"
+            } else {
+                if (isEs) "Serie ${parentIndex + 1}" else "Set ${parentIndex + 1}"
+            }
+            return "$base · Drop ${set.dropIndex}"
+        }
+        val index = group.indexOfFirst { sameSet(it, set) }.let { if (it >= 0) it else 0 }
         val position = index + 1
         return when {
             working && includeTotal -> if (isEs) "Serie $position de ${group.size}" else "Set $position of ${group.size}"
@@ -211,6 +226,20 @@ object WorkoutMath {
             includeTotal -> if (isEs) "Calent. $position de ${group.size}" else "Warmup $position of ${group.size}"
             else -> if (isEs) "Calent. $position" else "Warmup $position"
         }
+    }
+
+    private fun sameSet(a: WorkoutSetEntity?, b: WorkoutSetEntity?): Boolean =
+        a != null && b != null && (a === b || (a.id != 0L && a.id == b.id))
+
+    /** Serie efectiva padre de un drop: la última serie no-drop efectiva anterior en la sesión. */
+    private fun parentDropSet(
+        exerciseSets: List<WorkoutSetEntity>,
+        drop: WorkoutSetEntity
+    ): WorkoutSetEntity? {
+        val index = exerciseSets.indexOfFirst { it === drop }
+            .let { if (it >= 0) it else exerciseSets.indexOfFirst { other -> other.id == drop.id } }
+        val before = if (index > 0) exerciseSets.subList(0, index) else emptyList()
+        return before.lastOrNull { it.isWorkingSet() && !it.isDropSet() }
     }
 
     fun formatWeight(kg: Double): String {
