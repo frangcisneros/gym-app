@@ -1,8 +1,6 @@
 """E2E case for issues #30/#32: la sugerencia debe reflejar la serie hecha en la sesión actual.
 
-NOTA: el paquete `tools/e2e/cases/` todavía no existe (lo crea W0-E2E), así que este caso
-queda como función lista para registrarse en `adb_e2e_verify.py` (agregar
-`flow_issue_30_32` a `E2EFlowRunner` o al runner de cases). No está registrado aún.
+Se descubre automáticamente con `python tools/e2e/adb_e2e_verify.py --cases`.
 """
 
 from __future__ import annotations

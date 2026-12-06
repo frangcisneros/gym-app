@@ -66,4 +66,4 @@ Sesión por serie con una sola card, OK como único avance, descanso a pantalla 
 - Borrar una rutina deja `workouts.routineId` huérfano (no rompe nada, sólo no compara por rutina esas sesiones).
 - El "Enter" del teclado en REPS todavía no completa la serie; se usa OK.
 - El dropset está completo y con caso E2E (`issue_34.py`).
-- `--flow all` deja una deuda del harness legacy en `adaptive`: la nota guardada no se ve en Historial hasta expandir la sesión. El gate obligatorio es `--flow workout --cases`.
+- `--flow all` deja una deuda del harness legacy en `adaptive`: el caso busca una nota de sesión (`session_notes`) en Historial, que sólo pinta `workouts.notes`; la nota sí se ve en Objetivos/Notas y charts. El gate obligatorio es `--flow workout --cases`.

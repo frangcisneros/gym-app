@@ -86,7 +86,7 @@ app/src/main/java/com/gymapp/
 
 `GymDao` expone `Flow`s -> `GymViewModel` combina `coreFlow` + `domainFlow` + `transientFlow` -> `GymUiState` -> pantallas Compose. No hay estado de sesión fuera de Room: la sesión activa es un `workout` con `finishedAt = NULL` y sus `workout_sets`.
 
-## 4. Modelo de datos (Room v7)
+## 4. Modelo de datos (Room v12)
 
 | Tabla | Rol |
 | --- | --- |
@@ -658,7 +658,7 @@ El fallo `Expected 2 working series in header, got: [01:21 • 1 series • 400 
 - `gradlew :app:testProdDebugUnitTest --rerun-tasks`: **239 tests, 0 fallos**.
 - `python tools/e2e/adb_e2e_verify.py --self-test`: **PASS**.
 - `python tools/e2e/adb_e2e_verify.py --flow workout --skip-install --cases`: **PASS**, 7/7 casos (`issue_26_29`, `issue_27`, `issue_28_5b`, `issue_30_32`, `issue_31`, `issue_33`, `issue_34`).
-- `--flow all --skip-install`: onboarding, panel, exercises, builder y workout **PASS**. `adaptive` falla en la aserción legacy `Saved session note not visible in HistoryScreen`: la nota se guarda, pero la pantalla de Historial no la muestra hasta expandir la sesión; queda como deuda del harness legacy, no de la app.
+- `--flow all --skip-install`: onboarding, panel, exercises, builder y workout **PASS**. `adaptive` falla en la aserción legacy `Saved session note not visible in HistoryScreen`: el caso crea una nota de sesión (`session_notes`), que se ve en Objetivos/Notas y en los tooltips de gráficos, pero Historial sólo pinta `workouts.notes`; el caso busca el tipo equivocado. Queda como deuda del harness legacy, no de la app.
 - Release `0.3.8` publicada con este cierre.
 
 ### Evidencia visual
