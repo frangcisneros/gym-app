@@ -354,6 +354,7 @@ class SeedCatalogTest {
         override suspend fun insertSets(sets: List<WorkoutSetEntity>) {}
         override suspend fun updateSet(set: WorkoutSetEntity) {}
         override suspend fun deleteSet(setId: Long) {}
+        override suspend fun deletePendingWarmupSets(workoutId: Long) {}
         override suspend fun getPreviousWorkoutSets(exerciseId: Long, excludeWorkoutId: Long): List<WorkoutSetEntity> = emptyList()
 
         private val prescriptionsFlow = MutableStateFlow<List<ExercisePrescriptionEntity>>(emptyList())

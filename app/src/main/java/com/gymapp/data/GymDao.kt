@@ -83,6 +83,13 @@ interface GymDao {
     @Query("DELETE FROM workout_sets WHERE id = :setId")
     suspend fun deleteSet(setId: Long)
 
+    /** Borra los calentamientos pendientes de la sesión (al apagar "Anotar calentamientos"). */
+    @Query(
+        "DELETE FROM workout_sets WHERE workoutId = :workoutId AND isCompleted = 0 " +
+            "AND (isWarmup = 1 OR setType = 'WARMUP')"
+    )
+    suspend fun deletePendingWarmupSets(workoutId: Long)
+
     @Query(
         """
         SELECT * FROM workout_sets

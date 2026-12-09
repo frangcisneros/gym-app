@@ -647,9 +647,20 @@ class GymViewModel(
         updatePreferences { it.copy(rememberWarmupSets = enabled) }
     }
 
-    /** Apagado: no se crean series de calentamiento ni rampa automática al iniciar sesión. */
+    /**
+     * Apagado: no se crean series de calentamiento ni rampa automática al iniciar sesión.
+     * Además limpia la sesión en curso: borra los calentamientos pendientes y apaga el modo
+     * calentamiento. Los calentamientos ya completados quedan como historial.
+     */
     fun setLogWarmupSets(enabled: Boolean) {
         updatePreferences { it.copy(logWarmupSets = enabled) }
+        if (!enabled) {
+            _warmupMode.value = false
+            val workoutId = uiState.value.activeWorkout?.id
+            if (workoutId != null) {
+                viewModelScope.launch { dao.deletePendingWarmupSets(workoutId) }
+            }
+        }
     }
 
     fun setProgressionSuggestionsEnabled(enabled: Boolean) {
@@ -1310,7 +1321,8 @@ class GymViewModel(
         }
         var triggeredRestSecs: Int? = null
         // Completar un drop no abre descanso ni cierra la ronda de superserie: sigue el usuario.
-        if (nextCompleted && updated.isWorkingSet() && !updated.isDropSet()) {
+        // Los calentamientos sí abren descanso: el usuario también descansa entre aproximaciones.
+        if (nextCompleted && !updated.isDropSet()) {
             val step = SupersetEngine.nextStepAfterSet(
                 activeSets = uiState.value.activeSets,
                 completedSet = updated,
