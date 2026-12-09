@@ -510,6 +510,12 @@ private fun ActiveWorkoutView(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (focusedId != null && focusedExercise != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
                 FocusedExerciseCard(
                     lang = lang,
                     exercise = focusedExercise,
@@ -694,12 +700,11 @@ private fun ActiveWorkoutView(
                         viewModel.dissolveSuperset(groupId, saveToRoutine = state.activeWorkout?.routineId != null)
                     },
                     onRequestDrop = { dropTarget = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     editing = keyboardOpen,
                     onEditingChanged = { editingField = it }
                 )
+                }
 
             } else {
                 Column(
@@ -1029,14 +1034,15 @@ private fun FocusedExerciseCard(
         exercise?.let { LoadVariant.parse(it.lastLoadMode) ?: WorkoutMath.defaultVariantFor(it.equipmentEn, it.slug) }
     }
 
+    // Los calentamientos arrancan con el campo vacío: su plan se muestra sólo como fantasma.
     var kgText by remember(currentSet?.id ?: -1L, activeVariant) {
-        val displayed = currentSet?.takeIf { it.weightKg > 0.0 }?.let {
+        val displayed = currentSet?.takeIf { it.isWorkingSet() && it.weightKg > 0.0 }?.let {
             WorkoutMath.fromTotalKg(it.weightKg, activeVariant, barWeightKg, cablePlateKg)
         }
         mutableStateOf(displayed?.let { WorkoutMath.formatWeight(it) } ?: "")
     }
     var repsText by remember(currentSet?.id ?: -1L) {
-        mutableStateOf(currentSet?.reps?.takeIf { it > 0 }?.toString() ?: "")
+        mutableStateOf(currentSet?.takeIf { it.isWorkingSet() }?.reps?.takeIf { it > 0 }?.toString() ?: "")
     }
     var suggestionHidden by remember(exerciseId) { mutableStateOf(false) }
     // Peso del banner en la unidad de display elegida (plaquitas, por mano, etc.), no en kg totales.
@@ -1055,6 +1061,12 @@ private fun FocusedExerciseCard(
         WorkoutMath.formatWeight(WorkoutMath.fromTotalKg(it.weightKg, activeVariant, barWeightKg, cablePlateKg))
     } ?: "-"
     val prevSessionReps = prevSession?.takeIf { it.reps > 0 }?.reps?.toString() ?: "-"
+    val isWarmupSet = currentSet?.isWorkingSet() == false
+    // Calentamiento: el plan de la fila va como fantasma del campo (no como valor real).
+    val plannedWeightHint = currentSet
+        ?.takeIf { isWarmupSet && it.weightKg > 0.0 }
+        ?.let { WorkoutMath.formatWeight(WorkoutMath.fromTotalKg(it.weightKg, activeVariant, barWeightKg, cablePlateKg)) }
+    val plannedRepsHint = currentSet?.takeIf { isWarmupSet && it.reps > 0 }?.reps?.toString()
     val previousHint = run {
         val hintWeight = prevInWeight.takeIf { it != "-" } ?: prevSessionWeight.takeIf { it != "-" }
         val hintReps = prevInReps.takeIf { it != "-" } ?: prevSessionReps.takeIf { it != "-" }
@@ -1107,7 +1119,8 @@ private fun FocusedExerciseCard(
             val navSize = if (lean) 34.dp else if (compact) 38.dp else 56.dp
             val pillHeight = if (lean) 32.dp else if (compact) 36.dp else 50.dp
             val restingNow = restRemaining > 0
-            Column(modifier = Modifier.fillMaxSize()) {
+            // La card mide su contenido (sin scroll) y el Box externo la centra.
+            Column(modifier = Modifier.fillMaxWidth()) {
             if (isSuperset && supersetGroupId != null) {
                 Row(
                     modifier = Modifier
@@ -1157,15 +1170,18 @@ private fun FocusedExerciseCard(
                 }
             }
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = padH, vertical = padV),
-                verticalArrangement = when {
-                    restingNow -> Arrangement.SpaceEvenly
-                    compact -> Arrangement.spacedBy(gap)
-                    else -> Arrangement.SpaceBetween
-                }
+                modifier = if (restingNow) {
+                    // El panel de descanso sigue llenando el alto disponible.
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = padH, vertical = padV)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = padH, vertical = padV)
+                },
+                verticalArrangement = if (restingNow) Arrangement.SpaceEvenly else Arrangement.spacedBy(gap)
             ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -1296,12 +1312,11 @@ private fun FocusedExerciseCard(
                         onClick = onPreviousSet
                     )
                 }
+                // Etiqueta estática: sin fondo de pastilla para que no parezca un botón.
                 Box(
                     modifier = Modifier
                         .weight(1.25f)
-                        .height(navSize)
-                        .clip(RoundedCornerShape(navSize / 2))
-                        .background(GymColors.SurfaceVariant),
+                        .height(navSize),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -1440,7 +1455,7 @@ private fun FocusedExerciseCard(
                     } ?: (if (isEs) "PESO" else "WEIGHT"),
                     value = kgText,
                     placeholder = if (activeVariant == LoadVariant.CABLE_PLATES || activeVariant == LoadVariant.MACHINE_STACK) "u" else "kg",
-                    hint = previousHint,
+                    hint = plannedWeightHint ?: previousHint,
                     keyboardType = KeyboardType.Decimal,
                     modifier = Modifier.weight(1f),
                     compact = compact,
@@ -1456,7 +1471,7 @@ private fun FocusedExerciseCard(
                     label = "REPS",
                     value = repsText,
                     placeholder = "reps",
-                    hint = previousHint,
+                    hint = plannedRepsHint ?: previousHint,
                     keyboardType = KeyboardType.Number,
                     modifier = Modifier.weight(1f),
                     compact = compact,
@@ -1680,7 +1695,19 @@ private fun BigNumberPill(
             contentAlignment = Alignment.Center
         ) {
             if (value.isEmpty()) {
-                Text(placeholder, color = GymColors.TextSecondary, fontSize = if (compact) 12.sp else 14.sp)
+                if (hint != null) {
+                    // Fantasma translúcido con el valor sugerido (plan del calentamiento o serie anterior).
+                    Text(
+                        text = hint,
+                        color = GymColors.TextSecondary.copy(alpha = 0.45f),
+                        fontSize = if (compact) 26.sp else 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text(placeholder, color = GymColors.TextSecondary, fontSize = if (compact) 12.sp else 14.sp)
+                }
             }
             BasicTextField(
                 value = value,
@@ -1703,15 +1730,6 @@ private fun BigNumberPill(
                             scope.launch { requester.bringIntoView() }
                         }
                     }
-            )
-        }
-        if (value.isEmpty() && hint != null) {
-            Text(
-                text = hint,
-                color = GymColors.TextSecondary,
-                fontSize = if (compact) 9.sp else 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
             )
         }
     }
