@@ -13,7 +13,9 @@ if ($LASTEXITCODE -ne 0) { throw "Fallaron los tests o el build: no se publica."
 
 $apk = "app\build\outputs\apk\prod\release\app-prod-release.apk"
 if (-not (Test-Path $apk)) { throw "No se generó $apk" }
-$asset = "GymApp-$version.apk"
+# El nombre del APK es fijo para que releases/latest/download/GymApp.apk siempre baje la última versión.
+# Va un solo APK por release para que Obtainium no te pida elegir variante y pierda el update silencioso.
+$asset = "GymApp.apk"
 Copy-Item $apk $asset
 
 git tag $tag
