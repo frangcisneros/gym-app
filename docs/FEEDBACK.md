@@ -67,9 +67,12 @@ La casilla tiene un filtro de Gmail `from:(web3forms.com)` con "No enviar nunca 
 
 `versionName` sale de `version.txt`; `versionCode` se calcula de ahí (0.2.1 -> 201), así Obtainium siempre ve un número mayor. La build publicada es `prodRelease`.
 
+El release sube un único asset de nombre fijo `GymApp.apk`, sin la versión en el nombre. Ese nombre fijo es lo que hace funcionar el link de descarga directa `https://github.com/frangcisneros/gym-app/releases/latest/download/GymApp.apk`, que siempre baja la última versión. No se sube también el nombre con versión: Obtainium, cuando la release tiene más de un APK, pide elegir la variante a mano y deja de actualizar solo.
+
 ## Instalar y actualizar
 
-1. [Obtainium](https://github.com/ImranR98/Obtainium) → Add App → `https://github.com/frangcisneros/gym-app`.
-2. La primera vez hay que desinstalar la debug (firma distinta). Antes: Ajustes → Backup → Exportar; después de instalar: Importar.
+1. Descarga directa, siempre la última versión: [GymApp.apk](https://github.com/frangcisneros/gym-app/releases/latest/download/GymApp.apk).
+2. [Obtainium](https://github.com/ImranR98/Obtainium) → Add App → `https://github.com/frangcisneros/gym-app`.
+3. La primera vez hay que desinstalar la debug (firma distinta). Antes: Ajustes → Backup → Exportar; después de instalar: Importar.
 
 La firma vive en `app\keystore\gymapp-release.jks` + `keystore.properties`, ambos ignorados por git. **Backupealos**: sin esa clave no se pueden publicar actualizaciones que instalen encima.
