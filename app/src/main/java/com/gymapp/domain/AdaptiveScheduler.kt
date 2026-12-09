@@ -126,6 +126,8 @@ object AdaptiveScheduler {
         val slotsByIso = activeGroup.slots.associateBy { it.dayOfWeekIso }
         val plannedSlots = mutableListOf<PlannedSlot>()
         for (date in weekDates) {
+            // Do not plan slots before tracking started: those sessions were never expected.
+            if (trackingStartEpochDay > 0L && date.toEpochDay() < trackingStartEpochDay) continue
             val iso = date.dayOfWeek.value
             val baseRoutineId = slotsByIso[iso]?.routineId
             val ov = overridesByEpoch[date.toEpochDay()]
@@ -155,6 +157,7 @@ object AdaptiveScheduler {
 
         // Match make-up workouts (including rest-day sessions) 1-to-1 against remaining slots.
         for (workout in unconsumed) {
+            if (trackingStartEpochDay > 0L && workout.logicalEpochDay < trackingStartEpochDay) continue
             val rId = workout.routineId ?: continue
             val match = plannedSlots.firstOrNull { !it.satisfied && it.routineId == rId }
             if (match != null) {

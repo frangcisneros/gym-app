@@ -324,6 +324,61 @@ class AdaptiveSchedulerTest {
     }
 
     @Test
+    fun evaluateWeek_plannedSlotsBeforeTrackingStartAreNotCountedOrMissed() {
+        // Fresh install: onboarding on Wednesday, 4-day group (Mon/Tue/Thu/Fri). Mon & Tue were never expected.
+        val fourDay = fourDayGroup()
+        val eval = AdaptiveScheduler.evaluateWeek(
+            today = wed,
+            openDaysMask = 0b0111111,
+            activeGroup = fourDay,
+            allGroups = listOf(fourDay),
+            completedWorkouts = emptyList(),
+            overrides = emptyList(),
+            trackingStartEpochDay = wed.toEpochDay()
+        )
+        assertTrue(eval.missedSlots.isEmpty())
+        assertEquals(2, eval.plannedSessionsThisWeekCount)
+        assertEquals(2, eval.pendingSessionsCount)
+        assertEquals(0, eval.deficitSessionsCount)
+        assertEquals(0, eval.completedWorkoutsThisWeekCount)
+        assertFalse(eval.status == ScheduleStatus.IMPOSSIBLE_NO_OPEN_DAYS)
+        assertFalse(eval.summaryEs.contains("faltan"))
+        assertFalse(eval.summaryEs.contains("déficit"))
+        assertFalse(eval.summaryEs.contains("deficit"))
+        assertFalse(eval.summaryEs.contains("Imposible"))
+        assertFalse(eval.summaryEn.contains("deficit"))
+        assertFalse(eval.summaryEn.contains("Impossible"))
+    }
+
+    @Test
+    fun evaluateWeek_workoutCompletedBeforeTrackingStartDoesNotSatisfyLaterSlot() {
+        // Monday Full Body finished before tracking started on Wednesday: it must not be counted as make-up.
+        val fullBodyGroup = RoutineGroupWithSlots(
+            group = RoutineGroupEntity(id = 9L, name = "Full Body 3d", targetDaysPerWeek = 3),
+            slots = listOf(
+                RoutineGroupSlotEntity(groupId = 9L, dayOfWeekIso = 1, routineId = fullBodyId),
+                RoutineGroupSlotEntity(groupId = 9L, dayOfWeekIso = 3, routineId = fullBodyId),
+                RoutineGroupSlotEntity(groupId = 9L, dayOfWeekIso = 5, routineId = fullBodyId)
+            )
+        )
+        val eval = AdaptiveScheduler.evaluateWeek(
+            today = wed,
+            openDaysMask = 0b0111111,
+            activeGroup = fullBodyGroup,
+            allGroups = listOf(fullBodyGroup),
+            completedWorkouts = listOf(completedOn(mon, fullBodyId)),
+            overrides = emptyList(),
+            trackingStartEpochDay = wed.toEpochDay()
+        )
+        assertTrue(eval.missedSlots.isEmpty())
+        assertEquals(2, eval.plannedSessionsThisWeekCount) // Wed + Fri only
+        assertEquals(2, eval.pendingSessionsCount)
+        assertEquals(0, eval.deficitSessionsCount)
+        assertEquals(ScheduleStatus.ON_TRACK, eval.status)
+        assertEquals(fullBodyId, eval.suggestedRoutineId)
+    }
+
+    @Test
     fun evaluateWeek_manualRestPreservesPlannedSlotsAndForcedRoutineRespectsNullAndFreeWorkout() {
         val ppl = pplGroup()
         val maskMonWedFri = (1 shl 0) or (1 shl 2) or (1 shl 4)
