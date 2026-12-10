@@ -6,6 +6,7 @@ Se descubre automáticamente con `python tools/e2e/adb_e2e_verify.py --cases`.
 from __future__ import annotations
 
 import re
+import time
 
 from adb_e2e_verify import SELECTORS, reset_app
 
@@ -15,7 +16,16 @@ BANNER_SELECTOR = r"sugerencia:|suggested:"
 def _ensure_session(driver) -> None:
     h = driver.dump_hierarchy()
     if not h.find_nodes(SELECTORS["complete_set_btn"]):
-        driver.tap_text(SELECTORS["hero_start_cta"])
+        # Arrancar siempre una rutina de la LISTA (no el hero): el hero cambia de rutina
+        # al terminar y la segunda sesión no tendría historial del mismo ejercicio.
+        try:
+            driver.tap_text(
+                r"iniciar\s+rutina|start\s+routine",
+                in_y_fraction=(0.35, 1.0),
+                timeout_s=5.0,
+            )
+        except AssertionError:
+            driver.tap_text(SELECTORS["hero_start_cta"])
         if driver.dump_hierarchy().find_nodes(r"omitir|skip"):
             driver.tap_text(r"omitir|skip", scroll_if_needed=False)
         driver.wait_for(SELECTORS["complete_set_btn"], timeout_s=15.0)
@@ -45,12 +55,118 @@ def _banner_values(driver) -> tuple[float, int] | None:
     return None
 
 
+
+
+def _complete_one_set(driver) -> None:
+    hierarchy = driver.dump_hierarchy()
+    done = hierarchy.find_nodes(SELECTORS["complete_set_btn"])
+    assert done, "No hay serie incompleta para sembrar historial"
+    inputs = hierarchy.find_card_inputs(done[0])
+    assert len(inputs) >= 2, "La card no expone peso/reps"
+    driver.enter_text(inputs[0], "50")
+    driver.enter_text(inputs[1], "10")
+    hierarchy = driver.dump_hierarchy()
+    driver.tap_node(hierarchy, hierarchy.find_nodes(SELECTORS["complete_set_btn"])[0])
+    try:
+        driver.wait_for(SELECTORS["skip_rest_btn"], timeout_s=5.0)
+        driver.tap_text(SELECTORS["skip_rest_btn"], scroll_if_needed=False)
+    except AssertionError:
+        # El descanso puede no aparecer si el set era de calentamiento; el historial igual queda.
+        pass
+
+
+def _finish_and_home(driver) -> None:
+    driver.tap_text(SELECTORS["finish_workout_btn"])
+    hierarchy = driver.dump_hierarchy()
+    if hierarchy.find_nodes(SELECTORS["save_btn"]):
+        driver.tap_text(SELECTORS["save_btn"], scroll_if_needed=False)
+    driver.wait_for(SELECTORS["session_summary"], timeout_s=10.0)
+    deadline = time.monotonic() + 30.0
+    while time.monotonic() < deadline:
+        hierarchy = driver.dump_hierarchy()
+        # El dump incluye ventanas de fondo: con el resumen/diálogo abierto, el hero puede
+        # aparecer igual. Sólo se considera Home si no queda ningún overlay encima.
+        if hierarchy.find_nodes(SELECTORS["hero_today_routine"]) and not hierarchy.find_nodes(
+            SELECTORS["session_summary"]
+        ) and not hierarchy.find_nodes(SELECTORS["close_btn"]):
+            return
+        if hierarchy.find_nodes(r"c[oó]mo\s+cargabas|cargabas\s+tus\s+pesos"):
+            apply_nodes = hierarchy.find_nodes(r"^aplicar$")
+            if apply_nodes:
+                driver.tap_node(hierarchy, apply_nodes[0])
+                continue
+        if hierarchy.find_nodes(r"actualizar\s+rutina\?"):
+            once = hierarchy.find_nodes(r"solo\s+por\s+esta\s+vez|just\s+this\s+time")
+            if once:
+                driver.tap_node(hierarchy, once[0])
+                continue
+        close_nodes = hierarchy.find_nodes(SELECTORS["close_btn"])
+        if close_nodes:
+            driver.tap_node(hierarchy, close_nodes[0])
+            continue
+        # Nunca Back a ciegas: puede salir a la launcher. El hero puede tardar en recomponer.
+        time.sleep(0.4)
+
+
+
+def _session_title(driver) -> str:
+    hierarchy = driver.dump_hierarchy()
+    limit = int(hierarchy.screen_h * 0.12)
+    cands = [
+        n
+        for n in hierarchy.all_nodes
+        if (n.text or "").strip()
+        and n.y1 < limit
+        and not re.search(r"\d", n.text)
+    ]
+    assert cands, "No se pudo leer el título de la rutina en la sesión"
+    return max(cands, key=lambda n: len(n.text.strip())).text.strip()
+
+
+def _start_named_routine(driver, title: str) -> None:
+    """Arranca la MISMA rutina desde la lista (el hero puede cambiar después de finalizar)."""
+    driver.scroll_to_find(re.escape(title), max_swipes=8)
+    last_err = None
+    for _ in range(5):
+        hierarchy = driver.dump_hierarchy()
+        titles = hierarchy.find_nodes(re.escape(title))
+        if titles:
+            title_node = max(titles, key=lambda n: n.cy)
+            buttons = [
+                n
+                for n in hierarchy.find_nodes(r"iniciar\s+rutina|start\s+routine")
+                if n.cy > title_node.cy and n.cy - title_node.cy < 700
+            ]
+            if buttons:
+                driver.tap_node(hierarchy, min(buttons, key=lambda n: n.cy))
+                break
+            last_err = f"La rutina {title!r} no muestra 'Iniciar Rutina' con el título visible"
+        else:
+            last_err = f"No se encontró la rutina {title!r} en Home"
+        # El botón puede quedar debajo del fold: bajar un poco más.
+        driver.swipe_vertical(down=True)
+        time.sleep(0.3)
+    else:
+        raise AssertionError(last_err or "No se pudo arrancar la rutina nombrada")
+    if driver.dump_hierarchy().find_nodes(r"omitir|skip"):
+        driver.tap_text(r"omitir|skip", scroll_if_needed=False)
+    driver.wait_for(SELECTORS["complete_set_btn"], timeout_s=15.0)
+
 def flow_issue_30_32(driver) -> None:
     """Hace una serie desviada y verifica que el banner no repita el target viejo.
 
     Requiere estar dentro de una sesión activa con el ejercicio enfocado.
     """
     _ensure_session(driver)
+    # Sin historial no hay sugerencia: el caso no puede depender de una DB sucia.
+    # Si el banner no aparece, se completa y guarda una sesión previa y se vuelve a
+    # arrancar la MISMA rutina (el hero cambia de rutina al finalizar).
+    title = _session_title(driver)
+    if _banner_values(driver) is None:
+        _complete_one_set(driver)
+        _finish_and_home(driver)
+        _start_named_routine(driver, title)
+        _ensure_session(driver)
     # 1) Valores visibles antes de tocar nada (prescripción/valores actuales en el banner).
     before = _banner_values(driver)
 

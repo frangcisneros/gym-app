@@ -1,5 +1,7 @@
 """E2E del déficit fantasma de #19 (2026-12-09).
 
+Corre al final del suite: resetea la app y no debe borrar el historial que usan otros casos.
+
 Bug: AdaptiveScheduler planificaba los slots de la semana anteriores al inicio del
 tracking. Un usuario nuevo (tracking empieza hoy) veía "faltan N sesión(es)" e
 "Imposible completar la semana ... déficit de M" en Home aunque recién arrancaba.
@@ -32,7 +34,7 @@ SUMMARY_READY = (
 )
 
 
-def flow_issue_19_home(driver) -> None:
+def flow_issue_home_19(driver) -> None:
     # Reset limpio + onboarding ES + telemetría: tracking empieza hoy.
     reset_app(driver)
     driver.wait_for(SELECTORS["hero_today_routine"], timeout_s=25.0)
