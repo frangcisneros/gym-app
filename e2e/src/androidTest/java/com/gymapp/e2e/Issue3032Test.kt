@@ -73,8 +73,22 @@ class Issue3032Test : E2EBase() {
 
         // 3) El banner de la siguiente serie debe anclarse a lo hecho, no al target guardado.
         // Puede quedar debajo del fold o tardar en recomponerse tras el descanso.
-        if (waitForAny(BANNER_SELECTOR, 5_000) == null) swipeUp()
-        waitAny(BANNER_SELECTOR, 15_000)
+        // Estado real: el banner tiene que estar presente y verse igual en dos lecturas
+        // seguidas (recomposicion terminada). Si no esta a la vista, se scrollea el contenido.
+        var prevBanner: String? = null
+        var stable = 0
+        val bannerDeadline = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < bannerDeadline && stable < 2) {
+            val hit = anyMatch(BANNER_SELECTOR).firstOrNull()
+            val key = hit?.let { it.bounds.toString() + it.text }
+            if (key != null && key == prevBanner) stable++ else stable = 0
+            prevBanner = key
+            if (hit == null) swipeUp()
+            sleep(250)
+        }
+        if (stable < 2) {
+            throw AssertionError("El banner de sugerencia no quedo visible ni estable. Visibles: " + allTexts().joinToString("; "))
+        }
         val after = bannerValues()
             ?: throw AssertionError("El banner de sugerencia no muestra peso/reps")
         val weightAfter = after.first

@@ -278,21 +278,32 @@ class Issue285bTest : E2EBase() {
 
     private fun addExercise(pattern: String) {
         // Solo la fila del carrusel: "Agregar ejercicio" tambien vive en el estado vacio.
-        var cards = nodesInY(0.8f, 1.0f).filter {
-            Regex(ADD_CARD, RegexOption.IGNORE_CASE).let { re ->
-                re.containsMatchIn(it.text) || re.containsMatchIn(it.desc)
-            }
+        // Estado real: el carrusel puede no estar compuesto y la card puede quedar fuera del
+        // viewport horizontal. Se espera el carrusel y se lo barre en ambos sentidos hasta que
+        // el nodo exista y este visible; no se usa tiempo fijo como sustituto.
+        val carouselReady = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < carouselReady && nodesInY(0.8f, 1.0f).isEmpty()) {
+            sleep(200)
         }
-        for (swipe in 0 until 6) {
-            if (cards.isNotEmpty()) break
-            swipeCarouselLeft()
-            cards = nodesInY(0.8f, 1.0f).filter {
-                Regex(ADD_CARD, RegexOption.IGNORE_CASE).let { re ->
-                    re.containsMatchIn(it.text) || re.containsMatchIn(it.desc)
-                }
-            }
+        val addRe = Regex(ADD_CARD, RegexOption.IGNORE_CASE)
+        fun addCards(): List<Nodo> = nodes().filter {
+            (addRe.containsMatchIn(it.text) || addRe.containsMatchIn(it.desc)) &&
+                it.bounds.height() > 0 &&
+                it.bounds.top >= 0 && it.bounds.bottom <= device.displayHeight
         }
-        if (cards.isEmpty()) throw AssertionError("No se encontro la card '+ Agregar' del carrusel")
+        var cards = addCards()
+        var swipe = 0
+        while (cards.isEmpty() && swipe < 12) {
+            if (swipe % 2 == 0) swipeCarouselRight() else swipeCarouselLeft()
+            cards = addCards()
+            swipe++
+        }
+        if (cards.isEmpty()) {
+            throw AssertionError(
+                "No se encontro la card '+ Agregar' del carrusel. Visibles: " +
+                    allTexts().joinToString("; ")
+            )
+        }
         tap(cards.maxBy { it.bounds.centerY() })
         waitAny(PICKER_SEARCH, 8_000)
         val editables = nodes().filter { it.obj.isEditable }
