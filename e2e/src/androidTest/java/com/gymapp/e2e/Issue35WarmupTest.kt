@@ -82,6 +82,14 @@ class Issue35WarmupTest : E2EBase() {
 
     /** Switch de 'Anotar calentamientos', con los mismos fallbacks que el caso Python. */
     private fun settingsSwitch(): Nodo {
+        // Ajustes puede abrirse con la lista todavia sin componer (contenedor vacio): esperar
+        // una fila conocida antes de scrollear, si no se barre una pantalla en blanco.
+        val composeDeadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < composeDeadline &&
+            anyMatch("feedback|backup|exportar|datos y privacidad|entreno|rutinas").isEmpty()
+        ) {
+            sleep(250)
+        }
         // Ajustes puede quedar scrolleado de un paso previo: primero volver arriba y recien
         // despues bajar buscando el switch.
         repeat(6) {
