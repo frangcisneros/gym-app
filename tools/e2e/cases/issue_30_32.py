@@ -106,7 +106,7 @@ def _finish_and_home(driver) -> None:
             continue
         # Nunca Back a ciegas: puede salir a la launcher. El hero puede tardar en recomponer.
         time.sleep(0.4)
-
+    raise AssertionError("El resumen de fin de sesión no volvió a Home en 30 s")
 
 
 def _session_title(driver) -> str:

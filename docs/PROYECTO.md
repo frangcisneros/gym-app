@@ -721,7 +721,7 @@ Falsos verdes corregidos:
 |---|---|---|
 | `issue_31` | Tocaba el texto "Enviar como idea" (no clickable) y nunca marcaba el checkbox. | Busca el control marcable y exige `checked`. |
 | `issue_27` | Nombres de cards vacíos comparaban igual. | Exige nombres no vacíos y distintos. |
-| `issue_home_19` (antes `issue_19_home`) | "grupo de rutinas activo" (`NO_ACTIVE_GROUP`) satisfacía el resumen del scheduler. | Patrón eliminado; se renombró para correr al final porque resetea la app y borraba historial de otros casos. |
+| `issue_home_19` (antes `issue_19_home`) | "grupo de rutinas activo" (`NO_ACTIVE_GROUP`) satisfacía el resumen del scheduler. | Patrón eliminado; se renombró para correr después de los casos que usan historial porque resetea la app (`issue_rest_alarm` cierra la suite y también resetea). |
 | `issue_35_warmup` | `calent.\|warmup` matcheaba el content-desc del toggle. | Detecta la etiqueta central `Calent. N de M` / `Serie N de M`; la notificación exige un `NotificationRecord` de `com.gymapp` con canal `rest_timer_v2` y título de descanso (no cualquier `channel=`). |
 | `issue_34` y `issue_28_5b` | Esperas por `live_volume_bar` (texto que también existe en Home). | Reemplazadas por `complete_set_btn`. |
 | `discover_cases` | Un caso que no cargaba hacía WARN + skip. | Ahora RAISE; `check_logcat_crashes` falla si adb/logcat no responde. |

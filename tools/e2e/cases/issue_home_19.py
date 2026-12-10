@@ -21,6 +21,7 @@ FORBIDDEN = (
     r"imposible\s+completar\s+la\s+semana",
     r"d[eé]ficit",
     r"\d+\s+session\(es\)\s+pending",
+    r"atrasad[ao]s?|(sesi[oó]n|sesiones)\s+pendiente",
     r"impossible\s+to\s+finish\s+this\s+week",
     r"deficit",
 )
@@ -31,6 +32,7 @@ SUMMARY_READY = (
     r"sin\s+descanso|rest\s+day",
     r"gym\s+cerrado|gym\s+closed",
     r"sin\s+d[ií]as|no\s+open\s+days",
+    r"d[ií]a\s+de\s+descanso\s+programado|sin\s+sesiones\s+atrasadas",
 )
 
 
