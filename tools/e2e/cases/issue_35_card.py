@@ -19,14 +19,12 @@ from adb_e2e_verify import SELECTORS, reset_app
 PRE_WORKOUT_SKIP = r"omitir|skip"
 ALT_ANCHOR = r"alternativa|alternative"
 HEADER_ANCHOR = r"superserie|superset"
-CAROUSEL_ANCHOR = r"agregar ejercicio"
 
 MAX_GAP_TOP_DP = 26.0
 MAX_GAP_BOTTOM_DP = 20.0
 MAX_GAP_INTERNAL_DP = 14.0
 MIN_GAP_INTERNAL_DP = -6.0
 HEADER_FALLBACK_DP = 4.0
-CAROUSEL_FALLBACK_DP = 60.0
 
 
 def _settle(driver) -> None:
@@ -113,18 +111,35 @@ def _header_bottom(hierarchy, card, density) -> tuple[int, str]:
 
 
 def _carousel_top(hierarchy, card, density) -> tuple[int, str]:
-    """Borde superior del carrusel: icono 'Agregar ejercicio'. Fallback: icono y1 - 60 dp."""
-    hits = [
+    """Borde superior del carrusel, sin depender de un content-desc que puede faltar.
+
+    El carrusel es un HorizontalScrollView a todo el ancho con cards de ~112 dp.
+    Si el nodo scrollable no aparece en el dump, se usa la fila de cards clickeables.
+    """
+    scrollers = [
         n
-        for n in hierarchy.find_nodes(CAROUSEL_ANCHOR, match_attr="content-desc")
-        if n.y1 >= card.y2
+        for n in hierarchy.all_nodes
+        if n.scrollable and n.y1 >= card.y2 and n.width >= hierarchy.screen_w * 0.9
     ]
-    assert hits, "No se encontro el icono 'Agregar ejercicio' del carrusel"
-    node = min(hits, key=lambda n: n.y1)
-    clickable = _clickable_target(node)
-    if clickable is not None:
-        return clickable.y1, "nodo clickable del icono"
-    return int(round(node.y1 - CAROUSEL_FALLBACK_DP * density)), "icono y1 - 60 dp"
+    if scrollers:
+        return min(scrollers, key=lambda n: n.y1).y1, "scrollable horizontal"
+    cards = [
+        n
+        for n in hierarchy.all_nodes
+        if n.clickable
+        and n.y1 >= card.y2
+        and n.height >= hierarchy.screen_h * 0.03
+        and hierarchy.screen_w * 0.06 <= n.width <= hierarchy.screen_w * 0.14
+    ]
+    if cards:
+        return min(cards, key=lambda n: n.y1).y1, "fila de cards del carrusel"
+    wide = [
+        n
+        for n in hierarchy.all_nodes
+        if n.y1 >= card.y2 and n.width >= hierarchy.screen_w * 0.9 and n.height > 0
+    ]
+    assert wide, "No se encontro el carrusel debajo de la card"
+    return min(wide, key=lambda n: n.y1).y1, "contenedor ancho debajo de la card"
 
 
 def flow_issue_35_card(driver) -> None:
