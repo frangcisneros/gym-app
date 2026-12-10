@@ -88,8 +88,10 @@ def _finish_and_home(driver) -> None:
     while time.monotonic() < deadline:
         hierarchy = driver.dump_hierarchy()
         summary_open = bool(hierarchy.find_nodes(summary_title))
-        # El dump incluye ventanas de fondo: si el resumen sigue abierto, el hero existe atras.
-        if hierarchy.find_nodes(SELECTORS["hero_today_routine"]) and not summary_open:
+        # Al cerrar el resumen la app queda en la pestana Entreno (lista de rutinas, sin hero):
+        # ahi tambien se puede arrancar la misma rutina, asi que es un estado valido.
+        entreno_idle = bool(hierarchy.find_nodes(r"iniciar\s+entreno\s+libre|start\s+empty\s+workout"))
+        if (hierarchy.find_nodes(SELECTORS["hero_today_routine"]) or entreno_idle) and not summary_open:
             return
         if hierarchy.find_nodes(r"c[oó]mo\s+cargabas|cargabas\s+tus\s+pesos"):
             apply_nodes = hierarchy.find_nodes(r"^aplicar$")
@@ -106,7 +108,7 @@ def _finish_and_home(driver) -> None:
             if close_nodes:
                 driver.tap_node(hierarchy, close_nodes[0])
                 continue
-        # Nunca Back a ciegas: puede salir a la launcher. El hero puede tardar en recomponer.
+        # Nunca Back a ciegas: puede salir a la launcher. Esperar a que recomponga.
         time.sleep(0.4)
     raise AssertionError("El resumen de fin de sesión no volvió a Home en 30 s")
 
@@ -127,6 +129,10 @@ def _session_title(driver) -> str:
 
 def _start_named_routine(driver, title: str) -> None:
     """Arranca la MISMA rutina desde la lista (el hero puede cambiar después de finalizar)."""
+    # Home puede quedar scrolleado al fondo (historial) y "Piernas" ahi es el resumen,
+    # no la card de rutina: volver arriba antes de buscar la card y su "Iniciar Rutina".
+    for _ in range(6):
+        driver.swipe_vertical(down=False)
     driver.scroll_to_find(re.escape(title), max_swipes=8)
     last_err = None
     for _ in range(5):

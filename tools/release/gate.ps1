@@ -46,6 +46,16 @@ foreach ($serial in $deviceSerials) {
     if (-not $pmReady) { throw "El package manager de $serial no responde: no se publica sin E2E." }
 }
 
+# En Windows PowerShell 'python' puede resolver al alias de la Store (0 bytes, exit 0 sin
+# salida). Se prefiere el python real del PATH.
+$pythonExe = $null
+try {
+    $pythonExe = (Get-Command python.exe -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -and $_.Source -notmatch 'WindowsApps' } | Select-Object -First 1).Source
+} catch { $pythonExe = $null }
+if (-not $pythonExe) { $pythonExe = (Get-Command python -ErrorAction SilentlyContinue).Source }
+if (-not $pythonExe) { throw "No se encontro python para el E2E: no se publica." }
+Write-Host "[GATE] python: $pythonExe"
+
 # 3) E2E real. Un caso rojo corta la publicacion.
 $apk = "app\build\outputs\apk\prod\debug\app-prod-debug.apk"
 if (-not (Test-Path $apk)) { throw "No se genero $apk`: el gate no puede correr E2E." }
@@ -58,7 +68,7 @@ function Start-E2EShard {
     $errLog = Join-Path $env:TEMP "gym_gate_shard_$Tag.err.log"
     $argList = @("tools/e2e/adb_e2e_verify.py", "--fresh", "--cases", "--flow", $Flow, "--apk", $apk, "--target", $Serial)
     foreach ($caseName in $Cases) { $argList += @("--case", $caseName) }
-    $proc = Start-Process -FilePath "python" -ArgumentList $argList -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow
+    $proc = Start-Process -FilePath $pythonExe -ArgumentList $argList -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow
     [pscustomobject]@{ Proc = $proc; Out = $outLog; Err = $errLog; Tag = $Tag }
 }
 
@@ -71,7 +81,7 @@ if ($deviceSerials.Count -ge 3) {
     )
     Write-Host "[GATE] E2E en 3 shards: $($deviceSerials[0..2] -join ', ')"
     $runs = @($shardDefs | ForEach-Object { Start-E2EShard -Serial $_.Serial -Flow $_.Flow -Cases $_.Cases -Tag $_.Tag })
-    foreach ($run in $runs) { $run.Proc.WaitForExit() }
+    foreach ($run in $runs) { $run.Proc.WaitForExit(); $run.Proc.Refresh() }
     $failed = $false
     $totalPass = 0
     $transcript = @()
@@ -97,21 +107,18 @@ if ($deviceSerials.Count -ge 3) {
         throw "E2E reporto $totalPass de $($caseFiles.Count) casos entre los shards: no se publica."
     }
 } else {
-    $outLog = Join-Path $env:TEMP "gym_gate_e2e.out.log"
-    $errLog = Join-Path $env:TEMP "gym_gate_e2e.err.log"
-    $proc = Start-Process -FilePath "python" -ArgumentList @("tools/e2e/adb_e2e_verify.py", "--fresh", "--cases", "--flow", "workout", "--apk", $apk, "--target", $deviceSerials[0]) -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow
-    $proc.WaitForExit()
-    $transcript = @(Get-Content $outLog -ErrorAction SilentlyContinue) + @(Get-Content $errLog -ErrorAction SilentlyContinue)
-    $passCount = @($transcript | Select-String -Pattern '^\[PASS\] Case ').Count
-    if ($proc.ExitCode -ne 0) {
-        $transcript | ForEach-Object { Write-Host $_ }
+    # Camino secuencial: python inline + $LASTEXITCODE (el Start-Process no propaga bien el exit).
+    $e2eOut = & $pythonExe tools/e2e/adb_e2e_verify.py --fresh --cases --flow workout --apk $apk --target $deviceSerials[0] 2>&1 | Tee-Object -Variable e2eTranscript
+    if ($LASTEXITCODE -ne 0) {
+        $e2eTranscript | ForEach-Object { Write-Host $_ }
         throw "E2E rojo: no se publica."
     }
+    $passCount = @($e2eTranscript | Select-String -Pattern '^\[PASS\] Case ').Count
     if ($passCount -ne $caseFiles.Count) {
-        $transcript | ForEach-Object { Write-Host $_ }
+        $e2eTranscript | ForEach-Object { Write-Host $_ }
         throw "E2E reporto $passCount de $($caseFiles.Count) casos: no se publica."
     }
-    $transcript | Where-Object { $_ -match '^\[(PASS|CASE|SHARD|E2E)' } | ForEach-Object { Write-Host $_ }
+    $e2eTranscript | Where-Object { $_ -match '^\[(PASS|CASE|SHARD|E2E)' } | ForEach-Object { Write-Host $_ }
 }
 
 Write-Host "[GATE] OK unit + build + E2E"
