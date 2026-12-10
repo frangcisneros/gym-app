@@ -155,8 +155,9 @@ def _start_named_routine(driver, title: str) -> None:
 def flow_issue_30_32(driver) -> None:
     """Hace una serie desviada y verifica que el banner no repita el target viejo.
 
-    Requiere estar dentro de una sesión activa con el ejercicio enfocado.
+    Resetea primero: se siembra su propio historial y no depende del caso anterior.
     """
+    reset_app(driver)
     _ensure_session(driver)
     # Sin historial no hay sugerencia: el caso no puede depender de una DB sucia.
     # Si el banner no aparece, se completa y guarda una sesión previa y se vuelve a
