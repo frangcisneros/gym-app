@@ -82,34 +82,38 @@ class Issue35WarmupTest : E2EBase() {
 
     /** Switch de 'Anotar calentamientos', con los mismos fallbacks que el caso Python. */
     private fun settingsSwitch(): Nodo {
-        // Ajustes puede abrirse con la lista todavia sin componer (contenedor vacio): esperar
-        // una fila conocida antes de scrollear, si no se barre una pantalla en blanco.
-        val composeDeadline = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < composeDeadline &&
-            anyMatch("feedback|backup|exportar|datos y privacidad|entreno|rutinas").isEmpty()
-        ) {
-            sleep(250)
-        }
-        // Ajustes puede quedar scrolleado de un paso previo: primero volver arriba y recien
-        // despues bajar buscando el switch.
-        repeat(6) {
-            device.swipe(device.displayWidth / 2, (device.displayHeight * 0.25).toInt(),
-                device.displayWidth / 2, (device.displayHeight * 0.78).toInt(), 30)
-            sleep(150)
-        }
         var titles = anyMatch(logWarmupTitle)
-        var steps = 0
-        while (titles.isEmpty() && steps < 20) {
-            scrollStep(down = true)
+        var intento = 0
+        while (titles.isEmpty() && intento < 2) {
+            // Estado de Ajustes compuesta (no tiempo fijo): recien se scrollea cuando la lista
+            // tiene filas reales; si la pantalla esta vacia se reabre desde Home.
+            if (anyMatch("feedback|backup|datos y privacidad").isEmpty()) {
+                goHome()
+                // En Home la tarjeta de Ajustes puede quedar debajo del fold: scrollear.
+                tapTextScrolling("ajustes|configuraci[oó]n", 8)
+            }
+            val ready = System.currentTimeMillis() + 15_000
+            while (System.currentTimeMillis() < ready &&
+                anyMatch("feedback|backup|datos y privacidad").isEmpty()
+            ) {
+                sleep(250)
+            }
+            // Barrido de arriba hacia abajo y de vuelta, paso corto con chequeo en cada paso.
+            repeat(8) { scrollStep(down = false) }
             titles = anyMatch(logWarmupTitle)
-            steps++
-        }
-        // La lista pudo quedar mas abajo que el ajuste: volver a subir paso a paso.
-        steps = 0
-        while (titles.isEmpty() && steps < 20) {
-            scrollStep(down = false)
-            titles = anyMatch(logWarmupTitle)
-            steps++
+            var steps = 0
+            while (titles.isEmpty() && steps < 20) {
+                scrollStep(down = true)
+                titles = anyMatch(logWarmupTitle)
+                steps++
+            }
+            steps = 0
+            while (titles.isEmpty() && steps < 20) {
+                scrollStep(down = false)
+                titles = anyMatch(logWarmupTitle)
+                steps++
+            }
+            intento++
         }
         assertTrue("No se encontro el ajuste 'Anotar calentamientos'", titles.isNotEmpty())
         val title = titles.last()

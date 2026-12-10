@@ -72,7 +72,9 @@ class Issue3032Test : E2EBase() {
         }
 
         // 3) El banner de la siguiente serie debe anclarse a lo hecho, no al target guardado.
-        waitAny(BANNER_SELECTOR, 8_000)
+        // Puede quedar debajo del fold o tardar en recomponerse tras el descanso.
+        if (waitForAny(BANNER_SELECTOR, 5_000) == null) swipeUp()
+        waitAny(BANNER_SELECTOR, 15_000)
         val after = bannerValues()
             ?: throw AssertionError("El banner de sugerencia no muestra peso/reps")
         val weightAfter = after.first
