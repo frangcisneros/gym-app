@@ -108,7 +108,9 @@
       "from": "anon",
       "date": "2026-12-01",
       "status": "pending",
-      "mailId": "<010001a23374cfb3-960268f8-617a-48a0-8228-d8a022f7a727-000000@email.amazonses.com>"
+      "mailId": "<010001a23374cfb3-960268f8-617a-48a0-8228-d8a022f7a727-000000@email.amazonses.com>",
+      "issueNumber": 20,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/20"
     },
     {
       "id": "icono-ejercicio-completado",

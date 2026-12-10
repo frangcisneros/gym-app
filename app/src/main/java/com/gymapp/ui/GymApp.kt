@@ -438,7 +438,7 @@ fun GymApp(viewModel: GymViewModel) {
                         },
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    if (state.preferences.autoRirFailure && state.rirHabits.values.any { it.enabled }) {
+                    if (state.globalRirHabitEnabled) {
                         Text(
                             text = if (isEs) {
                                 "Detecté que entrenás al fallo: la próxima arranca en RIR 0"

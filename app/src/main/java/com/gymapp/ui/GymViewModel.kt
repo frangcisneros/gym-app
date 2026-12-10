@@ -1597,7 +1597,8 @@ class GymViewModel(
                     restStartedAtMillis = 0L
                     _restEndTimeMillis.value = 0L
                     clearPersistedRestTimer()
-                    appContext?.let { RestFinishedAlarm.cancel(it) }
+                    // El aviso de fin lo postea la alarma (única fuente de sonido): si el loop
+                    // la cancelara acá, en primer plano se perdía el sonido por carrera.
                     syncLockscreenNotification(0L, 0)
                     break
                 }
