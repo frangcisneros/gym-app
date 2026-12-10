@@ -1679,6 +1679,13 @@ def main() -> int:
         driver = UiDriver(adb, args.artifacts_dir)
         runner = E2EFlowRunner(driver)
 
+        # Con --fresh install_and_launch() deja la app en el onboarding (selector de idioma).
+        # Los flows asumen Home: sin este reset, --flow workout (lo que corre el gate) hace
+        # Back 8 veces y muere en wait_for(hero_today_routine). Se exceptúa "onboarding"
+        # para no perder esa cobertura cuando se pide explícitamente.
+        if args.fresh and args.flow != "onboarding":
+            reset_app(driver)
+
         flow_map: list[tuple[str, Callable[[], None]]] = [
             ("onboarding", runner.flow_onboarding),
             ("panel", runner.flow_main_panel),
