@@ -7,9 +7,13 @@ $tag = "v$version"
 if (git tag --list $tag) { throw "El tag $tag ya existe: subí version.txt antes de publicar." }
 if (git status --porcelain) { throw "Hay cambios sin commitear: la release tiene que salir de un commit limpio." }
 
-# Sin tests verdes no hay release.
-.\gradlew.bat :app:testProdDebugUnitTest :app:assembleProdRelease
-if ($LASTEXITCODE -ne 0) { throw "Fallaron los tests o el build: no se publica." }
+# Sin gate verde (unitarios + build debug + E2E) no hay release.
+& "$PSScriptRoot\gate.ps1"
+if (-not $?) { throw "El gate de publicación no pasó: no se publica." }
+
+# El gate ya corrió los unitarios; acá sólo falta el APK de release.
+.\gradlew.bat :app:assembleProdRelease
+if ($LASTEXITCODE -ne 0) { throw "Falló el build de release: no se publica." }
 
 $apk = "app\build\outputs\apk\prod\release\app-prod-release.apk"
 if (-not (Test-Path $apk)) { throw "No se generó $apk" }
