@@ -1,0 +1,408 @@
+package com.gymapp.e2e
+
+import org.junit.Test
+import kotlin.math.abs
+
+/**
+ * Port 1:1 de tools/e2e/cases/issue_28_5b.py.
+ *
+ * El caso Python compara un atributo del dump XML (checked del Switch). En Kotlin ese
+ * mismo estado se lee con UiObject2.isChecked (AccessibilityNodeInfo), que expone el
+ * atributo real; no hace falta dumpear XML salvo para colores/geometria, que este caso
+ * no compara. Las coordenadas salen de visibleBounds (equivalente a bounds del dump).
+ * Si el dispositivo no expone el estado checked, la asercion falla explicitamente igual
+ * que en el Python (hay que apagarlo/prenderlo a mano y re-correr).
+ */
+class Issue285bTest : E2EBase() {
+
+    companion object {
+        private const val LOG_WARMUP_TITLE = """anotar\s+calentamientos|log\s+warm-?up"""
+        private const val WARMUP_UI =
+            """marcar\s+calentamiento|quitar\s+calentamiento|calent\.|pending\s+warmups|calentamientos\s+pendientes|saltear\s+calentamientos"""
+        private const val PRE_WORKOUT = """antes\s+de\s+arrancar|before\s+you\s+start"""
+        private const val PRE_WORKOUT_SKIP = """^omitir$|^skip$"""
+        private const val ADD_CARD = """agregar\s+ejercicio|add\s+exercise"""
+        private const val PICKER_SEARCH = """buscar\s*\(es\s*/\s*en\)|search\s*\(en\s*/\s*es\)"""
+        private const val NEXT_SET = """serie\s+siguiente|next\s+set"""
+        private const val NEW_EXERCISE = """press de banca|bench press"""
+        private const val DETAIL_CLOSE = """^cerrar$|^close$"""
+        private const val CARD_SETTINGS = """ajustes|configuraci[oó]n"""
+        private const val START_EMPTY = """iniciar\s+entreno\s+libre|start\s+empty\s+workout"""
+    }
+
+    @Test
+    fun flowIssue285b() {
+        // reset_app del Python equivale al resetApp() automatico de @Before.
+        discardActiveWorkout()
+        waitMainPanel()
+
+        val original = readLogWarmups()
+
+        var failure: Throwable? = null
+        try {
+            setLogWarmups(false)
+            startRoutine()
+            assertNoWarmupUi()
+
+            discardActiveWorkout()
+            setLogWarmups(true)
+            startRoutine()
+            assertWarmupUi()
+
+            // Ejercicio agregado a mitad de sesion: sus series nacen en 0/0, sin precarga.
+            addExercise(NEW_EXERCISE)
+            focusExercise(NEW_EXERCISE)
+            assertInputsEmpty()
+
+            // Completar la serie y avanzar/saltar descanso.
+            var inputs = cardInputs()
+            enterText(inputs[0], "60")
+            inputs = cardInputs()
+            enterText(inputs[1], "8")
+            cardInputs()
+            val completes = anyMatch(Sel.COMPLETE_SET)
+            if (completes.isEmpty()) throw AssertionError("No hay boton de completar serie")
+            tap(completes.first())
+
+            if (waitForAny(Sel.SKIP_REST, 5_000) != null) {
+                tapIfAny(Sel.SKIP_REST, 3_000)
+            }
+
+            // La card puede estar en transicion (descanso/auto-avance): esperar el boton.
+            requireAny(Sel.COMPLETE_SET, 8_000, "completar serie")
+            // Si no hubo auto-avance, mover manualmente a la serie siguiente.
+            inputs = cardInputs()
+            if (inputs.any { it.text.trim().isNotEmpty() }) {
+                val nexts = nodes().filter { n ->
+                    Regex(NEXT_SET, RegexOption.IGNORE_CASE).containsMatchIn(n.desc)
+                }
+                if (nexts.isEmpty()) throw AssertionError("No se pudo avanzar a la serie siguiente")
+                tap(nexts.first())
+                sleep(400)
+            }
+
+            assertInputsEmpty()
+            if (anyMatch("""ant\.\s*\d""").isEmpty()) {
+                throw AssertionError("La guia del set anterior debe ser texto secundario explicito ('ant. ...')")
+            }
+        } catch (t: Throwable) {
+            failure = t
+            throw t
+        } finally {
+            try {
+                discardActiveWorkout()
+                waitMainPanel()
+                setLogWarmups(original)
+            } catch (cleanup: Throwable) {
+                // Si el caso ya fallo, no tapar la causa con un fallo de limpieza.
+                if (failure == null) throw cleanup
+            }
+        }
+    }
+
+    // ---------- helpers portados del Python ----------
+
+    private fun closeOverlay(): Boolean {
+        val hits = anyMatch(DETAIL_CLOSE)
+        if (hits.isEmpty()) return false
+        tap(hits.first())
+        sleep(400)
+        return true
+    }
+
+    private fun waitMainPanel(timeoutMs: Long = 12_000) {
+        if (anyMatch(Sel.HERO_TODAY).isNotEmpty()) return
+        if (closeOverlay() && anyMatch(Sel.HERO_TODAY).isNotEmpty()) return
+        // Descartar una sesion deja la app en la pantalla Entreno (vacia): volver a HOME.
+        if (anyMatch(START_EMPTY).isNotEmpty()) {
+            device.pressBack()
+            sleep(500)
+        }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            if (anyMatch(Sel.HERO_TODAY).isNotEmpty()) return
+            if (System.currentTimeMillis() >= deadline) {
+                throw AssertionError("No se pudo volver al panel principal")
+            }
+            if (!closeOverlay()) {
+                swipeContentUp()
+                sleep(300)
+            }
+        }
+    }
+
+    private fun discardActiveWorkout() {
+        if (closeOverlay()) sleep(300)
+        // "volumen|kg|series" tambien esta en HOME: la sesion se detecta por sus controles.
+        val inSession = anyMatch(Sel.COMPLETE_SET).isNotEmpty() ||
+            anyMatch(Sel.SKIP_REST).isNotEmpty() ||
+            anyMatch(Sel.DISCARD).isNotEmpty()
+        if (!inSession) return
+        if (anyMatch(Sel.SKIP_REST).isNotEmpty()) {
+            tapIfAny(Sel.SKIP_REST, 3_000)
+            sleep(300)
+        }
+        val discard = anyMatch(Sel.DISCARD)
+        if (discard.isEmpty()) throw AssertionError("La sesion activa no muestra el boton Descartar")
+        tap(discard.first())
+        waitMainPanel()
+    }
+
+    /** Devuelve (titulo, switch) de la fila 'Anotar calentamientos'. */
+    private fun settingsRow(): Pair<Nodo, Nodo> {
+        scrollToFind(LOG_WARMUP_TITLE, 10)
+        val titles = anyMatch(LOG_WARMUP_TITLE)
+        if (titles.isEmpty()) throw AssertionError("No se encontro el ajuste 'Anotar calentamientos'")
+        val title = titles.last()
+        val rowTol = maxOf(48, title.bounds.height())
+        var switches = nodes().filter { n ->
+            (n.obj.className ?: "").lowercase().contains("switch") &&
+                abs(n.bounds.centerY() - title.bounds.centerY()) <= rowTol &&
+                n.bounds.width() > 0
+        }
+        if (switches.isEmpty()) {
+            switches = nodes().filter { n ->
+                n.obj.isClickable &&
+                    abs(n.bounds.centerY() - title.bounds.centerY()) <= rowTol &&
+                    n.bounds.left >= (device.displayWidth * 0.6).toInt()
+            }
+        }
+        if (switches.isEmpty()) {
+            throw AssertionError("No se encontro el Switch de 'Anotar calentamientos' en el dump")
+        }
+        return title to switches.maxBy { it.bounds.width() * it.bounds.height() }
+    }
+
+    private fun openSettings() {
+        tapText(CARD_SETTINGS, scrollIfNeeded = true)
+        scrollToFind(LOG_WARMUP_TITLE, 10)
+    }
+
+    private fun readLogWarmups(): Boolean {
+        openSettings()
+        // isChecked se lee con la pantalla de Ajustes viva: despues del back el nodo queda stale.
+        val checked = settingsRow().second.obj.isChecked
+        device.pressBack()
+        waitMainPanel()
+        return checked
+    }
+
+    private fun setLogWarmups(desired: Boolean) {
+        openSettings()
+        var sw = settingsRow().second
+        if (sw.obj.isChecked != desired) {
+            tap(sw)
+            sleep(400)
+            sw = settingsRow().second
+        }
+        if (sw.obj.isChecked != desired) {
+            throw AssertionError(
+                "No se pudo cambiar 'Anotar calentamientos' desde la UI. " +
+                    "Estado esperado: $desired. Si el dump no expone checked, hacelo manual."
+            )
+        }
+        device.pressBack()
+        waitMainPanel()
+    }
+
+    private fun leaveDialogs() {
+        for (pattern in listOf("""^permitir$|^allow$""", """^esperar$|^wait$""")) {
+            val hits = anyMatch(pattern)
+            if (hits.isNotEmpty()) {
+                tap(hits.first())
+                sleep(400)
+                return
+            }
+        }
+    }
+
+    private fun startRoutine() {
+        waitMainPanel()
+        tapAny(Sel.HERO_START)
+        // Opcional a proposito: el sheet "antes de arrancar" no aparece cuando la rutina
+        // no tiene calentamientos pendientes. La sesion se valida con complete_set abajo.
+        if (waitForAny(PRE_WORKOUT, 4_000) != null) {
+            tapIfAny(PRE_WORKOUT_SKIP, 3_000)
+        }
+        waitAny(Sel.COMPLETE_SET, 12_000)
+        leaveDialogs()
+    }
+
+    private fun assertNoWarmupUi() {
+        val hits = anyMatch(WARMUP_UI)
+        if (hits.isNotEmpty()) {
+            throw AssertionError(
+                "Con logWarmupSets apagado no debe haber controles/textos de calentamiento: " +
+                    hits.joinToString(", ") { it.text.ifBlank { it.desc } }
+            )
+        }
+    }
+
+    private fun assertWarmupUi() {
+        if (anyMatch(WARMUP_UI).isEmpty() && anyMatch(Sel.WARMUP_ON).isEmpty()) {
+            throw AssertionError("Con logWarmupSets prendido deben volver los controles de calentamiento")
+        }
+    }
+
+    /** Inputs de la card del ancla. Compose aplana: tomar los 2 editables mas cercanos por cy. */
+    private fun cardInputs(): List<Nodo> {
+        val completes = anyMatch(Sel.COMPLETE_SET)
+        if (completes.isEmpty()) throw AssertionError("No se encontro la card de la serie activa")
+        val anchor = completes.first()
+        val inputs = nodes().filter {
+            it.obj.isEditable && it.obj.isEnabled &&
+                it.bounds.width() > 0 && it.bounds.height() > 0
+        }
+        if (inputs.size <= 2) return inputs.sortedBy { it.bounds.left }
+        val near = inputs.sortedBy {
+            abs(it.bounds.centerY() - anchor.bounds.centerY())
+        }.take(2)
+        return near.sortedBy { it.bounds.left }
+    }
+
+    private fun swipeCarouselLeft() {
+        val y = (device.displayHeight * 0.90).toInt()
+        val x1 = (device.displayWidth * 0.85).toInt()
+        val x2 = (device.displayWidth * 0.15).toInt()
+        shell("input swipe $x1 $y $x2 $y 250")
+        sleep(400)
+    }
+
+    private fun swipeCarouselRight() {
+        val y = (device.displayHeight * 0.90).toInt()
+        val x1 = (device.displayWidth * 0.15).toInt()
+        val x2 = (device.displayWidth * 0.85).toInt()
+        shell("input swipe $x1 $y $x2 $y 250")
+        sleep(400)
+    }
+
+    private fun addExercise(pattern: String) {
+        // Solo la fila del carrusel: "Agregar ejercicio" tambien vive en el estado vacio.
+        var cards = nodesInY(0.8f, 1.0f).filter {
+            Regex(ADD_CARD, RegexOption.IGNORE_CASE).let { re ->
+                re.containsMatchIn(it.text) || re.containsMatchIn(it.desc)
+            }
+        }
+        for (swipe in 0 until 6) {
+            if (cards.isNotEmpty()) break
+            swipeCarouselLeft()
+            cards = nodesInY(0.8f, 1.0f).filter {
+                Regex(ADD_CARD, RegexOption.IGNORE_CASE).let { re ->
+                    re.containsMatchIn(it.text) || re.containsMatchIn(it.desc)
+                }
+            }
+        }
+        if (cards.isEmpty()) throw AssertionError("No se encontro la card '+ Agregar' del carrusel")
+        tap(cards.maxBy { it.bounds.centerY() })
+        waitAny(PICKER_SEARCH, 8_000)
+        val editables = nodes().filter { it.obj.isEditable }
+        if (editables.isEmpty()) throw AssertionError("El selector de ejercicios no tiene campo de busqueda")
+        enterText(editables.first(), pattern.split("|")[0])
+        waitAny(pattern, 8_000)
+        val options = anyMatch(pattern).filter { !it.obj.isEditable }
+        if (options.isEmpty()) throw AssertionError("No aparecio el ejercicio $pattern en el selector")
+        tap(options.maxBy { it.bounds.centerY() })
+        // Control exclusivo de la sesion: "volumen|kg|series" tambien existe en HOME.
+        waitAny(Sel.COMPLETE_SET, 12_000)
+    }
+
+    /** Enfoca el ejercicio agregado. Nunca toca el titulo de la card (abre el detalle). */
+    private fun focusExercise(pattern: String) {
+        for (attempt in 0 until 6) {
+            if (anyMatch(DETAIL_CLOSE).isNotEmpty()) {
+                closeOverlay()
+                continue
+            }
+            // La app puede enfocar el ejercicio recien agregado sin tocar el carrusel.
+            if (anyMatch(Sel.COMPLETE_SET).isNotEmpty() &&
+                anyMatch(pattern).any { centerYFraction(it) in 0.0f..0.45f }
+            ) {
+                return
+            }
+            // Solo la fila del carrusel: el titulo de la card esta arriba y es clickable.
+            val hits = anyMatch(pattern).filter { centerYFraction(it) in 0.75f..1.0f }
+            if (hits.isNotEmpty()) {
+                tap(hits.maxBy { it.bounds.centerY() })
+                sleep(500)
+                return
+            }
+            if (attempt % 2 == 0) swipeCarouselRight() else swipeCarouselLeft()
+        }
+        throw AssertionError("No se encontro ni enfoco el ejercicio $pattern tras agregarlo")
+    }
+
+    private fun assertInputsEmpty() {
+        val inputs = cardInputs()
+        if (inputs.size < 2) {
+            throw AssertionError("Se esperaban 2 inputs (peso/reps), hay ${inputs.size}")
+        }
+        val leftovers = inputs.map { it.text.trim() }.filter { it.isNotEmpty() }
+        if (leftovers.isNotEmpty()) {
+            throw AssertionError("Los inputs deben estar vacios, quedaron: $leftovers")
+        }
+    }
+
+    // ---------- utilidades locales ----------
+
+    private fun nodesInY(minF: Float, maxF: Float): List<Nodo> =
+        nodes().filter { val f = centerYFraction(it); f >= minF && f <= maxF }
+
+    private fun centerYFraction(n: Nodo): Float = n.bounds.centerY().toFloat() / device.displayHeight
+
+    private fun scrollToFind(pattern: String, maxSwipes: Int): List<Nodo> {
+        repeat(maxSwipes + 1) { idx ->
+            val hits = anyMatch(pattern)
+            if (hits.isNotEmpty()) return hits
+            if (idx < maxSwipes) {
+                swipeContentDown()
+                sleep(300)
+            }
+        }
+        throw AssertionError("No se encontro el nodo /\$pattern/ tras $maxSwipes swipes")
+    }
+
+    private fun tapText(pattern: String, scrollIfNeeded: Boolean, timeoutMs: Long = 6_000): Nodo {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var swipes = 0
+        while (true) {
+            val hits = anyMatch(pattern)
+            if (hits.isNotEmpty()) {
+                tap(hits.first())
+                return hits.first()
+            }
+            if (scrollIfNeeded && swipes < 6) {
+                swipeContentDown()
+                swipes++
+                continue
+            }
+            if (System.currentTimeMillis() >= deadline) {
+                throw AssertionError("No se encontro el nodo tappable /\$pattern/")
+            }
+            sleep(400)
+        }
+    }
+
+    private fun enterText(node: Nodo, text: String) {
+        node.obj.click()
+        sleep(250)
+        if (node.text.isNotBlank()) {
+            shell("input keyevent 123") // KEYCODE_MOVE_END
+            repeat(minOf(40, node.text.length + 2)) { shell("input keyevent 67") } // KEYCODE_DEL
+        }
+        val escaped = text.replace(" ", "%s")
+        if (escaped.isNotEmpty()) shell("input text $escaped")
+        if (shell("dumpsys input_method").contains("mInputShown=true")) device.pressBack()
+    }
+
+    private fun swipeContentUp() {
+        val x = device.displayWidth / 2
+        device.swipe(x, (device.displayHeight * 0.28).toInt(), x, (device.displayHeight * 0.78).toInt(), 30)
+        sleep(250)
+    }
+
+    private fun swipeContentDown() {
+        val x = device.displayWidth / 2
+        device.swipe(x, (device.displayHeight * 0.78).toInt(), x, (device.displayHeight * 0.25).toInt(), 30)
+        sleep(250)
+    }
+}

@@ -1,0 +1,252 @@
+package com.gymapp.e2e
+
+import android.graphics.Rect
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import org.junit.Before
+import org.junit.Rule
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+import org.junit.runner.RunWith
+import java.io.File
+
+/** Selectores ES/EN, portados 1:1 de tools/e2e/adb_e2e_verify.py (SELECTORS). */
+object Sel {
+    const val LANG_ES = "espa[nñ]ol"
+    const val LANG_EN = "english|ingl[eé]s"
+    const val ONBOARDING_CONTINUE = "comenzar|continuar|finalizar|guardar|empezar"
+    const val HERO_TODAY = "rutina\\s+de\\s+hoy"
+    const val HERO_START = "iniciar|entrenar|reanudar|continuar|entreno\\s+libre|resume"
+    const val COMPLETE_SET = "^completar\\s+serie$|^complete\\s+set$"
+    const val COMPLETE_AND_ADD = "^completar\\s+y\\s+agregar\\s+serie$|^complete\\s+and\\s+add\\s+set$"
+    const val SKIP_REST = "saltar\\s+descanso|skip\\s+rest"
+    const val REST_OVERLAY = "^descanso$|^rest$"
+    const val PRE_START_SHEET = "antes\\s+de\\s+arrancar|before\\s+you\\s+start"
+    const val PRE_START_SKIP = "omitir|skip"
+    const val WARMUP_ON = "marcar\\s+calentamiento|mark\\s+warmup"
+    const val WARMUP_OFF = "quitar\\s+calentamiento|remove\\s+warmup"
+    const val ADD_SET = "^\\+\\s*serie$|^serie\\s+extra$|^agregar\\s+serie$|^add\\s+set$"
+    const val FAILURE_TOGGLE = "fallo"
+    const val NEXT_SET = "serie\\s+siguiente|next\\s+set"
+    const val RIR_CHIP_TWO = "rir\\s*2"
+    const val FINISH_WORKOUT = "finalizar"
+    const val SESSION_SUMMARY = "resumen|volumen\\s+por\\s+m[uú]sculo|series"
+    const val SET_LABEL = "^(serie|calent\\.?|warmup)\\s+\\d+\\s+de\\s+\\d+$"
+    const val DISCARD = "^descartar$|^discard$"
+    const val ACCEPT = "^aceptar$|^accept$"
+}
+
+/** Referencia a un nodo de com.gymapp con su texto/desc/bounds ya resueltos. */
+data class Nodo(val obj: UiObject2, val text: String, val desc: String, val bounds: Rect)
+
+/**
+ * Base de la suite E2E nativa. La instrumentacion corre en com.gymapp.e2e, asi que
+ * `pm clear` y `am force-stop com.gymapp` (casos de persistencia) no matan al test.
+ */
+@RunWith(AndroidJUnit4::class)
+abstract class E2EBase {
+    protected val instrumentation = InstrumentationRegistry.getInstrumentation()
+    protected val device: UiDevice = UiDevice.getInstance(instrumentation)
+    protected val pkg: String = "com.gymapp"
+    protected val mainActivity: String = "com.gymapp/.MainActivity"
+
+    @get:Rule
+    val artifacts: TestWatcher = object : TestWatcher() {
+        override fun failed(e: Throwable, description: Description) {
+            try {
+                val dir = File(instrumentation.targetContext.filesDir, "fallos").apply { mkdirs() }
+                device.takeScreenshot(File(dir, "${description.methodName}.png"))
+                File(dir, "${description.methodName}.txt").writeText(
+                    nodes().joinToString("\n") { "${it.text} | ${it.desc} | ${it.bounds}" }
+                )
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    @Before
+    fun resetToHome() {
+        resetApp()
+    }
+
+    // ---------- shell ----------
+    protected fun shell(cmd: String): String {
+        val pfd = instrumentation.uiAutomation.executeShellCommand(cmd)
+        return pfd.fileDescriptor.let { fd ->
+            java.io.FileInputStream(fd).bufferedReader().use { it.readText() }
+        }.also { pfd.close() }
+    }
+
+    protected fun resetApp() {
+        shell("input keyevent 224")          // KEYCODE_WAKEUP
+        shell("wm dismiss-keyguard")
+        shell("pm clear $pkg")
+        shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")
+        shell("am start -W -n $mainActivity")
+        waitAppWindow()
+        waitAny(Sel.LANG_ES, 25_000)
+        tapAny(Sel.LANG_ES)
+        tapAny(Sel.ONBOARDING_CONTINUE)
+        repeat(12) {
+            if (hasAny(Sel.HERO_TODAY)) return
+            if (tapIfAny(Sel.ACCEPT)) sleep(600)
+        }
+        waitAny(Sel.HERO_TODAY, 25_000)
+    }
+
+    protected fun relaunchApp() {
+        shell("am force-stop $pkg")
+        sleep(400)
+        shell("am start -W -n $mainActivity")
+        waitAppWindow()
+    }
+
+    protected fun waitAppWindow(timeoutMs: Long = 15_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (shell("dumpsys window windows").contains("com.gymapp/com.gymapp.MainActivity")) return
+            sleep(200)
+        }
+        throw AssertionError("com.gymapp no tiene ventana: no se lee sin ventana")
+    }
+
+    protected fun goHome() {
+        repeat(8) {
+            val h = nodes()
+            if (h.any { it.text.contains("rutina de hoy", true) }) return
+            if (tapIfAny(Sel.ACCEPT)) { sleep(600); return@repeat }
+            device.pressBack()
+            sleep(300)
+        }
+        tapIfAny(Sel.HERO_START)
+    }
+
+    // ---------- lectura ----------
+    protected fun nodes(): List<Nodo> =
+        device.findObjects(By.pkg(pkg)).mapNotNull { obj ->
+            runCatching {
+                Nodo(obj, obj.text ?: "", obj.contentDescription ?: "", obj.visibleBounds)
+            }.getOrNull()
+        }
+
+    protected fun allTexts(): List<String> = nodes().flatMap { listOf(it.text, it.desc) }.filter { it.isNotBlank() }
+
+    protected fun anyMatch(re: String): List<Nodo> {
+        val pattern = Regex(re, RegexOption.IGNORE_CASE)
+        return nodes().filter { pattern.containsMatchIn(it.text) || pattern.containsMatchIn(it.desc) }
+    }
+
+    protected fun hasAny(re: String, timeoutMs: Long = 0): Boolean = waitForAny(re, timeoutMs) != null
+
+    protected fun waitForAny(re: String, timeoutMs: Long = 8_000): Nodo? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            val hit = anyMatch(re).firstOrNull()
+            if (hit != null) return hit
+            if (System.currentTimeMillis() >= deadline) return null
+            sleep(150)
+        }
+    }
+
+    protected fun waitAny(re: String, timeoutMs: Long = 8_000): Nodo = requireAny(re, timeoutMs)
+
+    protected fun requireAny(re: String, timeoutMs: Long = 8_000, what: String = re): Nodo =
+        waitForAny(re, timeoutMs) ?: throw AssertionError("No aparecio /$what/ en ${timeoutMs}ms")
+
+    // ---------- acciones ----------
+    protected fun tapAny(re: String, timeoutMs: Long = 8_000): Nodo {
+        val nodo = requireAny(re, timeoutMs)
+        nodo.obj.click()
+        sleep(250)
+        return nodo
+    }
+
+    protected fun tapIfAny(re: String, timeoutMs: Long = 0): Boolean {
+        val nodo = waitForAny(re, timeoutMs) ?: return false
+        runCatching { nodo.obj.click() }
+        sleep(250)
+        return true
+    }
+
+    protected fun tap(nodo: Nodo) {
+        nodo.obj.click()
+        sleep(250)
+    }
+
+    protected fun swipeUp() = device.swipe(
+        device.displayWidth / 2, (device.displayHeight * 0.78).toInt(),
+        device.displayWidth / 2, (device.displayHeight * 0.25).toInt(), 30
+    )
+
+    protected fun typeText(value: String) {
+        val escaped = value.replace(" ", "%s")
+        shell("input text $escaped")
+    }
+
+    protected fun sleep(ms: Long) = Thread.sleep(ms)
+
+    // ---------- base de datos de la app ----------
+    /** Copia databases/gymapp.db (+wal/-shm) al cache del APK de test para consultarla. */
+    protected fun copyAppDb(): File {
+        val out = File(instrumentation.targetContext.cacheDir, "gymapp.db")
+        listOf("", "-wal", "-shm").forEach { suffix ->
+            val pfd = instrumentation.uiAutomation.executeShellCommand("run-as $pkg cat databases/gymapp.db$suffix")
+            java.io.FileInputStream(pfd.fileDescriptor).use { input ->
+                java.io.FileOutputStream(File(out.path + suffix)).use { output -> input.copyTo(output) }
+            }
+            pfd.close()
+        }
+        return out
+    }
+
+    protected fun dbQueryInt(sql: String, fallback: Int = 0): Int = runCatching {
+        android.database.sqlite.SQLiteDatabase
+            .openDatabase(copyAppDb().path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY)
+            .use { db -> db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getInt(0) else fallback } }
+    }.getOrDefault(fallback)
+
+    protected fun dbQueryFloat(sql: String, fallback: Float = 0f): Float = runCatching {
+        android.database.sqlite.SQLiteDatabase
+            .openDatabase(copyAppDb().path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY)
+            .use { db -> db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getFloat(0) else fallback } }
+    }.getOrDefault(fallback)
+
+    // ---------- estados de la app ----------
+    /** Tras tocar el CTA: resuelve la hoja "Antes de arrancar" y espera la card de sesion. */
+    protected fun awaitWorkoutCard(timeoutMs: Long = 15_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val hit = anyMatch(Sel.PRE_START_SHEET).firstOrNull()
+            if (hit != null) {
+                tapIfAny(Sel.PRE_START_SKIP, 3_000)
+                continue
+            }
+            if (anyMatch(Sel.COMPLETE_SET).isNotEmpty()) return
+            sleep(250)
+        }
+        requireAny(Sel.COMPLETE_SET, 5_000, "completar serie")
+    }
+
+    /** Label de serie estable (mismo valor en dos lecturas) o falla con el estado actual. */
+    protected fun stableCardLabel(timeoutMs: Long = 6_000): String {
+        var prev = ""
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val label = anyMatch(Sel.SET_LABEL).firstOrNull()?.let { it.text.ifBlank { it.desc } } ?: ""
+            if (label.isNotBlank() && label.equals(prev, true)) return label
+            prev = label
+            sleep(250)
+        }
+        throw AssertionError("Card sin label de serie estable. Estado: ${allTexts().joinToString("; ")}")
+    }
+
+    protected fun skipRestIfAny(): Boolean {
+        if (anyMatch(Sel.SKIP_REST).isEmpty() && anyMatch(Sel.REST_OVERLAY).isEmpty()) return false
+        tapIfAny(Sel.SKIP_REST, 3_000)
+        sleep(300)
+        return true
+    }
+}

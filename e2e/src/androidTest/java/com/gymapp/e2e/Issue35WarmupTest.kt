@@ -1,0 +1,354 @@
+package com.gymapp.e2e
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.uiautomator.UiObject2
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import kotlin.math.abs
+
+/**
+ * E2E de calentamientos (P0 2026-12-09).
+ * Port 1:1 de tools/e2e/cases/issue_35_warmup.py.
+ */
+@RunWith(AndroidJUnit4::class)
+class Issue35WarmupTest : E2EBase() {
+
+    private val warmupPill = "^calent\\.$|^warmup$"
+    // Etiqueta central de la serie enfocada (incluye "de N"); las pills de navegacion no.
+    private val posWarmup = "^calent\\.\\s*\\d+\\s+de\\s+\\d+$|^warmup\\s+\\d+\\s+of\\s+\\d+$"
+    private val posWorking = "^serie\\s+\\d+\\s+de\\s+\\d+$|^set\\s+\\d+\\s+of\\s+\\d+$"
+    private val logWarmupTitle = "anotar\\s+calentamientos|log\\s+warm-?up"
+    private val preWorkoutSkip = "omitir|skip"
+    private val channelOngoing = "rest_timer_v2"
+    private val accept = "^aceptar$|^accept$"
+    private val nextSet = "serie\\s+siguiente|next\\s+set"
+    private val prevSet = "serie\\s+anterior|previous\\s+set"
+    private val cardSettings = "ajustes|configuraci[oó]n"
+
+    // ---------- helpers (mismos pasos que el caso Python) ----------
+
+    private fun area(n: Nodo): Int = n.bounds.width() * n.bounds.height()
+
+    private fun isField(obj: UiObject2): Boolean =
+        runCatching { obj.className }.getOrNull().orEmpty().contains("EditText", ignoreCase = true)
+
+    private fun isEnabled(nodo: Nodo): Boolean = runCatching { nodo.obj.isEnabled }.getOrDefault(false)
+
+    private fun nowSet() {
+        repeat(3) {
+            val hits = anyMatch(accept)
+            if (hits.isEmpty()) return
+            tap(hits[0])
+            sleep(800)
+        }
+    }
+
+    private fun swipeDown() {
+        val x = device.displayWidth / 2
+        val y1 = (device.displayHeight * 0.78).toInt()
+        val y2 = (device.displayHeight * 0.25).toInt()
+        shell("input swipe $x $y1 $x $y2 300")
+        sleep(300)
+    }
+
+    private fun scrollToFind(pattern: String, maxSwipes: Int = 6): Boolean {
+        for (swipeIdx in 0..maxSwipes) {
+            if (anyMatch(pattern).isNotEmpty()) return true
+            if (swipeIdx < maxSwipes) swipeDown()
+        }
+        return anyMatch(pattern).isNotEmpty()
+    }
+
+    private fun tapTextScrolling(pattern: String, maxSwipes: Int = 6): Nodo {
+        if (!scrollToFind(pattern, maxSwipes)) {
+            throw AssertionError("Could not find tappable node matching /$pattern/")
+        }
+        return tapAny(pattern)
+    }
+
+    private fun isChecked(nodo: Nodo): Boolean = runCatching { nodo.obj.isChecked }.getOrDefault(false)
+
+    /** Switch de 'Anotar calentamientos', con los mismos fallbacks que el caso Python. */
+    private fun settingsSwitch(): Nodo {
+        // Ajustes puede quedar scrolleado de un paso previo: primero volver arriba y recien
+        // despues bajar buscando el switch.
+        repeat(6) {
+            device.swipe(device.displayWidth / 2, (device.displayHeight * 0.25).toInt(),
+                device.displayWidth / 2, (device.displayHeight * 0.78).toInt(), 30)
+            sleep(150)
+        }
+        var titles = anyMatch(logWarmupTitle)
+        var swipes = 0
+        while (titles.isEmpty() && swipes < 12) {
+            swipeUp()
+            sleep(250)
+            titles = anyMatch(logWarmupTitle)
+            swipes++
+        }
+        assertTrue("No se encontro el ajuste 'Anotar calentamientos'", titles.isNotEmpty())
+        val title = titles.last()
+        val tol = maxOf(48, title.bounds.height())
+        var switches = nodes().filter {
+            it.obj.className.lowercase().contains("switch") &&
+                abs(it.bounds.centerY() - title.bounds.centerY()) <= tol &&
+                it.bounds.width() > 0
+        }
+        if (switches.isEmpty()) {
+            val xMin = (device.displayWidth * 0.6).toInt()
+            switches = nodes().filter {
+                runCatching { it.obj.isClickable }.getOrDefault(false) &&
+                    abs(it.bounds.centerY() - title.bounds.centerY()) <= tol &&
+                    it.bounds.left >= xMin
+            }
+        }
+        assertTrue("No se encontro el Switch de 'Anotar calentamientos'", switches.isNotEmpty())
+        return switches.maxBy { area(it) }
+    }
+
+    private fun ancestorChain(obj: UiObject2): List<Pair<String, android.graphics.Rect>> {
+        val chain = mutableListOf<Pair<String, android.graphics.Rect>>()
+        var current: UiObject2? = obj
+        var guard = 0
+        while (current != null && guard++ < 64) {
+            val node = current
+            val bounds = runCatching { node.visibleBounds }.getOrNull() ?: break
+            val cls = runCatching { node.className }.getOrNull().orEmpty()
+            chain.add(cls to android.graphics.Rect(bounds))
+            current = runCatching { node.parent }.getOrNull()
+        }
+        return chain
+    }
+
+    private fun commonAncestorArea(a: UiObject2, b: UiObject2): Long? {
+        val chainA = ancestorChain(a)
+        for ((cls, rect) in ancestorChain(b)) {
+            val hit = chainA.firstOrNull { it.first == cls && it.second == rect } ?: continue
+            return hit.second.width().toLong() * hit.second.height().toLong()
+        }
+        return null
+    }
+
+    /** Inputs de la card del ancla: agrupa por ancestro comun y cae a bounds si Compose aplana. */
+    private fun cardInputs(): List<Nodo> {
+        val completes = anyMatch(Sel.COMPLETE_SET)
+        assertTrue("Falta el boton Completar serie", completes.isNotEmpty())
+        val anchor = completes[0]
+        val inputs = nodes().filter {
+            isField(it.obj) && isEnabled(it) && it.bounds.width() > 0 && it.bounds.height() > 0
+        }
+        if (inputs.size <= 2) return inputs.sortedBy { it.bounds.left }
+
+        val screenArea = device.displayWidth.toLong() * device.displayHeight.toLong()
+        val tight = inputs.filter { nodo ->
+            val area = commonAncestorArea(anchor.obj, nodo.obj)
+            area != null && area < (screenArea * 0.75).toLong()
+        }
+        if (tight.size >= 2) return tight.sortedBy { it.bounds.left }
+
+        return inputs
+            .sortedBy { abs(it.bounds.centerY() - anchor.bounds.centerY()) }
+            .take(2)
+            .sortedBy { it.bounds.left }
+    }
+
+    /** tap + borrar texto previo + input text + cerrar IME, igual que enter_text del harness. */
+    private fun enterText(nodo: Nodo, value: String) {
+        val current = runCatching { nodo.obj.text }.getOrNull().orEmpty()
+        nodo.obj.click()
+        sleep(250)
+        if (current.isNotEmpty()) {
+            shell("input keyevent 123") // KEYCODE_MOVE_END
+            val deletes = (0 until minOf(40, current.length + 2)).joinToString(" ") { "67" }
+            shell("input keyevent $deletes")
+        }
+        val escaped = value.replace(" ", "%s")
+        if (escaped.isNotEmpty()) shell("input text $escaped")
+        val ime = shell("dumpsys input_method")
+        if (ime.contains("mInputShown=true")) {
+            device.pressBack()
+            sleep(300)
+        }
+    }
+
+    /** content-desc numericos dentro del area del input (fantasma del plan). */
+    private fun numericGhosts(field: Nodo): List<String> {
+        val rx = Regex("^\\d+(?:[.,]\\d+)?$")
+        return nodes().filter { n ->
+            rx.matches(n.desc.trim()) &&
+                field.bounds.left <= n.bounds.centerX() && n.bounds.centerX() <= field.bounds.right &&
+                field.bounds.top <= n.bounds.centerY() && n.bounds.centerY() <= field.bounds.bottom
+        }.map { it.desc.trim() }
+    }
+
+    /** True si el descanso EN CURSO posteo su notificacion (canal + titulo "Descanso"). */
+    private fun restNotificationPosted(): Boolean {
+        val out = shell("dumpsys notification --noredact")
+        val titleRx = Regex("android\\.title=.*(descanso|\\brest\\b)", RegexOption.IGNORE_CASE)
+        return out.split("NotificationRecord(").any { block ->
+            block.contains(pkg) && block.contains(channelOngoing) && titleRx.containsMatchIn(block)
+        }
+    }
+
+    /** El content-desc del toggle refleja el MODO global; el tipo real esta en la etiqueta central. */
+    private fun currentIsWarmup(): Boolean = anyMatch(posWarmup).isNotEmpty()
+
+    private fun focusOtherSetThenBack() {
+        val nexts = nodes().filter { Regex(nextSet, RegexOption.IGNORE_CASE).containsMatchIn(it.desc) }
+        assertTrue("No hay flecha 'Serie siguiente' para recomponer la card", nexts.isNotEmpty())
+        tap(nexts[0])
+        waitAny(posWorking, 6_000)
+        val prevs = nodes().filter { Regex(prevSet, RegexOption.IGNORE_CASE).containsMatchIn(it.desc) }
+        assertTrue("No hay flecha 'Serie anterior' para volver al calentamiento", prevs.isNotEmpty())
+        tap(prevs[0])
+        waitAny(posWarmup, 6_000)
+    }
+
+    private fun resumeToSession() {
+        val resume = anyMatch("continuar|entreno\\s+en\\s+curso|entreno\\s+libre")
+        assertTrue("No se pudo volver a la sesion activa", resume.isNotEmpty())
+        tap(resume.maxBy { area(it) })
+        waitAny(Sel.COMPLETE_SET, 10_000)
+    }
+
+    @Test
+    fun flowIssue35Warmup() {
+        nowSet()
+        waitAny(Sel.HERO_TODAY, 20_000)
+        tapAny(Sel.HERO_START)
+        // La hoja "Antes de arrancar" aparece con delay: esperar card o hoja.
+        awaitWorkoutCard(15_000)
+
+        // 1) La serie actual debe ser calentamiento (la rutina sembrada trae una).
+        if (!currentIsWarmup()) tapAny(warmupPill)
+        waitAny(posWarmup, 6_000)
+
+        // Guardar un plan real en la serie y recomponer la card: el estado inicial vuelve
+        // a leer la serie con peso/reps > 0; el fantasma debe vivir solo en content-desc.
+        var inputs = cardInputs()
+        enterText(inputs[0], "40")
+        inputs = cardInputs()
+        enterText(inputs[1], "10")
+        focusOtherSetThenBack()
+
+        inputs = cardInputs()
+        val weightInput = inputs[0]
+        val repsInput = inputs[1]
+        val weightText = weightInput.text.trim()
+        val repsText = repsInput.text.trim()
+        assertTrue(
+            "Issue #35: el calentamiento debe abrir con el campo de PESO vacio, " +
+                "pero trae texto real precargado: '$weightText'",
+            weightText == ""
+        )
+        assertTrue(
+            "Issue #35: el campo de REPS del calentamiento debe estar vacio, trae '$repsText'",
+            repsText == ""
+        )
+        val weightGhosts = numericGhosts(weightInput)
+        assertTrue(
+            "Issue #35: el fantasma del PESO debe exponer el plan (40) como content-desc numerico, " +
+                "visto=$weightGhosts. Sin esto el caso no distingue fantasma de prefill.",
+            weightGhosts.contains("40")
+        )
+        val repsGhosts = numericGhosts(repsInput)
+        assertTrue(
+            "Issue #35: el fantasma de REPS debe exponer el plan (10) como content-desc numerico, " +
+                "visto=$repsGhosts",
+            repsGhosts.contains("10")
+        )
+
+        // Completar el calentamiento: debe arrancar descanso y postear la notificacion.
+        tapAny(Sel.COMPLETE_SET)
+
+        // skip_rest_btn confirma que el descanso arranco en pantalla; el dump confirma el aviso.
+        waitAny(Sel.SKIP_REST, 6_000)
+        assertTrue(
+            "Issue P0: completar un calentamiento no posteo la notificacion del descanso " +
+                "(falto canal $channelOngoing con titulo de descanso en un NotificationRecord de $pkg)",
+            restNotificationPosted()
+        )
+        tapAny(Sel.SKIP_REST)
+        sleep(500)
+
+        // Apagar el modo calentamiento global devuelve la serie enfocada a efectiva.
+        val modeOff = anyMatch(Sel.WARMUP_OFF)
+        if (modeOff.isNotEmpty()) {
+            tap(modeOff[0])
+            sleep(600)
+        }
+
+        for (i in 0 until 4) {
+            if (anyMatch(posWorking).isNotEmpty()) break
+            val nexts = nodes().filter { Regex(nextSet, RegexOption.IGNORE_CASE).containsMatchIn(it.desc) }
+            assertTrue("No se pudo avanzar a una serie efectiva pendiente", nexts.isNotEmpty())
+            tap(nexts[0])
+            sleep(600)
+        }
+        assertTrue(
+            "Tras el descanso no se encontro una serie efectiva pendiente",
+            anyMatch(posWorking).isNotEmpty()
+        )
+
+        // Marcar la serie efectiva actual como calentamiento PENDIENTE: es la que el toggle
+        // apagado debe borrar.
+        repeat(3) {
+            if (anyMatch(posWarmup).isNotEmpty()) return@repeat
+            tapIfAny(warmupPill, 2_000)
+            waitForAny(posWarmup, 2_000)
+        }
+        waitAny(posWarmup, 4_000)
+
+        // 2) Apagar el toggle con la sesion abierta: no deben quedar calentamientos.
+        device.pressBack()
+        sleep(800)
+        tapTextScrolling(cardSettings)
+        var switch = settingsSwitch()
+        if (isChecked(switch)) {
+            tap(switch)
+            sleep(600)
+        }
+        device.pressBack()
+        sleep(800)
+        // resumeToSession() replica el assert del caso Python sobre "continuar".
+        resumeToSession()
+
+        // Un calentamiento ya completado sigue en el historial; lo que no puede quedar es
+        // la serie ACTUAL en calentamiento (la etiqueta central incluye "de N").
+        val left = anyMatch(posWarmup)
+        assertFalse(
+            "Issue P0: con 'Anotar calentamientos' apagado la serie actual sigue siendo calentamiento: " +
+                left.joinToString(", ") { it.text.ifBlank { it.desc } },
+            left.isNotEmpty()
+        )
+        assertTrue(
+            "Issue P0: tras apagar 'Anotar calentamientos' la serie actual deberia volver a efectiva",
+            anyMatch(posWorking).isNotEmpty()
+        )
+
+        // Restaurar la preferencia y descartar la sesion.
+        device.pressBack()
+        sleep(600)
+        tapTextScrolling(cardSettings)
+        switch = settingsSwitch()
+        if (!isChecked(switch)) {
+            tap(switch)
+            sleep(400)
+        }
+        device.pressBack()
+        sleep(600)
+        val resume = anyMatch("continuar|entreno\\s+en\\s+curso")
+        if (resume.isNotEmpty()) {
+            tap(resume.maxBy { area(it) })
+            sleep(600)
+            val discard = anyMatch("^descartar$")
+            if (discard.isNotEmpty()) {
+                tap(discard[0])
+                sleep(600)
+                val confirm = anyMatch("^descartar$|^salir$|^si$|^sí$")
+                if (confirm.isNotEmpty()) tap(confirm.last())
+            }
+        }
+    }
+}

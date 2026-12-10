@@ -6,7 +6,7 @@ $ErrorActionPreference = "Stop"
 Set-Location (Resolve-Path "$PSScriptRoot\..\..")
 
 # 1) Unitarios + APK debug que instala el harness E2E.
-.\gradlew.bat :app:testProdDebugUnitTest :app:assembleProdDebug
+.\gradlew.bat :app:testProdDebugUnitTest :app:assembleProdDebug :e2e:assembleDebug :e2e:assembleDebugAndroidTest
 if ($LASTEXITCODE -ne 0) { throw "Fallaron los unitarios o el build debug: el gate no pasa." }
 
 if ($SkipE2E) {
@@ -46,79 +46,50 @@ foreach ($serial in $deviceSerials) {
     if (-not $pmReady) { throw "El package manager de $serial no responde: no se publica sin E2E." }
 }
 
-# En Windows PowerShell 'python' puede resolver al alias de la Store (0 bytes, exit 0 sin
-# salida). Se prefiere el python real del PATH.
-$pythonExe = $null
-try {
-    $pythonExe = (Get-Command python.exe -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -and $_.Source -notmatch 'WindowsApps' } | Select-Object -First 1).Source
-} catch { $pythonExe = $null }
-if (-not $pythonExe) { $pythonExe = (Get-Command python -ErrorAction SilentlyContinue).Source }
-if (-not $pythonExe) { throw "No se encontro python para el E2E: no se publica." }
-Write-Host "[GATE] python: $pythonExe"
+$e2eApp = "e2e/build/outputs/apk/debug/e2e-debug.apk"
+$e2eTest = "e2e/build/outputs/apk/androidTest/debug/e2e-debug-androidTest.apk"
+foreach ($p in @($e2eApp, $e2eTest)) { if (-not (Test-Path $p)) { throw "Falta $p`: no se publica sin suite E2E Kotlin." } }
 
-# 3) E2E real. Un caso rojo corta la publicacion.
-$apk = "app\build\outputs\apk\prod\debug\app-prod-debug.apk"
-if (-not (Test-Path $apk)) { throw "No se genero $apk`: el gate no puede correr E2E." }
-$caseFiles = @(Get-ChildItem "tools/e2e/cases/issue*.py" -File -ErrorAction SilentlyContinue)
-if ($caseFiles.Count -eq 0) { throw "No hay casos E2E en tools/e2e/cases: no se publica sin casos." }
+# Reparto por costo entre hasta 3 emuladores; si hay uno solo corre todo.
+$shards = @(
+    @("com.gymapp.e2e.Issue2629Test", "com.gymapp.e2e.Issue27Test", "com.gymapp.e2e.Issue285bTest", "com.gymapp.e2e.Issue3032Test"),
+    @("com.gymapp.e2e.Issue31Test", "com.gymapp.e2e.Issue33Test", "com.gymapp.e2e.Issue34Test", "com.gymapp.e2e.Issue35CardTest"),
+    @("com.gymapp.e2e.Issue35WarmupTest", "com.gymapp.e2e.IssueHome19Test", "com.gymapp.e2e.IssueRestAlarmTest")
+)
+$e2eCount = 11
 
-function Start-E2EShard {
-    param([string]$Serial, [string]$Flow, [string[]]$Cases, [string]$Tag)
-    $outLog = Join-Path $env:TEMP "gym_gate_shard_$Tag.out.log"
-    $errLog = Join-Path $env:TEMP "gym_gate_shard_$Tag.err.log"
-    $argList = @("tools/e2e/adb_e2e_verify.py", "--fresh", "--cases", "--flow", $Flow, "--apk", $apk, "--target", $Serial)
-    foreach ($caseName in $Cases) { $argList += @("--case", $caseName) }
-    $proc = Start-Process -FilePath $pythonExe -ArgumentList $argList -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru -NoNewWindow
-    [pscustomobject]@{ Proc = $proc; Out = $outLog; Err = $errLog; Tag = $Tag }
+function Start-E2EKotlin {
+    param([string]$Serial, [string]$Tag, [string[]]$Classes)
+    $outLog = Join-Path $env:TEMP "gym_gate_kotlin_$Tag.log"
+    & $AdbPath -s $Serial install -r -t $e2eApp | Out-Null
+    & $AdbPath -s $Serial install -r -t $e2eTest | Out-Null
+    & $AdbPath -s $Serial install -r -t $apk | Out-Null
+    $proc = Start-Process -FilePath $AdbPath -ArgumentList @("-s", $Serial, "shell", "am", "instrument", "-w", "-e", "class", ($Classes -join ","), "com.gymapp.e2e.test/androidx.test.runner.AndroidJUnitRunner") -RedirectStandardOutput $outLog -PassThru -NoNewWindow
+    [pscustomobject]@{ Proc = $proc; Out = $outLog; Serial = $Serial; Tag = $Tag; Count = $Classes.Count }
 }
 
-if ($deviceSerials.Count -ge 3) {
-    # Tres emuladores en paralelo: flow base en el primero, casos repartidos por costo.
-    $shardDefs = @(
-        @{ Serial = $deviceSerials[0]; Flow = "workout"; Cases = @("issue_26_29", "issue_27", "issue_28_5b"); Tag = "a" },
-        @{ Serial = $deviceSerials[1]; Flow = "none"; Cases = @("issue_30_32", "issue_31", "issue_33", "issue_35_card"); Tag = "b" },
-        @{ Serial = $deviceSerials[2]; Flow = "none"; Cases = @("issue_34", "issue_35_warmup", "issue_home_19", "issue_rest_alarm"); Tag = "c" }
-    )
-    Write-Host "[GATE] E2E en 3 shards: $($deviceSerials[0..2] -join ', ')"
-    $runs = @($shardDefs | ForEach-Object { Start-E2EShard -Serial $_.Serial -Flow $_.Flow -Cases $_.Cases -Tag $_.Tag })
-    foreach ($run in $runs) { $run.Proc.WaitForExit(); $run.Proc.Refresh() }
-    $failed = $false
-    $totalPass = 0
-    $transcript = @()
-    foreach ($run in $runs) {
-        $lines = @(Get-Content $run.Out -ErrorAction SilentlyContinue)
-        $errs = @(Get-Content $run.Err -ErrorAction SilentlyContinue)
-        $transcript += $lines
-        $transcript += $errs
-        foreach ($line in $lines) { if ($line -match '^\[(PASS|CASE|SHARD|E2E)') { Write-Host $line } }
-        foreach ($line in $errs) { if ($line -match 'FAIL|Traceback|Error') { Write-Host $line } }
-        $totalPass += @($lines | Select-String -Pattern '^\[PASS\] Case ').Count
-        if ($run.Proc.ExitCode -ne 0) {
-            $failed = $true
-            Write-Host "[GATE] shard $($run.Tag) exit $($run.Proc.ExitCode)"
-        }
-    }
-    if ($failed) {
-        $transcript | ForEach-Object { Write-Host $_ }
-        throw "E2E rojo en algun shard: no se publica."
-    }
-    if ($totalPass -ne $caseFiles.Count) {
-        $transcript | ForEach-Object { Write-Host $_ }
-        throw "E2E reporto $totalPass de $($caseFiles.Count) casos entre los shards: no se publica."
+$runs = @()
+if ($deviceSerials.Count -ge 2) {
+    for ($k = 0; $k -lt [Math]::Min(3, $deviceSerials.Count); $k++) {
+        $runs += Start-E2EKotlin -Serial $deviceSerials[$k] -Tag "d$k" -Classes $shards[$k]
     }
 } else {
-    # Camino secuencial: python inline + $LASTEXITCODE (el Start-Process no propaga bien el exit).
-    $e2eOut = & $pythonExe tools/e2e/adb_e2e_verify.py --fresh --cases --flow workout --apk $apk --target $deviceSerials[0] 2>&1 | Tee-Object -Variable e2eTranscript
-    if ($LASTEXITCODE -ne 0) {
-        $e2eTranscript | ForEach-Object { Write-Host $_ }
-        throw "E2E rojo: no se publica."
-    }
-    $passCount = @($e2eTranscript | Select-String -Pattern '^\[PASS\] Case ').Count
-    if ($passCount -ne $caseFiles.Count) {
-        $e2eTranscript | ForEach-Object { Write-Host $_ }
-        throw "E2E reporto $passCount de $($caseFiles.Count) casos: no se publica."
-    }
-    $e2eTranscript | Where-Object { $_ -match '^\[(PASS|CASE|SHARD|E2E)' } | ForEach-Object { Write-Host $_ }
+    $runs += Start-E2EKotlin -Serial $deviceSerials[0] -Tag "d0" -Classes @($shards[0] + $shards[1] + $shards[2])
 }
+foreach ($run in $runs) { $run.Proc.WaitForExit() }
+
+$failed = $false
+$total = 0
+foreach ($run in $runs) {
+    $text = Get-Content $run.Out -Raw -ErrorAction SilentlyContinue
+    $ok = $text -match "OK \($($run.Count) tests\)"
+    Write-Host "[GATE] $($run.Serial): $($run.Count) casos -> " + $(if ($ok) { "OK" } else { "ROJO" })
+    if ($ok) { $total += $run.Count } else {
+        $failed = $true
+        Get-Content $run.Out -ErrorAction SilentlyContinue | Select-Object -Last 40 | ForEach-Object { Write-Host $_ }
+    }
+}
+if ($failed) { throw "E2E Kotlin rojo: no se publica." }
+if ($total -ne $e2eCount) { throw "E2E Kotlin corrio $total de $e2eCount casos: no se publica." }
 
 Write-Host "[GATE] OK unit + build + E2E"
