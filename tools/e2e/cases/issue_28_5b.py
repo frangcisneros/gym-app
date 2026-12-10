@@ -19,6 +19,7 @@ volver a correr el caso.
 
 from __future__ import annotations
 
+import sys
 import time
 
 from adb_e2e_verify import SELECTORS, reset_app
@@ -33,17 +34,37 @@ PRE_WORKOUT_SKIP = r"^omitir$|^skip$"
 ADD_CARD = r"agregar\s+ejercicio|add\s+exercise"
 PICKER_SEARCH = r"buscar\s*\(es\s*/\s*en\)|search\s*\(en\s*/\s*es\)"
 NEXT_SET = r"serie\s+siguiente|next\s+set"
-NEW_EXERCISE = r"sentadilla|squat"
+# Ejercicio distinto a los de la rutina: el foco de la card no se confunde con el actual.
+NEW_EXERCISE = r"press de banca|bench press"
 
 
 def _dump(driver):
     return driver.dump_hierarchy()
 
 
+DETAIL_CLOSE = r"^cerrar$|^close$"
+
+
+def _close_overlay(driver) -> bool:
+    """Cierra el detalle de ejercicio si quedó abierto (no es parte del caso)."""
+    hierarchy = _dump(driver)
+    hits = hierarchy.find_nodes(DETAIL_CLOSE)
+    if not hits:
+        return False
+    driver.tap_node(hierarchy, hits[0])
+    time.sleep(0.4)
+    return True
+
+
 def _wait_main_panel(driver, timeout_s: float = 12.0) -> None:
     hierarchy = _dump(driver)
     if hierarchy.find_nodes(SELECTORS["hero_today_routine"]):
         return
+    # Un detalle abierto tapa el panel: cerrarlo y seguir mirando.
+    if _close_overlay(driver):
+        hierarchy = _dump(driver)
+        if hierarchy.find_nodes(SELECTORS["hero_today_routine"]):
+            return
     # Descartar una sesión deja la app en la pantalla Entreno (vacía): volver a HOME.
     if hierarchy.find_nodes(r"iniciar\s+entreno\s+libre|start\s+empty\s+workout"):
         driver.press_back()
@@ -55,11 +76,14 @@ def _wait_main_panel(driver, timeout_s: float = 12.0) -> None:
             return
         if time.monotonic() >= deadline:
             raise AssertionError("No se pudo volver al panel principal")
-        driver.swipe_vertical(down=False)
-        time.sleep(0.3)
+        if not _close_overlay(driver):
+            driver.swipe_vertical(down=False)
+            time.sleep(0.3)
 
 
 def _discard_active_workout(driver) -> None:
+    if _close_overlay(driver):
+        time.sleep(0.3)
     hierarchy = _dump(driver)
     # "volumen|kg|series" también está en HOME: la sesión se detecta por sus controles.
     in_session = bool(
@@ -195,13 +219,14 @@ def _swipe_carousel_left(driver) -> None:
 
 def _add_exercise(driver, pattern: str) -> None:
     hierarchy = _dump(driver)
-    cards = hierarchy.find_nodes(ADD_CARD)
+    # Solo la fila del carrusel: el texto "Agregar ejercicio" también vive en el estado vacío.
+    cards = hierarchy.find_nodes(ADD_CARD, in_y_fraction=(0.8, 1.0))
     for _ in range(6):
         if cards:
             break
         _swipe_carousel_left(driver)
         hierarchy = _dump(driver)
-        cards = hierarchy.find_nodes(ADD_CARD)
+        cards = hierarchy.find_nodes(ADD_CARD, in_y_fraction=(0.8, 1.0))
     assert cards, "No se encontró la card '+ Agregar' del carrusel"
     driver.tap_node(hierarchy, max(cards, key=lambda n: n.cy))
     driver.wait_for(PICKER_SEARCH)
@@ -218,18 +243,38 @@ def _add_exercise(driver, pattern: str) -> None:
     driver.wait_for(SELECTORS["complete_set_btn"], timeout_s=12.0)
 
 
-def _focus_exercise(driver, pattern: str) -> None:
+def _swipe_carousel_right(driver) -> None:
     hierarchy = _dump(driver)
-    hits = hierarchy.find_nodes(pattern)
-    for _ in range(6):
-        if hits:
-            break
-        _swipe_carousel_left(driver)
-        hierarchy = _dump(driver)
-        hits = hierarchy.find_nodes(pattern)
-    assert hits, f"No se encontró el ejercicio {pattern!r} en el carrusel"
-    driver.tap_node(hierarchy, max(hits, key=lambda n: n.cy))
+    y = int(hierarchy.screen_h * 0.90)
+    x1 = int(hierarchy.screen_w * 0.15)
+    x2 = int(hierarchy.screen_w * 0.85)
+    driver.adb._run(["shell", "input", "swipe", str(x1), str(y), str(x2), str(y), "250"])
     time.sleep(0.4)
+
+
+def _focus_exercise(driver, pattern: str) -> None:
+    """Enfoca el ejercicio agregado. Nunca toca el título de la card (abre el detalle)."""
+    for attempt in range(6):
+        hierarchy = _dump(driver)
+        if hierarchy.find_nodes(r"^cerrar$|^close$"):
+            _close_overlay(driver)
+            continue
+        # La app puede enfocar el ejercicio recién agregado sin tocar el carrusel.
+        if hierarchy.find_nodes(SELECTORS["complete_set_btn"]) and hierarchy.find_nodes(
+            pattern, in_y_fraction=(0.0, 0.45)
+        ):
+            return
+        # Solo la fila del carrusel: el título de la card está arriba y es clickable.
+        hits = hierarchy.find_nodes(pattern, in_y_fraction=(0.75, 1.0))
+        if hits:
+            driver.tap_node(hierarchy, max(hits, key=lambda n: n.cy))
+            time.sleep(0.5)
+            return
+        if attempt % 2 == 0:
+            _swipe_carousel_right(driver)
+        else:
+            _swipe_carousel_left(driver)
+    raise AssertionError(f"No se encontró ni enfocó el ejercicio {pattern!r} tras agregarlo")
 
 
 def _assert_inputs_empty(driver) -> None:
@@ -290,6 +335,13 @@ def flow_issue_28_5b(driver) -> None:
             "La guía del set anterior debe ser texto secundario explícito ('ant. ...')"
         )
     finally:
-        _discard_active_workout(driver)
-        _wait_main_panel(driver)
-        _set_log_warmups(driver, original)
+        had_error = sys.exc_info()[0] is not None
+        try:
+            _discard_active_workout(driver)
+            _wait_main_panel(driver)
+            _set_log_warmups(driver, original)
+        except Exception as exc:
+            # Si el caso ya falló, no tapar la causa con un fallo de limpieza.
+            if not had_error:
+                raise
+            print(f"[28_5b] limpieza: {exc}")
