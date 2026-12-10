@@ -393,3 +393,36 @@ Casos de regresión del lote W8. La fuente ejecutable es `tools/e2e/cases/`; se 
 | W8-33 | #33 | Foco vuelve al primer ejercicio al cerrar ronda de superserie | Sesión activa con >= 2 ejercicios; superserie creada | Completar A→B con OK, saltar descanso; repetir con OK+plus | Sin descanso a mitad de ronda; foco B tras A; al saltar descanso el foco vuelve a A en ambos caminos | `issue_33.py` | `ADB-UIAutomator`, `JVM-Domain` (`SupersetEngineTest` issue #33) |
 | W8-34 | #34 | Dropset desde la card, sin descanso ni serie efectiva extra | Sesión activa desde rutina de hoy | Serie padre 40×10; `Drop` → diálogo precargado < peso padre, cambiar a 30; completar Drop 1 (reps vacío); Drop 2 a 20; finalizar y abrir Historial | Drop 1/2 enfocados; completar drop no abre descanso; header 760 kg (1520 en por mancuerna) y 1 serie efectiva; historial muestra `Drop` | `issue_34.py` | `ADB-UIAutomator`, `JVM-Domain` (`VolumeCalculator`/`WorkoutMath`/`PrDetector`/`GoalEvaluator`/`SessionComparison`/`SupersetEngine` issue #34) |
 | W8-5B | 5b | Desactivar la anotación de calentamientos | Ajustes accesibles | Apagar "Anotar calentamientos", reiniciar rutina; volver a prender y reiniciar | Apagado: sin pill "Calent.", sin "Calentamientos pendientes" ni "Saltear"; prendido: vuelven los controles; la preferencia se restaura al terminar | `issue_28_5b.py` | `ADB-UIAutomator`, `JVM-Domain` (`Migration10To11Test.userPreferences_defaultLogWarmupSetsIsTrue`) |
+
+---
+
+## W9 - P0 2026-12-10: aire externo de la card, auditoría de mutación y gate de release
+
+Ciclo `535739b..06e5ef3`. Los casos de esta tanda viven en `tools/e2e/cases/` y corren con `--flow workout --cases`. Todas las mutaciones de la tabla de abajo se probaron reintroduciendo el bug a mano en el código final y verificando RED por el motivo esperado.
+
+| Test ID | Caso | Qué cubre | Verificación negativa (mutación) |
+|---|---|---|---|
+| `issue_26_29` | Card de la serie activa | Cero contenedores scrollable (alto >= 120 px) dentro de la card; con el teclado abierto el campo de peso queda sobre el IME y Quitar/RIR siguen visibles y tapeables. | Si la card vuelve a tener scroll interno (#26) o el teclado tapa peso/reps (#29), los asserts fallan. |
+| `issue_27` | Reordenar carrusel | Long-press drag de la primera card a la segunda; orden invertido y persistido tras force-stop/relanzar; gap entre cards 0..12 % del ancho. | Nombres vacíos o iguales fallaban en silencio (corregido: el caso ahora los rechaza); si el orden no persiste, falla el assert de persistencia. |
+| `issue_28_5b` | Preferencia Anotar calentamientos | Apagada no muestra pills/avisos/Saltear; prendida sí. Inputs del ejercicio agregado y del set siguiente vacíos; guía "ant. ..." visible. Además agrega "press de banca", cierra overlays, sólo toca la fila del carrusel (`y >= 0.75`) y no enmascara el error original. | Con la preferencia apagada y UI de calentamiento presente, o con un prefill real en los inputs, falla. La mutación de prefill sólido deja los campos del calentamiento con texto real y el caso se pone rojo. |
+| `issue_30_32` | Sugerencia anclada a la serie hecha | El banner de la serie siguiente muestra el peso/reps realmente hechos (unidad de display), no el target viejo. Resetea y, si no hay sugerencia, siembra una sesión completada y rearranca la MISMA rutina desde la lista. | Sin la siembra no hay sugerencia (falso verde de DB sucia); con el target viejo o unidades cruzadas, los asserts de peso/reps fallan. |
+| `issue_31` | Feedback de ideas | Marca el checkbox real y exige `checked`. | Tocar el texto "Enviar como idea" (no clickable) nunca marca el checkbox: el caso falla si no queda `checked`. |
+| `issue_33` | Foco y descanso en superserie | Sin descanso a mitad de ronda (A->B); foco en B tras A; al cerrar la ronda el descanso aparece y al saltarlo el foco vuelve a A, tanto con OK como con OK+plus. | Si aparece el timer de descanso a mitad de ronda, `assert not _rest_visible` falla; si el foco no vuelve a A, falla `_wait_focused`. |
+| `issue_34` | Dropset | Serie padre 40x10; Drop 1 a 30 y Drop 2 a 20; completar un drop NO abre descanso ni suma serie efectiva extra; header 760 kg (1520 por mancuerna) con 1 serie efectiva; el historial muestra Drop. | Si completar un drop abre descanso, `_assert_no_rest` falla; si el volumen o las series efectivas se inflan, `_wait_header` falla; el historial sin Drop falla `_find_by_small_scroll`. |
+| `issue_35_card` | Aire externo de la card | Gaps externos e interno con densidad real de `wm density`; falla con el layout centrado. | Mutación 1 (aire externo, `WorkoutScreen.kt` de `535739b`): top 141.3 / bottom 136.0 dp. |
+| `issue_35_warmup` | Calentamiento autoritativo | Prefill vacío, descanso tras calentamiento, toggle "Anotar calentamientos" autoritativo y notificación del canal `rest_timer_v2`. | Mutación 2 (prefill sólido): "el calentamiento debe abrir con el campo de PESO vacío, pero trae texto real precargado: '40'". Mutación 3 (descanso sólo en efectivas): timeout esperando Saltar descanso tras completar el calentamiento. Mutación 4 (toggle no autoritativo): "con 'Anotar calentamientos' apagado la serie actual sigue siendo calentamiento: Calent. 2 de 2". |
+| `issue_home_19` | Déficit de sesiones previas | El scheduler no arrastra slots previos al tracking; Home muestra el hero. | Mutación 7 (sacar el filtro de slots previos en `AdaptiveScheduler`): el reset falla porque Home muestra "Sesión salteada / Te quedó pendiente: Push, Pull" en lugar del hero. |
+| `issue_rest_alarm` | Alarma de fin de descanso | El aviso de fin de descanso usa alarma exacta/fallback y postea el canal `rest_finished_v1` con pantalla bloqueada. | Mutación 5 (`RestFinishedAlarm.schedule` no-op): "no hay alarma pendiente de RestFinishedReceiver tras programar el descanso". Mutación 6 (`RestFinishedReceiver` no-op): "no apareció la notificación del canal rest_finished_v1 al terminar el descanso con la pantalla bloqueada". |
+
+Aclaración: `issue_home_19` (antes `issue_19_home`) corre al final porque resetea la app y borra el historial que usan otros casos.
+
+### Gate
+
+| Prueba | Resultado |
+|---|---|
+| Sin emulador | exit 1 "Sin emulador/dispositivo ADB" (13.9 s), sin tag/release/APK |
+| Caso rojo intencional `issue_00_red` (commit temporal, revertido) | exit 1 en el caso (162.7 s), sin tag/release |
+| Sin casos (dir movido) | exit 1 "No hay casos E2E" |
+| `gate.ps1 -SkipE2E` | imprime warning explícito (publish nunca lo usa) |
+
+Publicación 0.3.9: gate OK (unit + build debug + E2E), 10/10 casos PASS (el gate valida `passCount == 10`), wall 1343 s.

@@ -1,7 +1,7 @@
 # GymApp — Documento de proyecto
 
 > Estado vivo del proyecto. Actualizar este archivo en cada iteración, el mismo día.
-> Última actualización: **2026-11-29**
+> Última actualización: **2026-12-10**
 
 ## 1. Qué es
 
@@ -147,8 +147,8 @@ Nunca editar una migración publicada: agregar una nueva y subir `version`.
 - **PREV** = última sesión finalizada que contenga ese ejercicio (no la última de la rutina).
 - **Comparación de sesión** = contra la última sesión finalizada de la misma rutina; detecta ausente, distinto orden y sustitución.
 - **Orden real** de ejercicios = los completados primero, ordenados por `completedAt` mínimo; el resto, por orden de creación de sus series (que sigue el `sortOrder` de la rutina).
-- **Descanso** = `routine_exercises.restSeconds` si existe; si no, 90 s. Solo se inicia al completar series **de trabajo** (no calentamiento ni aproximación). Mientras corre, la card entra en **modo descanso** (sólo timer, ±15 s y Saltar) y al saltarlo o terminar el timer avanza a la siguiente serie pendiente.
-- **Calentamiento** = grupo aparte: no cuenta para el total de series efectivas configurado en la rutina y el check no dispara descanso.
+- **Descanso** = `routine_exercises.restSeconds` si existe; si no, 90 s. Se inicia al completar series **de trabajo y de calentamiento**; los drops no arrancan un descanso nuevo. Mientras corre, la card entra en **modo descanso** (sólo timer, ±15 s y Saltar) y al saltarlo o terminar el timer avanza a la siguiente serie pendiente. El aviso de fin usa una alarma exacta (con fallback si el sistema no la permite) y el canal de notificación `rest_finished_v1`.
+- **Calentamiento** = grupo aparte: no cuenta para el total de series efectivas configurado en la rutina, pero completar una serie de calentamiento sí arranca el descanso y el aviso del timer (ver 18).
 - **Series planificadas al iniciar** = `max(defaultSets, series efectivas de la última sesión con ese ejercicio)` para las efectivas + `max(warmupSets de la rutina, calentamientos de la última sesión)` para los calentamientos si `rememberWarmupSets` está ON (si está OFF: solo `warmupSets` de la rutina). Las series de calentamiento se prellenan con los valores de la última sesión, matcheando por grupo (calentamiento con calentamiento, efectiva con efectiva).
 - **Auto-avance** = al tocar OK la serie se completa y el foco pasa a la siguiente serie no completada (o al siguiente ejercicio). Si es una serie de trabajo con descanso, el avance queda **pendiente hasta que el descanso se salte o termine**; si `autoAdvanceOnComplete` está OFF, no se avanza automáticamente. No hay botón manual de "serie siguiente": el avance es con OK y con `Saltar descanso`.
 - **RIR** = chips 0/1/2/3/4+/— (1 toque); `—` = sin dato. 0 equivale a fallo (`WorkoutMath.withRir` mantiene `reachedFailure` sincronizado).
@@ -550,6 +550,7 @@ Completar el resto del roadmap: WP3 (día perdido), WP4 (memoria de orden), WP5 
 
 ### Verificación (emulador `medium_phone`, API 35, headless)
 
+
 - [x] Rutinas: crear una rutina de prueba, editarla (precarga nombre y ejercicio), renombrarla a "Pecho Test", vaciarla (queda `0 ejercicios`) y borrarla; el Historial siguió con 5 sesiones.
 - [x] Variantes: `4 días` creó `Push / Pull / Legs (3 días) · 4d` con 4 días asignados; al activarla Home mostró el grupo activo y los chips de semana.
 - [x] Series: la pill siguiente se oculta en la última; `+ Serie` no aparece en la navegación; terminar el ejercicio pinta la card verde con "Ejercicio terminado" y los dos botones fijos.
@@ -675,3 +676,113 @@ El fallo `Expected 2 working series in header, got: [01:21 • 1 series • 400 
 - `tools/e2e/E2E_TEST_MATRIX.md`, `docs/PROYECTO.md`, `docs/FUNCIONALIDADES.md`, `docs/ROADMAP.md`, `docs/OPERACION.md`.
 - `feedback/features.json`, `version.txt` (0.3.8), `.gitignore` (`tools/e2e/artifacts/`).
 - Capturas en `docs/img/` (`teclado-card`, `ajustes-calentamientos`, `carrusel-reordenado`, `dropset-sesion`, `dropset-historial`).
+
+---
+
+## 18. Iteración 2026-12-10 (P0 aire externo de la card, auditoría E2E, gate y release 0.3.9)
+
+El ciclo anterior cerró 8 commits (`c46b2f3..535739b`). Esta iteración cubre `535739b..06e5ef3`.
+
+### Pedido
+
+1. **P0**: la card de la serie activa dejaba 200-250 dp de vacío negro arriba y abajo (entre el header y el carrusel); había que llenar el alto real.
+2. **Auditoría E2E**: eliminar falsos verdes con pruebas de mutación.
+3. **Gate de release**: que no publique si el E2E no es confiable.
+4. **Velocidad**: medir emulador, Gradle y harness antes de cambiar nada.
+5. **Release 0.3.9**: publicar y verificar el APK.
+
+### Causa y fix del aire externo
+
+El fix `d403218` sacó el aire de adentro de la card, pero la card medía su contenido y un `Box` con `contentAlignment = Center` la centraba en el slot con `weight(1f)`: el hueco quedó afuera. El fix `f10c68b` deja el `Box` sin centrado; la `Card` y la `Column` raíz usan `fillMaxSize`, y la `Column` de contenido lleva `weight(1f)` + `Arrangement.SpaceBetween` (`SpaceEvenly` en descanso). Los paddings quedan intactos (10 dp vertical) y no hay scroll interno.
+
+Mediciones con el caso `issue_35_card` a densidad real de `wm density` (420 dpi, screenshot 1080x2400):
+
+| Medición | Card y1..y2 (px) | Gap arriba (dp) | Gap abajo (dp) | Interno (dp) | Resultado |
+|---|---|---|---|---|---|
+| Antes | 935..1649 | 141.3 | 136.0 | 6.1 | ROJO |
+| Después | 615..1969 | 19.4 | 14.1 | 6.1 | PASS |
+| Después, fuente 1.3x + gestos (`navigation_mode=2`) | — | 19.8 | 14.1 | 6.1 | PASS |
+
+Topes del caso: `top <= 26 dp`, `bottom <= 20 dp`, interno entre -6 y 14 dp. El caso imprime los tres valores y la fuente del ancla.
+
+Capturas del antes y después:
+
+![Card de la serie sin aire externo](img/card-serie-sin-aire.png)
+
+![Card de la serie sin aire externo, fuente 1.3x](img/card-serie-sin-aire-fuente-grande.png)
+
+La captura del antes es un artefacto no versionado: `tools/e2e/artifacts/fail_case_issue_35_card.png`.
+
+### Auditoría E2E
+
+Falsos verdes corregidos:
+
+| Caso | Falso verde | Corrección |
+|---|---|---|
+| `issue_31` | Tocaba el texto "Enviar como idea" (no clickable) y nunca marcaba el checkbox. | Busca el control marcable y exige `checked`. |
+| `issue_27` | Nombres de cards vacíos comparaban igual. | Exige nombres no vacíos y distintos. |
+| `issue_home_19` (antes `issue_19_home`) | "grupo de rutinas activo" (`NO_ACTIVE_GROUP`) satisfacía el resumen del scheduler. | Patrón eliminado; se renombró para correr al final porque resetea la app y borraba historial de otros casos. |
+| `issue_35_warmup` | `calent.\|warmup` matcheaba el content-desc del toggle. | Detecta la etiqueta central `Calent. N de M` / `Serie N de M`; la notificación exige un `NotificationRecord` de `com.gymapp` con canal `rest_timer_v2` y título de descanso (no cualquier `channel=`). |
+| `issue_34` y `issue_28_5b` | Esperas por `live_volume_bar` (texto que también existe en Home). | Reemplazadas por `complete_set_btn`. |
+| `discover_cases` | Un caso que no cargaba hacía WARN + skip. | Ahora RAISE; `check_logcat_crashes` falla si adb/logcat no responde. |
+| `reset_app` | No despertaba la pantalla antes de limpiar. | `KEYCODE_WAKEUP` + `wm dismiss-keyguard`; `issue_rest_alarm` despierta en el `finally`. Lo destapó la mutación de #19: un caso que fallaba con el dispositivo dormido hacía fallar el siguiente por timeout de Home. |
+| `issue_28_5b` | Tocaba el título de la card activa (abre el detalle) y el diálogo tapaba la sesión; el `finally` tapaba el error original. | Agrega "press de banca" (otro ejercicio), cierra overlays, sólo toca la fila del carrusel (`y >= 0.75`) y no enmascara el error original. |
+| `issue_30_32` | Dependía de una DB sucia y el hero cambiaba de rutina al finalizar; mandaba Back a ciegas y salía a la launcher. | Resetea, siembra una sesión completada (completa una serie, finaliza y guarda), rearranca la MISMA rutina desde la lista y evita Back ciego al cerrar el resumen. |
+| `issue_35_card` | Sólo medía el aire interno. | Mide los dos gaps externos con densidad real y falla con el layout centrado. |
+
+Pruebas de mutación (reintroducir el bug a mano y correr el caso; todas RED por el motivo esperado):
+
+| # | Mutación | Caso | Resultado RED esperado |
+|---|---|---|---|
+| 1 | Aire externo (`WorkoutScreen.kt` de `535739b`) | `issue_35_card` | top 141.3 / bottom 136.0 dp |
+| 2 | Prefill sólido (quitar `isWorkingSet()` del init de kg/reps en la card) | `issue_35_warmup` | "el calentamiento debe abrir con el campo de PESO vacío, pero trae texto real precargado: '40'" |
+| 3 | Descanso sólo en efectivas (agregar `updated.isWorkingSet()` al arranque del rest) | `issue_35_warmup` | timeout esperando Saltar descanso tras completar el calentamiento |
+| 4 | Toggle no autoritativo (sacar la limpieza de `setLogWarmupSets(false)`) | `issue_35_warmup` | "con 'Anotar calentamientos' apagado la serie actual sigue siendo calentamiento: Calent. 2 de 2" |
+| 5 | Aviso sin alarma (`RestFinishedAlarm.schedule` no-op) | `issue_rest_alarm` | "no hay alarma pendiente de RestFinishedReceiver tras programar el descanso" |
+| 6 | Alarma sin notificación (`RestFinishedReceiver` no-op) | `issue_rest_alarm` | "no apareció la notificación del canal rest_finished_v1 al terminar el descanso con la pantalla bloqueada" |
+| 7 | Déficit #19 (sacar el filtro de slots previos al tracking en `AdaptiveScheduler`) | `issue_home_19` | el reset falla porque Home muestra "Sesión salteada / Te quedó pendiente: Push, Pull" en lugar del hero (el bug cambia la pantalla; el caso se pone rojo) |
+
+Controles verdes en el código final: `issue_35_warmup`, `issue_home_19`, `issue_rest_alarm`, `issue_28_5b`, `issue_30_32`, `issue_35_card`.
+
+### Gate
+
+Bugs encontrados y corregidos:
+
+- `gate.ps1` corría `--fresh --cases --flow workout`; con `pm clear` la app queda en el onboarding y `flow_active_workout/_go_home` moría en `wait_for(hero)`. El gate nunca podía pasar. Fix `67f2b0e`: con `--fresh` y flow distinto de onboarding, `main()` llama `reset_app(driver)` (onboarding ES + telemetría + Home).
+- `publish.ps1` imprimía "Publicado" aunque `gh release create` fallara (PowerShell no corta por exit code de un comando nativo). Fix `d7adeca` + `61defbf` (`${tag}`).
+
+`gate.ps1` exige: casos > 0; `# [PASS] Case == # archivos issue*.py` (un caso salteado no da verde); boot completo (`sys.boot_completed=1`) y package manager listo.
+
+Pruebas del gate:
+
+| Escenario | Resultado |
+|---|---|
+| Sin emulador | exit 1 "Sin emulador/dispositivo ADB" (13.9 s), sin tag/release/APK |
+| Caso rojo intencional `issue_00_red` (commit temporal, revertido) | exit 1 en el caso (162.7 s), sin tag/release |
+| Sin casos (dir movido) | exit 1 "No hay casos E2E" |
+| `gate.ps1 -SkipE2E` | imprime warning explícito (publish nunca lo usa) |
+
+Publicación real 0.3.9: gate OK (unit + build debug + E2E), 10/10 casos PASS (el gate valida `passCount == 10`), wall 1343 s.
+
+### Velocidad
+
+- **Emulador**: `uiautomator dump` 2.07 s con `-gpu swiftshader` y 2.07 s con `-gpu host` (tras asentar; el primer dump tras boot fue más ruidoso). No hay mejora: se mantiene swiftshader. El flow workout hace 61 dumps (~165 s).
+- **Gradle**: `testProdDebugUnitTest --rerun-tasks` con daemon detenido: 86.6 s sin cache; 94.3 s el primer store con configuration cache; 70.1 s reusando (-18%). AGP 8.8/KSP lo soportan y `assembleProdRelease` quedó verde. `parallel`/caching/heap 4 GB no mostraron mejora medible y se revirtieron; heap queda 2 GB.
+- **Harness**: se agregó contador de dumps y `wait_for_hierarchy` para reusar el dump del check. `issue_35_card` pasó de 14 a 13 dumps (~40.8 s a 39.1 s). El resto ya hacía una lectura (dump+pull) por poll; captura de pantalla sólo al fallar (más la evidencia deliberada del lockscreen en `issue_rest_alarm`).
+- No se tocó el alto del carrusel.
+
+### Release 0.3.9
+
+- `version.txt` 0.3.9 (`versionCode` 309). Tag `v0.3.9`. Asset único `GymApp.apk`, 3.945.116 bytes.
+- SHA256: `166c3cf73becf1cc9d5e97a9ad3e8fc3029e2315b08221805bf3b143de906b7a` (coincide el asset descargado, el APK local de release y el digest de GitHub).
+- `https://github.com/frangcisneros/gym-app/releases/latest/download/GymApp.apk`: 302 → `/download/v0.3.9/GymApp.apk` → 200, mismo tamaño. `apkanalyzer`: version-name 0.3.9, version-code 309.
+- No hay teléfono físico por adb. En el emulador se desinstaló la build debug para instalar la release (se perdieron los datos de prueba del emulador); abrió en frío en 1177 ms con `MainActivity` enfocada.
+
+### Pendientes y riesgos
+
+- #20 abierto y #21 (`snjsjsks`) sin tocar.
+- Con fuente 1.3x el carrusel recorta la tercera línea de sus cards (preexistente, fuera de la card).
+- `SpaceBetween` reparte el sobrante: en tablets muy altas los gaps internos podrían crecer (>40 dp); en 1080x2400 quedan ~15-20 dp.
+- La verificación negativa de #19 falla en el reset (Home muestra el prompt de sesión salteada), no en la lista FORBIDDEN: cubre el bug pero no ejercita esos patrones.
+- El gate depende de un emulador sano: un SystemUI en ANR al boot puede hacer fallar el reset (se agregó espera de boot; si pasa, reintentar).
+- El emulador quedó con la release instalada: el próximo E2E debe desinstalar antes de instalar el APK debug (firmas distintas).
