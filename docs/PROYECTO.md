@@ -408,7 +408,7 @@ Verificado en el emulador `gym_default` (visual + ADB) y en Motorola Edge 60 Pro
 - [x] Sesión fresca: `Serie 1 de 3` sin pill de anterior, `Serie 2` y `+ Serie` en los extremos, `Calent.` y OK.
 - [x] Ingresar 60 kg x 10 y tocar OK: completa, avanza a `Serie 2 de 3`, aparece `Serie 1`, arranca descanso y el volumen sube a 600 kg.
 - [x] Auto-avance OFF: OK completa la serie y el foco se queda en la misma; al reactivarlo vuelve a avanzar.
-- [x] Calentamiento separado: al marcar una serie como calentamiento pasa a `Calent. 1 de 1` / `Calent. 2 de 2`, no cuenta en el header (sigue 1 serie efectiva) y el OK no inicia descanso.
+- [x] Calentamiento separado: al marcar una serie como calentamiento pasa a `Calent. 1 de 1` / `Calent. 2 de 2`, no cuenta en el header (sigue 1 serie efectiva). En esa iteración el OK no iniciaba descanso; desde 0.3.8 el calentamiento sí arranca descanso y aviso (ver §18).
 - [x] Memoria de calentamientos: tras terminar una sesión con 2 calentamientos, el mismo ejercicio arranca con `Calent. 1 de 2` y `Calent. 2` (prellenados con los valores de la última sesión) y después `Serie 1 de 3`.
 - [x] Recuerdo OFF: la rutina arranca solo con series efectivas (`Serie 1 de 4`, sin calentamientos).
 - [x] Configuración manual en el builder: steppers 3 series + 2 calentamientos se guardan y el entreno los respeta aun con el recuerdo OFF.
@@ -726,7 +726,7 @@ Falsos verdes corregidos:
 | `issue_34` y `issue_28_5b` | Esperas por `live_volume_bar` (texto que también existe en Home). | Reemplazadas por `complete_set_btn`. |
 | `discover_cases` | Un caso que no cargaba hacía WARN + skip. | Ahora RAISE; `check_logcat_crashes` falla si adb/logcat no responde. |
 | `reset_app` | No despertaba la pantalla antes de limpiar. | `KEYCODE_WAKEUP` + `wm dismiss-keyguard`; `issue_rest_alarm` despierta en el `finally`. Lo destapó la mutación de #19: un caso que fallaba con el dispositivo dormido hacía fallar el siguiente por timeout de Home. |
-| `issue_28_5b` | Tocaba el título de la card activa (abre el detalle) y el diálogo tapaba la sesión; el `finally` tapaba el error original. | Agrega "press de banca" (otro ejercicio), cierra overlays, sólo toca la fila del carrusel (`y >= 0.75`) y no enmascara el error original. |
+| `issue_28_5b` | Tocaba el título de la card activa (abre el detalle) y el diálogo tapaba la sesión; el `finally` tapaba el error original. | Agrega un ejercicio ausente de la sesión (press de banca como primera opción), cierra overlays, sólo toca la fila del carrusel (`y >= 0.75`) y no enmascara el error original. |
 | `issue_30_32` | Dependía de una DB sucia y el hero cambiaba de rutina al finalizar; mandaba Back a ciegas y salía a la launcher. | Resetea, siembra una sesión completada (completa una serie, finaliza y guarda), rearranca la MISMA rutina desde la lista y evita Back ciego al cerrar el resumen. |
 | `issue_35_card` | Sólo medía el aire interno. | Mide los dos gaps externos con densidad real y falla con el layout centrado. |
 
@@ -762,7 +762,7 @@ Pruebas del gate:
 | Sin casos (dir movido) | exit 1 "No hay casos E2E" |
 | `gate.ps1 -SkipE2E` | imprime warning explícito (publish nunca lo usa) |
 
-Publicación real 0.3.9: gate OK (unit + build debug + E2E), 10/10 casos PASS (el gate valida `passCount == 10`), wall 1343 s.
+Publicación real 0.3.9: gate OK (unit + build debug + E2E), 11/11 casos PASS (el gate valida `passCount == 11`), wall 1343 s.
 
 ### Velocidad
 

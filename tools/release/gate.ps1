@@ -63,4 +63,7 @@ if ($passCount -ne $caseFiles.Count) {
     throw "E2E reporto $passCount de $($caseFiles.Count) casos: no se publica."
 }
 
+# Evidencia en el log de la publicacion: si el gate pasa, los [PASS] no se veian.
+$e2eTranscript | Where-Object { $_ -match '^\[(PASS|CASE|E2E)' } | ForEach-Object { Write-Host $_ }
+
 Write-Host "[GATE] OK unit + build + E2E"

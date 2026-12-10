@@ -28,7 +28,7 @@ FORBIDDEN = (
 SUMMARY_READY = (
     r"al\s+d[ií]a|on\s+track",
     r"recuperable|recoverable",
-    r"descanso|rest\s+day",
+    r"sin\s+descanso|rest\s+day",
     r"gym\s+cerrado|gym\s+closed",
     r"sin\s+d[ií]as|no\s+open\s+days",
 )

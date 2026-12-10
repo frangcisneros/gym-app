@@ -403,7 +403,7 @@ Ciclo `535739b..06e5ef3`. Los casos de esta tanda viven en `tools/e2e/cases/` y 
 | Test ID | Caso | Qué cubre | Verificación negativa (mutación) |
 |---|---|---|---|
 | `issue_26_29` | Card de la serie activa | Cero contenedores scrollable (alto >= 120 px) dentro de la card; con el teclado abierto el campo de peso queda sobre el IME y Quitar/RIR siguen visibles y tapeables. | Si la card vuelve a tener scroll interno (#26) o el teclado tapa peso/reps (#29), los asserts fallan. |
-| `issue_27` | Reordenar carrusel | Long-press drag de la primera card a la segunda; orden invertido y persistido tras force-stop/relanzar; gap entre cards 0..12 % del ancho. | Nombres vacíos o iguales fallaban en silencio (corregido: el caso ahora los rechaza); si el orden no persiste, falla el assert de persistencia. |
+| `issue_27` | Reordenar carrusel | Long-press drag de la primera card a la segunda; orden invertido y persistido tras force-stop/relanzar; gap entre cards 0..12 % del ancho de la card. | Nombres vacíos o iguales fallaban en silencio (corregido: el caso ahora los rechaza); si el orden no persiste, falla el assert de persistencia. |
 | `issue_28_5b` | Preferencia Anotar calentamientos | Apagada no muestra pills/avisos/Saltear; prendida sí. Inputs del ejercicio agregado y del set siguiente vacíos; guía "ant. ..." visible. Además agrega "press de banca", cierra overlays, sólo toca la fila del carrusel (`y >= 0.75`) y no enmascara el error original. | Con la preferencia apagada y UI de calentamiento presente, o con un prefill real en los inputs, falla. La mutación de prefill sólido deja los campos del calentamiento con texto real y el caso se pone rojo. |
 | `issue_30_32` | Sugerencia anclada a la serie hecha | El banner de la serie siguiente muestra el peso/reps realmente hechos (unidad de display), no el target viejo. Resetea y, si no hay sugerencia, siembra una sesión completada y rearranca la MISMA rutina desde la lista. | Sin la siembra no hay sugerencia (falso verde de DB sucia); con el target viejo o unidades cruzadas, los asserts de peso/reps fallan. |
 | `issue_31` | Feedback de ideas | Marca el checkbox real y exige `checked`. | Tocar el texto "Enviar como idea" (no clickable) nunca marca el checkbox: el caso falla si no queda `checked`. |
@@ -414,7 +414,7 @@ Ciclo `535739b..06e5ef3`. Los casos de esta tanda viven en `tools/e2e/cases/` y 
 | `issue_home_19` | Déficit de sesiones previas | El scheduler no arrastra slots previos al tracking; Home muestra el hero. | Mutación 7 (sacar el filtro de slots previos en `AdaptiveScheduler`): el reset falla porque Home muestra "Sesión salteada / Te quedó pendiente: Push, Pull" en lugar del hero. |
 | `issue_rest_alarm` | Alarma de fin de descanso | El aviso de fin de descanso usa alarma exacta/fallback y postea el canal `rest_finished_v1` con pantalla bloqueada. | Mutación 5 (`RestFinishedAlarm.schedule` no-op): "no hay alarma pendiente de RestFinishedReceiver tras programar el descanso". Mutación 6 (`RestFinishedReceiver` no-op): "no apareció la notificación del canal rest_finished_v1 al terminar el descanso con la pantalla bloqueada". |
 
-Aclaración: `issue_home_19` (antes `issue_19_home`) corre al final porque resetea la app y borra el historial que usan otros casos.
+Aclaración: `issue_home_19` (antes `issue_19_home`) corre después de los casos que usan historial porque resetea la app; `issue_rest_alarm` cierra la suite y también resetea.
 
 ### Gate
 
@@ -425,4 +425,4 @@ Aclaración: `issue_home_19` (antes `issue_19_home`) corre al final porque reset
 | Sin casos (dir movido) | exit 1 "No hay casos E2E" |
 | `gate.ps1 -SkipE2E` | imprime warning explícito (publish nunca lo usa) |
 
-Publicación 0.3.9: gate OK (unit + build debug + E2E), 10/10 casos PASS (el gate valida `passCount == 10`), wall 1343 s.
+Publicación 0.3.9: gate OK (unit + build debug + E2E), 11/11 casos PASS (el gate valida `passCount == 11`), wall 1343 s.

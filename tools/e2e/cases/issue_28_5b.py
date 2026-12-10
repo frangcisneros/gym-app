@@ -19,6 +19,7 @@ volver a correr el caso.
 
 from __future__ import annotations
 
+import re
 import sys
 import time
 
@@ -34,8 +35,25 @@ PRE_WORKOUT_SKIP = r"^omitir$|^skip$"
 ADD_CARD = r"agregar\s+ejercicio|add\s+exercise"
 PICKER_SEARCH = r"buscar\s*\(es\s*/\s*en\)|search\s*\(en\s*/\s*es\)"
 NEXT_SET = r"serie\s+siguiente|next\s+set"
-# Ejercicio distinto a los de la rutina: el foco de la card no se confunde con el actual.
-NEW_EXERCISE = r"press de banca|bench press"
+# Candidatos: se elige el primero que NO esté ya en la sesión, así el agregado es real.
+NEW_EXERCISE_CANDIDATES = (
+    ("press de banca", r"press de banca|bench press"),
+    ("remo con barra", r"remo con barra|barbell row"),
+    ("curl en polea", r"curl en polea|cable curl"),
+    ("gemelos de pie", r"gemelos de pie|standing calf"),
+    ("face pull", r"face pull"),
+)
+
+
+def _pick_new_exercise(driver) -> str:
+    hierarchy = driver.dump_hierarchy()
+    names = " ".join(
+        (n.text or "") + " " + (n.content_desc or "") for n in hierarchy.all_nodes
+    )
+    for _, pattern in NEW_EXERCISE_CANDIDATES:
+        if not re.search(pattern, names, re.IGNORECASE):
+            return pattern
+    return NEW_EXERCISE_CANDIDATES[0][1]
 
 
 def _dump(driver):
@@ -300,8 +318,9 @@ def flow_issue_28_5b(driver) -> None:
         _assert_warmup_ui(driver)
 
         # Ejercicio agregado a mitad de sesión: sus series nacen en 0/0, sin precarga.
-        _add_exercise(driver, NEW_EXERCISE)
-        _focus_exercise(driver, NEW_EXERCISE)
+        pattern = _pick_new_exercise(driver)
+        _add_exercise(driver, pattern)
+        _focus_exercise(driver, pattern)
         _assert_inputs_empty(driver)
 
         # Completar la serie y avanzar/saltar descanso.

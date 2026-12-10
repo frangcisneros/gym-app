@@ -1616,6 +1616,13 @@ def run_self_tests() -> int:
         probe = _MockUiDriver(Path(tmp_cases))
         discovered[0][1](probe)
         assert "case99" in probe.actions
+        # Un issue*.py que no carga es fallo del gate, no un skip silencioso.
+        (cases_dir / "issue98.py").write_text("raise RuntimeError('broken case')\n", encoding="utf-8")
+        try:
+            discover_cases(cases_dir)
+            raise AssertionError("discover_cases debió fallar con un issue98.py roto")
+        except RuntimeError:
+            pass
     discover_cases(Path(__file__).resolve().parent / "cases")  # no debe fallar si está vacío
 
     # 5. Run all 6 E2E flows end-to-end against offline mock driver (card única)
