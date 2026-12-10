@@ -15,7 +15,7 @@ Android workout tracker. 100% offline, no accounts, no ads — your data stays o
 
 For automatic updates, use [Obtainium](https://github.com/ImranR98/Obtainium):
 
-1. Install [Obtainium](https://github.com/ImranR98/Obtainium).
+1. Install Obtainium ([direct APK](https://github.com/ImranR98/Obtainium/releases/latest/download/app-release.apk) — universal; or from [the repo](https://github.com/ImranR98/Obtainium)).
 2. **Add App** → `https://github.com/frangcisneros/gym-app`.
 3. Install. Obtainium notifies you when a new version is out.
 
@@ -56,7 +56,7 @@ Tracker de entrenamientos para Android. 100% offline, sin cuentas y sin publicid
 
 Para actualizaciones automáticas, usá [Obtainium](https://github.com/ImranR98/Obtainium):
 
-1. Instalá [Obtainium](https://github.com/ImranR98/Obtainium).
+1. Instalá [Obtainium](https://github.com/ImranR98/Obtainium/releases/latest/download/app-release.apk) (APK directo universal) o desde [el repo](https://github.com/ImranR98/Obtainium).
 2. **Add App** → `https://github.com/frangcisneros/gym-app`.
 3. Instalá. Obtainium te avisa cuando hay una versión nueva.
 

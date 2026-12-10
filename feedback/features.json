@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-06",
+  "updated": "2026-12-09",
   "features": [
     {
       "id": "agrupar-rutinas-por-grupo",
@@ -96,8 +96,10 @@
       "text": "Al instalar, la app muestra la pantalla de sesión salteada sin haber configurado nada. Ocultar hasta que exista historial.",
       "from": "anon",
       "date": "2026-12-01",
-      "status": "pending",
-      "mailId": "<010001a23371526b-9eb68d77-77dd-48a7-9042-c3cdb29c9b58-000000@email.amazonses.com>"
+      "status": "done",
+      "mailId": "<010001a23371526b-9eb68d77-77dd-48a7-9042-c3cdb29c9b58-000000@email.amazonses.com>",
+      "issueNumber": 19,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/19"
     },
     {
       "id": "botones-grises-sin-accion",
@@ -249,6 +251,57 @@
       "text": "Desactivar la anotación de calentamientos",
       "from": "owner",
       "date": "2026-12-06",
+      "status": "done"
+    },
+    {
+      "id": "hay-un-espacio-vac-o-enorme-debajo-de-las-repeti",
+      "type": "bug",
+      "text": "hay un espacio vacío enorme debajo de las repeticiones y el peso en el recuadro, se rompió la interfaz",
+      "from": "owner",
+      "date": "2026-12-09",
+      "status": "done",
+      "mailId": "<010001a25cd016c7-59cb82ed-98f0-4851-8596-715421aeaff5-000000@email.amazonses.com>",
+      "issueNumber": 35,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/35"
+    },
+    {
+      "id": "aviso-descanso-calentamientos",
+      "type": "bug",
+      "text": "Al terminar una serie de calentamiento no arrancaba el descanso ni sonaba el aviso.",
+      "from": "owner",
+      "date": "2026-12-09",
+      "status": "done"
+    },
+    {
+      "id": "timer-no-suena-con-pantalla-bloqueada",
+      "type": "bug",
+      "text": "Con la pantalla bloqueada no sonaba el fin del descanso. Ahora sale por notificación con un sonido corto que se apaga solo.",
+      "from": "owner",
+      "date": "2026-12-09",
+      "status": "done"
+    },
+    {
+      "id": "campo-peso-texto-solido",
+      "type": "bug",
+      "text": "El campo de peso mostraba el plan del calentamiento como texto sólido precargado y al escribir se agregaba en vez de reemplazar. Ahora el plan es fantasma gris y el campo arranca vacío.",
+      "from": "owner",
+      "date": "2026-12-09",
+      "status": "done"
+    },
+    {
+      "id": "toggle-calentamientos-no-corta",
+      "type": "bug",
+      "text": "Con la opción Anotar calentamientos apagada la sesión en curso seguía mostrando y sugiriendo calentamientos.",
+      "from": "owner",
+      "date": "2026-12-09",
+      "status": "done"
+    },
+    {
+      "id": "rir-aprendido-nunca-disparaba",
+      "type": "bug",
+      "text": "El hábito de RIR 0 (entreno al fallo) nunca se activaba: el fallo sólo se marcaba con RIR vacío y las series nacían con RIR. Ahora se deriva por ejercicio (>=6 de las últimas 10 series, >=2 sesiones) y precarga RIR 0 en esos ejercicios.",
+      "from": "owner",
+      "date": "2026-12-09",
       "status": "done"
     }
   ]
