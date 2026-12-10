@@ -70,6 +70,16 @@ class Issue35WarmupTest : E2EBase() {
 
     private fun isChecked(nodo: Nodo): Boolean = runCatching { nodo.obj.isChecked }.getOrDefault(false)
 
+
+    /** Desplaza ~35% de pantalla sin fling: un swipe rapido saltea el bloque de Entrenamiento. */
+    private fun scrollStep(down: Boolean) {
+        val x = device.displayWidth / 2
+        val from = (device.displayHeight * if (down) 0.75 else 0.35).toInt()
+        val to = (device.displayHeight * if (down) 0.40 else 0.70).toInt()
+        device.swipe(x, from, x, to, 120)
+        sleep(250)
+    }
+
     /** Switch de 'Anotar calentamientos', con los mismos fallbacks que el caso Python. */
     private fun settingsSwitch(): Nodo {
         // Ajustes puede quedar scrolleado de un paso previo: primero volver arriba y recien
@@ -80,12 +90,18 @@ class Issue35WarmupTest : E2EBase() {
             sleep(150)
         }
         var titles = anyMatch(logWarmupTitle)
-        var swipes = 0
-        while (titles.isEmpty() && swipes < 12) {
-            swipeUp()
-            sleep(250)
+        var steps = 0
+        while (titles.isEmpty() && steps < 20) {
+            scrollStep(down = true)
             titles = anyMatch(logWarmupTitle)
-            swipes++
+            steps++
+        }
+        // La lista pudo quedar mas abajo que el ajuste: volver a subir paso a paso.
+        steps = 0
+        while (titles.isEmpty() && steps < 20) {
+            scrollStep(down = false)
+            titles = anyMatch(logWarmupTitle)
+            steps++
         }
         assertTrue("No se encontro el ajuste 'Anotar calentamientos'", titles.isNotEmpty())
         val title = titles.last()
@@ -199,9 +215,10 @@ class Issue35WarmupTest : E2EBase() {
         assertTrue("No hay flecha 'Serie siguiente' para recomponer la card", nexts.isNotEmpty())
         tap(nexts[0])
         waitAny(posWorking, 6_000)
-        val prevs = nodes().filter { Regex(prevSet, RegexOption.IGNORE_CASE).containsMatchIn(it.desc) }
-        assertTrue("No hay flecha 'Serie anterior' para volver al calentamiento", prevs.isNotEmpty())
-        tap(prevs[0])
+        // La pill "Serie anterior" se recompone un frame despues de la etiqueta: esperarla
+        // con timeout en vez de leerla en el mismo dump (el caso Python hace dumps mas lentos).
+        val prevs = waitAny(prevSet, 6_000)
+        tap(prevs)
         waitAny(posWarmup, 6_000)
     }
 

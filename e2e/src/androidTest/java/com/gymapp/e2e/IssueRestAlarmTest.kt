@@ -117,14 +117,23 @@ class IssueRestAlarmTest : E2EBase() {
     }
 
     private fun remainingSeconds(): Int? {
-        for (nodo in nodes()) {
-            val text = nodo.text.trim()
-            if (remainingRe.matches(text)) {
-                val parts = text.split(":")
-                return parts[0].toInt() * 60 + parts[1].toInt()
-            }
-        }
-        return null
+        // nodes() no garantiza el orden del dump: puede devolver primero el cronometro
+        // de la sesion (mm:ss) y no el descanso. Se elige el mm:ss mas cercano al boton
+        // "Saltar descanso", que vive en la misma card que la cuenta del descanso.
+        val candidates = nodes().filter { remainingRe.matches(it.text.trim()) }
+        if (candidates.isEmpty()) return null
+        val anchor = anyMatch(Sel.SKIP_REST).firstOrNull()
+        val chosen = if (anchor != null) candidates.minByOrNull { dist(it.bounds, anchor.bounds) }
+        else candidates.first()
+        val text = chosen!!.text.trim()
+        val parts = text.split(":")
+        return parts[0].toInt() * 60 + parts[1].toInt()
+    }
+
+    private fun dist(a: android.graphics.Rect, b: android.graphics.Rect): Long {
+        val dx = (a.centerX() - b.centerX()).toLong()
+        val dy = (a.centerY() - b.centerY()).toLong()
+        return dx * dx + dy * dy
     }
 
     /** Programa un descanso corto, apaga la pantalla y verifica el aviso al terminar. */
@@ -141,9 +150,9 @@ class IssueRestAlarmTest : E2EBase() {
         waitAny(Sel.SKIP_REST, 10_000)
 
         // Bajar el descanso a ~25s para que el caso no espere el minuto y medio completo.
-        repeat(12) {
+        for (intento in 0 until 12) {
             val rem = remainingSeconds()
-            if (rem != null && rem <= targetRemainingS) return@repeat
+            if (rem != null && rem <= targetRemainingS) break
             val minus = anyMatch(minus15).firstOrNull()
             assertTrue("No se encontro el boton -15 s del descanso", minus != null)
             tap(minus!!)
