@@ -61,12 +61,13 @@ def _start_session(driver) -> None:
     time.sleep(0.6)
     if driver.dump_hierarchy().find_nodes(r"antes\s+de\s+arrancar|before\s+you\s+start"):
         driver.tap_text(PRE_WORKOUT_SKIP, scroll_if_needed=False)
-    driver.wait_for(SELECTORS["live_volume_bar"])
+    # "volumen|kg|series" también aparece en HOME: esperar el control de la card activa.
+    driver.wait_for(SELECTORS["complete_set_btn"], timeout_s=15.0)
     h = driver.dump_hierarchy()
     skip_warmups = h.find_nodes(r"saltear|skip\s+warmups?")
     if skip_warmups:
         driver.tap_node(h, skip_warmups[0])
-        driver.wait_for(SELECTORS["live_volume_bar"])
+        driver.wait_for(SELECTORS["complete_set_btn"], timeout_s=12.0)
 
 
 def _working_set_focused(driver) -> bool:

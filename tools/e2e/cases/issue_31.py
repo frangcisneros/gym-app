@@ -23,6 +23,42 @@ ADD_BUTTON = r"^agregar$|^add$"
 CUSTOM_NAME = "E2E Idea 31"
 
 
+def _idea_checkbox(hierarchy, label):
+    """Control marcable del checkbox "Enviar como idea", no el texto de la etiqueta.
+
+    La etiqueta es un Text no clickable; tocar su centro no marca nada. Se busca el
+    nodo clickable/con estado a la izquierda del texto en la misma fila.
+    """
+    if label.clickable or label.checked:
+        return label
+    tol = max(64, label.height * 2)
+    stateful = [
+        n
+        for n in hierarchy.all_nodes
+        if abs(n.cy - label.cy) <= tol
+        and (n.checked or "check" in n.clazz.lower())
+    ]
+    if stateful:
+        return max(stateful, key=lambda n: n.area)
+    left = [
+        n
+        for n in hierarchy.all_nodes
+        if n.clickable
+        and n.area > 0
+        and abs(n.cy - label.cy) <= tol
+        and n.x1 < label.x1
+        and n.x2 <= label.x1 + 8
+    ]
+    return max(left, key=lambda n: n.area) if left else None
+
+
+def _idea_is_checked(hierarchy, label) -> bool:
+    tol = max(64, label.height * 2)
+    return any(
+        n.checked for n in hierarchy.all_nodes if abs(n.cy - label.cy) <= tol
+    )
+
+
 def _go_home(driver) -> None:
     for _ in range(5):
         h = driver.dump_hierarchy()
@@ -46,6 +82,8 @@ def flow_issue_31(driver) -> None:
     try:
         driver.wait_for(SELECTORS["routine_name_field"], timeout_s=4.0)
     except AssertionError:
+        # Opcional: el builder puede retomar un borrador en el paso 2/3, donde el campo de
+        # nombre no existe. El caso sólo necesita llegar a "+ Crear ejercicio".
         pass
 
     # Elegir un músculo activo para que aparezca el acceso "+ Crear ejercicio".
@@ -66,9 +104,18 @@ def flow_issue_31(driver) -> None:
         "(issue #31)"
     )
 
-    # Marcar la idea y confirmar.
-    driver.tap_node(hierarchy, idea_nodes[0])
+    # Marcar la idea y confirmar. Tocar el texto no marca el Checkbox: hay que tocar el control.
+    label = idea_nodes[0]
+    checkbox = _idea_checkbox(hierarchy, label)
+    assert checkbox is not None, (
+        "El checkbox 'Enviar como idea' no expone un control marcable junto a su etiqueta"
+    )
+    driver.tap_node(hierarchy, checkbox)
     hierarchy = driver.dump_hierarchy()
+    assert _idea_is_checked(hierarchy, label), (
+        "El checkbox 'Enviar como idea' no quedó marcado al tocarlo (issue #31); "
+        "confirmar así no dispara el envío de la idea"
+    )
     driver.tap_text(ADD_BUTTON, scroll_if_needed=False)
 
     # El diálogo se cierra y el ejercicio se crea; el envío de la idea corre en background.

@@ -76,6 +76,8 @@ def flow_issue_30_32(driver) -> None:
         driver.wait_for(SELECTORS["skip_rest_btn"], timeout_s=5.0)
         driver.tap_text(SELECTORS["skip_rest_btn"], scroll_if_needed=False)
     except AssertionError:
+        # Opcional: el descanso no es lo que prueban #30/#32; si no aparece, el banner de la
+        # serie siguiente se valida igual (el caso después exige valores, no sólo el nodo).
         pass
 
     # 3) El banner de la siguiente serie debe anclarse a lo hecho, no al target guardado.

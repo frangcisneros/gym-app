@@ -114,6 +114,15 @@ def flow_issue_27(driver) -> None:
 
     before = _cards(driver.dump_hierarchy())
     assert len(before) >= 2, f"Carrusel con menos de 2 ejercicios: {[n for _, n in before]}"
+    names_before = [name for _, name in before]
+    # Sin nombres no hay forma de probar el reordenamiento: dos "" compararían igual.
+    assert all(names_before), (
+        f"No se pudo leer el nombre de las cards del carrusel: {names_before}; "
+        "el assert de orden sería vacío"
+    )
+    assert names_before[0] != names_before[1], (
+        f"Las dos primeras cards comparten nombre ({names_before[0]!r}); el orden no es observable"
+    )
     first_before, second_before = before[0][1], before[1][1]
     card_a, card_b = before[0][0], before[1][0]
 
@@ -161,6 +170,8 @@ def flow_issue_27(driver) -> None:
         try:
             cards = _cards(driver.dump_hierarchy())
         except AssertionError:
+            # Reintento de sondeo: tras relanzar, el carrusel puede no estar compuesto aún.
+            # No es un falso verde: al vencer el deadline la aserción de persistencia falla.
             cards = []
         if len(cards) >= 2:
             persisted = [name for _, name in cards]

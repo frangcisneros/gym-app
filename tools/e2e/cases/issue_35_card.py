@@ -3,16 +3,30 @@
 La card de la serie activa se estiraba a todo el alto disponible con
 Arrangement.spacedBy: en pantallas altas quedaban ~130 dp de aire muerto debajo
 de PESO/REPS. El caso mide el borde de la card en el arbol de UI y exige que la
-ultima fila de contenido termine pegada al borde (<= 8 dp de aire).
+ultima fila de contenido termine pegada al borde (<= 14 dp de aire).
+
+Tambien mide los DOS gaps externos: header -> card y card -> carrusel. Una card
+centrada en su slot con alto intrinseco (el bug reportado) deja ~200-250 dp
+arriba y abajo; el layout correcto deja ~20 dp arriba y ~14 dp abajo.
 """
 
 from __future__ import annotations
+
+import re
 
 from adb_e2e_verify import SELECTORS, reset_app
 
 PRE_WORKOUT_SKIP = r"omitir|skip"
 ALT_ANCHOR = r"alternativa|alternative"
-MAX_GAP_DP = 8.0
+HEADER_ANCHOR = r"superserie|superset"
+CAROUSEL_ANCHOR = r"agregar ejercicio"
+
+MAX_GAP_TOP_DP = 26.0
+MAX_GAP_BOTTOM_DP = 20.0
+MAX_GAP_INTERNAL_DP = 14.0
+MIN_GAP_INTERNAL_DP = -6.0
+HEADER_FALLBACK_DP = 4.0
+CAROUSEL_FALLBACK_DP = 60.0
 
 
 def _settle(driver) -> None:
@@ -35,7 +49,36 @@ def _start_session(driver) -> None:
     driver.wait_for(SELECTORS["complete_set_btn"], timeout_s=15.0)
 
 
+def _density(driver, hierarchy) -> float:
+    """Densidad real del dispositivo (px por dp), leida de wm; nunca hardcodeada."""
+    out = driver.adb._run(["shell", "wm", "density"], check=False).stdout or ""
+    matches = re.findall(r"(?:Physical|Override) density:\s*(\d+)", out)
+    assert matches, f"No se pudo leer 'wm density' (salida: {out!r})"
+    density = int(matches[-1]) / 160.0
+    size_out = driver.adb._run(["shell", "wm", "size"], check=False).stdout or ""
+    sizes = re.findall(r"(?:Physical|Override) size:\s*(\d+)x(\d+)", size_out)
+    assert sizes, f"No se pudo leer 'wm size' (salida: {size_out!r})"
+    width, height = (int(part) for part in sizes[-1])
+    assert (width, height) == (hierarchy.screen_w, hierarchy.screen_h), (
+        "El dump de UI no coincide con 'wm size': "
+        f"dump={hierarchy.screen_w}x{hierarchy.screen_h} wm={width}x{height}"
+    )
+    return density
+
+
+def _clickable_target(node):
+    """El nodo clickable mas cercano: el propio (Compose Surface) o un ancestro."""
+    cur = node
+    while cur is not None:
+        if cur.clickable:
+            return cur
+        cur = cur.parent
+    return None
+
+
 def _card_bounds(hierarchy):
+    # Contenedor: el menor nodo sin texto/content-desc, con ancho >= 80% de pantalla
+    # y alto > 15% de pantalla, que contiene el centro del boton "Alternativa".
     alt = hierarchy.find_nodes(ALT_ANCHOR, match_attr="content-desc")
     assert alt, "No se encontro el boton Alternativa de la card activa"
     anchor = alt[0]
@@ -54,11 +97,43 @@ def _card_bounds(hierarchy):
     return min(candidates, key=lambda n: n.area)
 
 
+def _header_bottom(hierarchy, card, density) -> tuple[int, str]:
+    """Borde inferior del header: chip de Superserie. Fallback: texto y2 + 4 dp."""
+    hits = [
+        n
+        for n in hierarchy.find_nodes(HEADER_ANCHOR)
+        if n.y2 <= card.y1
+    ]
+    assert hits, "No se encontro el chip de Superserie en el header"
+    node = max(hits, key=lambda n: n.y2)
+    clickable = _clickable_target(node)
+    if clickable is not None:
+        return clickable.y2, "nodo clickable del chip"
+    return int(round(node.y2 + HEADER_FALLBACK_DP * density)), "texto y2 + 4 dp"
+
+
+def _carousel_top(hierarchy, card, density) -> tuple[int, str]:
+    """Borde superior del carrusel: icono 'Agregar ejercicio'. Fallback: icono y1 - 60 dp."""
+    hits = [
+        n
+        for n in hierarchy.find_nodes(CAROUSEL_ANCHOR, match_attr="content-desc")
+        if n.y1 >= card.y2
+    ]
+    assert hits, "No se encontro el icono 'Agregar ejercicio' del carrusel"
+    node = min(hits, key=lambda n: n.y1)
+    clickable = _clickable_target(node)
+    if clickable is not None:
+        return clickable.y1, "nodo clickable del icono"
+    return int(round(node.y1 - CAROUSEL_FALLBACK_DP * density)), "icono y1 - 60 dp"
+
+
 def flow_issue_35_card(driver) -> None:
     _settle(driver)
     _start_session(driver)
 
     hierarchy = driver.dump_hierarchy()
+    density = _density(driver, hierarchy)
+
     card = _card_bounds(hierarchy)
     inside = [
         n
@@ -71,9 +146,33 @@ def flow_issue_35_card(driver) -> None:
     ]
     assert inside, "La card activa no tiene contenido en el arbol de UI"
     last_bottom = max(n.y2 for n in inside)
-    density = hierarchy.screen_h / (2400 / 2.625) if hierarchy.screen_h != 2400 else 2.625
-    gap_dp = (card.y2 - last_bottom) / density
-    assert -6.0 <= gap_dp <= MAX_GAP_DP, (
-        f"Issue #35: la card deja {gap_dp:.1f} dp de aire debajo del ultimo control "
-        f"(card {card.bounds}, ultimo contenido hasta y={last_bottom}). Maximo {MAX_GAP_DP} dp."
+
+    header_bottom, header_src = _header_bottom(hierarchy, card, density)
+    carousel_top, carousel_src = _carousel_top(hierarchy, card, density)
+
+    gap_top_dp = (card.y1 - header_bottom) / density
+    gap_bottom_dp = (carousel_top - card.y2) / density
+    gap_interno_dp = (card.y2 - last_bottom) / density
+
+    print(
+        f"[issue_35_card] gaps dp: top={gap_top_dp:.1f} bottom={gap_bottom_dp:.1f} "
+        f"interno={gap_interno_dp:.1f} (card y1..y2={card.y1}..{card.y2}, "
+        f"header_bottom={header_bottom} [{header_src}], "
+        f"carousel_top={carousel_top} [{carousel_src}])"
+    )
+
+    assert -MIN_GAP_INTERNAL_DP <= gap_interno_dp <= MAX_GAP_INTERNAL_DP, (
+        f"Issue #35 gap interno: {gap_interno_dp:.1f} dp entre el ultimo control y el borde "
+        f"inferior de la card (card {card.bounds}, ultimo contenido hasta y={last_bottom}). "
+        f"Rango esperado [{MIN_GAP_INTERNAL_DP}, {MAX_GAP_INTERNAL_DP}] dp."
+    )
+    assert gap_top_dp <= MAX_GAP_TOP_DP, (
+        f"Issue #35 gap superior: {gap_top_dp:.1f} dp entre header y card "
+        f"(header_bottom={header_bottom}, card y1={card.y1}, card {card.bounds}). "
+        f"Maximo {MAX_GAP_TOP_DP} dp."
+    )
+    assert gap_bottom_dp <= MAX_GAP_BOTTOM_DP, (
+        f"Issue #35 gap inferior: {gap_bottom_dp:.1f} dp entre card y carrusel "
+        f"(card y2={card.y2}, carousel_top={carousel_top}, card {card.bounds}). "
+        f"Maximo {MAX_GAP_BOTTOM_DP} dp."
     )

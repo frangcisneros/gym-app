@@ -33,11 +33,20 @@ if ($deviceLines.Count -eq 0) {
 # 3) E2E real. Un caso rojo corta la publicación.
 $apk = "app\build\outputs\apk\prod\debug\app-prod-debug.apk"
 if (-not (Test-Path $apk)) { throw "No se generó ${apk}: el gate no puede correr E2E." }
+# Un gate sin casos no es un gate: no puede publicarse sin E2E real.
+$caseFiles = @(Get-ChildItem "tools/e2e/cases/issue*.py" -File -ErrorAction SilentlyContinue)
+if ($caseFiles.Count -eq 0) { throw "No hay casos E2E en tools/e2e/cases: no se publica sin casos." }
 # --fresh limpia la app antes del flow base: el gate no puede depender del estado del emulador.
 $e2eOut = & python tools/e2e/adb_e2e_verify.py --fresh --cases --flow workout --apk $apk 2>&1 | Tee-Object -Variable e2eTranscript
 if ($LASTEXITCODE -ne 0) {
     $e2eTranscript | ForEach-Object { Write-Host $_ }
     throw "E2E rojo: no se publica."
+}
+# Todos los casos descubiertos tienen que haber pasado: un caso salteado no puede dar verde.
+$passCount = @($e2eTranscript | Select-String -Pattern '^\[PASS\] Case ').Count
+if ($passCount -ne $caseFiles.Count) {
+    $e2eTranscript | ForEach-Object { Write-Host $_ }
+    throw "E2E reporto $passCount de $($caseFiles.Count) casos: no se publica."
 }
 
 Write-Host "[GATE] OK unit + build + E2E"

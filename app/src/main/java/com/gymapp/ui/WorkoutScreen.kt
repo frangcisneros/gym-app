@@ -513,8 +513,7 @@ private fun ActiveWorkoutView(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center
+                        .weight(1f)
                 ) {
                 FocusedExerciseCard(
                     lang = lang,
@@ -689,7 +688,7 @@ private fun ActiveWorkoutView(
                         viewModel.dissolveSuperset(groupId, saveToRoutine = state.activeWorkout?.routineId != null)
                     },
                     onRequestDrop = { dropTarget = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxSize(),
                     editing = keyboardOpen,
                     onEditingChanged = { editingField = it }
                 )
@@ -1092,7 +1091,6 @@ private fun FocusedExerciseCard(
             val lean = editing && compact
             val padH = if (compact) 8.dp else 12.dp
             val padV = if (lean) 4.dp else if (compact) 6.dp else 10.dp
-            val gap = if (lean) 3.dp else if (compact) 4.dp else 10.dp
             val iconBtn = when {
                 lean -> 30.dp
                 compact -> 34.dp
@@ -1107,8 +1105,8 @@ private fun FocusedExerciseCard(
             val navSize = if (lean) 34.dp else if (compact) 38.dp else 56.dp
             val pillHeight = if (lean) 32.dp else if (compact) 36.dp else 50.dp
             val restingNow = restRemaining > 0
-            // La card mide su contenido (sin scroll) y el Box externo la centra.
-            Column(modifier = Modifier.fillMaxWidth()) {
+            // La card llena el slot entre header y carrusel (sin scroll) y reparte el alto entre sus filas.
+            Column(modifier = Modifier.fillMaxSize()) {
             if (isSuperset && supersetGroupId != null) {
                 Row(
                     modifier = Modifier
@@ -1158,18 +1156,12 @@ private fun FocusedExerciseCard(
                 }
             }
             Column(
-                modifier = if (restingNow) {
-                    // El panel de descanso sigue llenando el alto disponible.
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = padH, vertical = padV)
-                } else {
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = padH, vertical = padV)
-                },
-                verticalArrangement = if (restingNow) Arrangement.SpaceEvenly else Arrangement.spacedBy(gap)
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = padH, vertical = padV),
+                // El alto sobrante se reparte entre filas: sin bloque vacío arriba ni abajo.
+                verticalArrangement = if (restingNow) Arrangement.SpaceEvenly else Arrangement.SpaceBetween
             ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

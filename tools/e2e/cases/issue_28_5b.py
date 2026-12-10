@@ -151,6 +151,8 @@ def _start_routine(driver) -> None:
         driver.wait_for(PRE_WORKOUT, timeout_s=4.0)
         driver.tap_text(PRE_WORKOUT_SKIP, scroll_if_needed=False)
     except AssertionError:
+        # Opcional a propósito: el sheet "antes de arrancar" no aparece cuando la rutina
+        # no tiene calentamientos pendientes. La sesión se valida con complete_set_btn abajo.
         pass
     # "volumen|kg|series" también aparece en HOME: esperar un control exclusivo de sesión.
     driver.wait_for(SELECTORS["complete_set_btn"], timeout_s=12.0)
@@ -212,7 +214,8 @@ def _add_exercise(driver, pattern: str) -> None:
     options = [n for n in hierarchy.find_nodes(pattern) if not n.editable]
     assert options, f"No apareció el ejercicio {pattern!r} en el selector"
     driver.tap_node(hierarchy, max(options, key=lambda n: n.cy))
-    driver.wait_for(SELECTORS["live_volume_bar"])
+    # Control exclusivo de la sesión: "volumen|kg|series" también existe en HOME.
+    driver.wait_for(SELECTORS["complete_set_btn"], timeout_s=12.0)
 
 
 def _focus_exercise(driver, pattern: str) -> None:
@@ -269,6 +272,8 @@ def flow_issue_28_5b(driver) -> None:
             driver.wait_for(SELECTORS["skip_rest_btn"], timeout_s=5.0)
             driver.tap_text(SELECTORS["skip_rest_btn"], scroll_if_needed=False)
         except AssertionError:
+            # Opcional: sin descanso la app puede auto-avanzar. El objetivo del caso es el
+            # input vacío del set siguiente, que se valida (o se navega) justo después.
             pass
 
         # Si no hubo auto-avance, mover manualmente a la serie siguiente.

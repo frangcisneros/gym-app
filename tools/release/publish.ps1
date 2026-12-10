@@ -9,7 +9,7 @@ if (git status --porcelain) { throw "Hay cambios sin commitear: la release tiene
 
 # Sin gate verde (unitarios + build debug + E2E) no hay release.
 & "$PSScriptRoot\gate.ps1"
-if (-not $?) { throw "El gate de publicación no pasó: no se publica." }
+if ($LASTEXITCODE -ne 0 -or -not $?) { throw "El gate de publicacion no paso: no se publica." }
 
 # El gate ya corrió los unitarios; acá sólo falta el APK de release.
 .\gradlew.bat :app:assembleProdRelease

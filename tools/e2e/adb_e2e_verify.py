@@ -467,7 +467,13 @@ class AdbClient:
             raise RuntimeError(f"Failed to launch {MAIN_ACTIVITY}: {launch.stdout}")
 
     def check_logcat_crashes(self) -> None:
+        # Un adb caido NO puede terminar como PASS: sin logcat no hay veredicto.
         proc = self._run(["logcat", "-d", "-s", "AndroidRuntime:E"], check=False)
+        if proc.returncode != 0:
+            raise RuntimeError(
+                "No se pudo leer logcat (adb/device caído): "
+                + ((proc.stderr or proc.stdout or "").strip())
+            )
         if "FATAL EXCEPTION" in proc.stdout and PACKAGE_ID in proc.stdout:
             raise AssertionError(f"Fatal AndroidRuntime exception for {PACKAGE_ID}:\n{proc.stdout[-1500:]}")
 
@@ -1438,10 +1444,13 @@ def discover_cases(cases_dir: Path = CASES_DIR) -> list[tuple[str, Callable[[UiD
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             fn = getattr(module, func_name, None)
-            if callable(fn):
-                cases.append((stem, fn))
+            if not callable(fn):
+                raise RuntimeError(f"{path} no expone {func_name}(driver)")
+            cases.append((stem, fn))
         except Exception as exc:
-            print(f"[WARN] Case {stem} skipped: {exc}", file=sys.stderr)
+            # Un caso que no carga es un fallo del gate, no un motivo para saltearlo:
+            # saltearlo reportaria PASS sin haber verificado nada.
+            raise RuntimeError(f"No se pudo cargar el caso {stem}: {exc}") from exc
     return cases
 
 
@@ -1640,6 +1649,12 @@ def main() -> int:
     parser.add_argument("--artifacts-dir", type=Path, default=Path("tools/e2e/artifacts"), help="Failure dump directory")
     parser.add_argument("--disable-animations", action="store_true", help="Temporarily set animator_duration_scale 0")
     parser.add_argument("--cases", action="store_true", help="Run discovered tools/e2e/cases/issue*.py flows after base flows")
+    parser.add_argument(
+        "--case",
+        action="append",
+        metavar="NAME",
+        help="Run only this case (repeatable), e.g. --case issue_35_card. Implica --cases.",
+    )
     parser.add_argument("--dry-run", "--self-test", dest="self_test", action="store_true", help="Run offline mock XML self-tests")
     args = parser.parse_args()
 
@@ -1679,8 +1694,13 @@ def main() -> int:
                 fn()
                 print(f"[PASS] Flow {name}")
 
-        if args.cases:
+        if args.cases or args.case:
             cases = discover_cases()
+            if args.case:
+                missing = sorted(set(args.case) - {name for name, _ in cases})
+                if missing:
+                    raise RuntimeError(f"Casos no encontrados: {missing}; disponibles: {[n for n, _ in cases]}")
+                cases = [(name, fn) for name, fn in cases if name in set(args.case)]
             if not cases:
                 print("[CASES] No issueNN.py cases found; nothing to run.")
             for case_name, case_fn in cases:
