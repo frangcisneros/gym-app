@@ -100,6 +100,25 @@ SELECTORS: dict[str, str] = {
 }
 
 
+# Topes de dumps por caso/flow (medidos 2026-12-10 con uiautomator ~2.3 s).
+# Un caso que se dispara en lecturas es una regresion del harness, no lentitud aceptada.
+MAX_CASE_DUMPS = {
+    "issue_26_29": 12,
+    "issue_27": 14,
+    "issue_28_5b": 100,
+    "issue_30_32": 90,
+    "issue_31": 120,
+    "issue_33": 120,
+    "issue_34": 120,
+    "issue_35_card": 20,
+    "issue_35_warmup": 60,
+    "issue_home_19": 14,
+    "issue_rest_alarm": 60,
+}
+DEFAULT_CASE_DUMPS_CAP = 120
+MAX_FLOW_DUMPS = {"workout": 65}
+
+
 class DeviceGuardError(RuntimeError):
     """Raised when ADB transport or target device is missing or unauthorized (exit 2)."""
 
@@ -1671,13 +1690,18 @@ def main() -> int:
     parser.add_argument("--fresh", action="store_true", help="Run `pm clear com.gymapp` before starting")
     parser.add_argument(
         "--flow",
-        choices=("all", "onboarding", "panel", "exercises", "builder", "workout", "adaptive"),
+        choices=("none", "all", "onboarding", "panel", "exercises", "builder", "workout", "adaptive"),
         default="all",
         help="Flow subset to run",
     )
     parser.add_argument("--artifacts-dir", type=Path, default=Path("tools/e2e/artifacts"), help="Failure dump directory")
     parser.add_argument("--disable-animations", action="store_true", help="Temporarily set animator_duration_scale 0")
     parser.add_argument("--cases", action="store_true", help="Run discovered tools/e2e/cases/issue*.py flows after base flows")
+    parser.add_argument(
+        "--shard",
+        metavar="INDEX/TOTAL",
+        help="Run only cases with index % TOTAL == INDEX (0-based, sorted by filename), e.g. 1/3.",
+    )
     parser.add_argument(
         "--case",
         action="append",
@@ -1727,11 +1751,29 @@ def main() -> int:
             if args.flow in ("all", name):
                 current_step = name
                 print(f"[FLOW] Running {name}...")
+                dumps_before = driver.dump_count
                 fn()
-                print(f"[PASS] Flow {name}")
+                flow_dumps = driver.dump_count - dumps_before
+                flow_cap = MAX_FLOW_DUMPS.get(name)
+                if flow_cap is not None and flow_dumps > flow_cap:
+                    raise AssertionError(
+                        f"Flow {name}: {flow_dumps} dumps > tope {flow_cap} (regresion de lecturas)"
+                    )
+                print(f"[PASS] Flow {name} ({flow_dumps} dumps)")
 
         if args.cases or args.case:
             cases = discover_cases()
+            if args.shard:
+                try:
+                    shard_index, shard_total = (int(part) for part in args.shard.split("/"))
+                except ValueError as exc:
+                    raise RuntimeError(f"--shard invalido {args.shard!r}; usa INDEX/TOTAL") from exc
+                if shard_total <= 0 or not 0 <= shard_index < shard_total:
+                    raise RuntimeError(f"--shard fuera de rango: {args.shard!r}")
+                cases = [
+                    (name, fn) for index, (name, fn) in enumerate(cases) if index % shard_total == shard_index
+                ]
+                print(f"[SHARD] {shard_index}/{shard_total}: {[name for name, _ in cases]}")
             if args.case:
                 missing = sorted(set(args.case) - {name for name, _ in cases})
                 if missing:
@@ -1742,8 +1784,15 @@ def main() -> int:
             for case_name, case_fn in cases:
                 current_step = f"case:{case_name}"
                 print(f"[CASE] Running {case_name}...")
+                dumps_before = driver.dump_count
                 case_fn(driver)
-                print(f"[PASS] Case {case_name}")
+                case_dumps = driver.dump_count - dumps_before
+                case_cap = MAX_CASE_DUMPS.get(case_name, DEFAULT_CASE_DUMPS_CAP)
+                if case_dumps > case_cap:
+                    raise AssertionError(
+                        f"Case {case_name}: {case_dumps} dumps > tope {case_cap} (regresion de lecturas)"
+                    )
+                print(f"[PASS] Case {case_name} ({case_dumps} dumps)")
 
         adb.check_logcat_crashes()
         print(f"[E2E] uiautomator dumps: {driver.dump_count} (cada uno ~2 s)")

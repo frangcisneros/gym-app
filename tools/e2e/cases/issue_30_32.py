@@ -81,14 +81,15 @@ def _finish_and_home(driver) -> None:
     if hierarchy.find_nodes(SELECTORS["save_btn"]):
         driver.tap_text(SELECTORS["save_btn"], scroll_if_needed=False)
     driver.wait_for(SELECTORS["session_summary"], timeout_s=10.0)
+    # El selector generico session_summary ("series") tambien matchea el header de Home:
+    # para decidir si quedo el resumen abierto usar solo el titulo/seccion del resumen.
+    summary_title = r"resumen\s+de\s+sesi[oó]n|volumen\s+(total|por\s+m[uú]sculo)"
     deadline = time.monotonic() + 30.0
     while time.monotonic() < deadline:
         hierarchy = driver.dump_hierarchy()
-        # El dump incluye ventanas de fondo: con el resumen/diálogo abierto, el hero puede
-        # aparecer igual. Sólo se considera Home si no queda ningún overlay encima.
-        if hierarchy.find_nodes(SELECTORS["hero_today_routine"]) and not hierarchy.find_nodes(
-            SELECTORS["session_summary"]
-        ) and not hierarchy.find_nodes(SELECTORS["close_btn"]):
+        summary_open = bool(hierarchy.find_nodes(summary_title))
+        # El dump incluye ventanas de fondo: si el resumen sigue abierto, el hero existe atras.
+        if hierarchy.find_nodes(SELECTORS["hero_today_routine"]) and not summary_open:
             return
         if hierarchy.find_nodes(r"c[oó]mo\s+cargabas|cargabas\s+tus\s+pesos"):
             apply_nodes = hierarchy.find_nodes(r"^aplicar$")
@@ -100,10 +101,11 @@ def _finish_and_home(driver) -> None:
             if once:
                 driver.tap_node(hierarchy, once[0])
                 continue
-        close_nodes = hierarchy.find_nodes(SELECTORS["close_btn"])
-        if close_nodes:
-            driver.tap_node(hierarchy, close_nodes[0])
-            continue
+        if summary_open:
+            close_nodes = hierarchy.find_nodes(SELECTORS["close_btn"])
+            if close_nodes:
+                driver.tap_node(hierarchy, close_nodes[0])
+                continue
         # Nunca Back a ciegas: puede salir a la launcher. El hero puede tardar en recomponer.
         time.sleep(0.4)
     raise AssertionError("El resumen de fin de sesión no volvió a Home en 30 s")

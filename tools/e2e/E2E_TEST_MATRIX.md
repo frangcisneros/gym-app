@@ -426,3 +426,5 @@ Aclaración: `issue_home_19` (antes `issue_19_home`) corre después de los casos
 | `gate.ps1 -SkipE2E` | imprime warning explícito (publish nunca lo usa) |
 
 Publicación 0.3.9: gate OK (unit + build debug + E2E), 11/11 casos PASS (el gate valida `passCount == 11`), wall 1343 s.
+
+Desde 2026-12-10 el gate imprime los dumps por caso (con topes en `adb_e2e_verify.py`) y corre 3 shards cuando hay 3 dispositivos; con 1 cae al modo secuencial. El wall de 3 shards no se midió en esta máquina (los clones `-read-only` del mismo AVD no arrancaron); ver `docs/PROYECTO.md` §19.

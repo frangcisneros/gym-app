@@ -786,3 +786,35 @@ Publicación real 0.3.9: gate OK (unit + build debug + E2E), 11/11 casos PASS (e
 - La verificación negativa de #19 falla en el reset (Home muestra el prompt de sesión salteada), no en la lista FORBIDDEN: cubre el bug pero no ejercita esos patrones.
 - El gate depende de un emulador sano: un SystemUI en ANR al boot puede hacer fallar el reset (se agregó espera de boot; si pasa, reintentar).
 - El emulador quedó con la release instalada: el próximo E2E debe desinstalar antes de instalar el APK debug (firmas distintas).
+
+---
+
+## 19. Iteración 2026-12-10 (E2E: costo por lectura y aceleración)
+
+### Pedido
+Francisco: "al final mejoraste el e2e para que sea mucho mas rapido? hacelo" y después "no, mejoralo ahora, retrasemos la nueva version".
+
+### Costo por lectura
+- `uiautomator dump` tarda 2.30-2.41 s con `--compressed`; el `time` del dispositivo da 2.32 s con 0.17 s de CPU: ~2.15 s son espera (arranque del proceso + conexión de accesibilidad), no disco.
+- El `cat` posterior cuesta 0.05-0.08 s; `exec-out uiautomator dump /dev/tty` entrega el XML directo en 2.31 s (ahorra el cat, no la espera).
+- Animaciones en 0 (`window/transition/animator_scale`) no cambian el tiempo (2.43 s); `--compressed` contra normal tampoco (2.49 s).
+- Lector persistente: el `uiautomator runtest` viejo no corre en API 35 (`NoClassDefFoundError android.test.RepetitiveTest`). La ruta AndroidX (APK de test con socket + `UiDevice.dumpWindowHierarchy`) estima 2-4 h de trabajo y 0.5-1.2 s por lectura al evitar el arranque y la conexión; no se implementó.
+
+### Lecturas por caso
+- Contadores en el harness (`[PASS] Case ... (N dumps)`). Medidos: flow workout 53; `issue_26_29` 8; `issue_27` 9; `issue_28_5b` 83 (resetea y siembra historial); `issue_35_card` 13; `issue_35_warmup` 46; `issue_home_19` 9.
+- Topes duros `MAX_CASE_DUMPS`/`MAX_FLOW_DUMPS` (medido + margen): un caso que se dispara falla con "regresion de lecturas".
+- `issue_28_5b` ahora resetea al inicio: dependía del carrusel/orden que dejaba `issue_27`.
+
+### Paralelismo
+- `gate.ps1` corre 3 shards cuando ve 3 dispositivos (`--case` por grupo, flow base en el primero) y exige 11/11; con menos cae al modo secuencial.
+- En esta máquina los clones `-read-only` del mismo AVD no arrancaron (8+ min sin adb). Para 3 en paralelo hacen falta AVDs separados; el userdata del `medium_phone` pesa 7,8 GB, así que clonarlo es caro. El wall de 3 shards no se pudo medir: queda pendiente de infraestructura.
+- Secuencial medido antes: gate 1343 s (11/11, release 0.3.9). Con los cambios de test actuales el gate secuencial falla en `issue_30_32` (ver pendientes); el wall parcial fue 530 s hasta ese caso.
+
+### Estimaciones
+- Migrar los 11 casos a `connectedAndroidTest` + `ComposeTestRule`: 3-5 días de trabajo; el gate bajaría a ~3-5 min (sin Accessibility por check). No se arrancó.
+- Lector persistente AndroidX: 2-4 h; ~2x por lectura.
+
+### Estado
+- La ronda de botones altos / 0.3.10 quedó parkeada en `wip/botones-card` (05567d2, pusheada): filas dinámicas con weights, 48 dp, capturas y caso E2E medido; falta el gate completo y publicar.
+- `issue_30_32` (test, post-release): el resumen de sesión ("Resumen de sesión"/"Volumen total") no cierra con el botón Cerrar en el AVD read-only; el assert "no volvió a Home" lo detecta y bloquea el 11/11. Próximo paso: reproducir en un AVD rw e instrumentar el cierre.
+- #20 abierto, #21 sin tocar.
