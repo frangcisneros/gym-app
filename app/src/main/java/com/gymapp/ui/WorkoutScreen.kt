@@ -85,6 +85,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,6 +109,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -951,7 +953,6 @@ private fun ActiveWorkoutView(
 }
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
 private fun FocusedExerciseCard(
     lang: AppLanguage,
     exercise: ExerciseEntity?,
@@ -1087,511 +1088,732 @@ private fun FocusedExerciseCard(
         BoxWithConstraints {
             // Alturas chicas o tipografía agrandada: modo compacto, sin scroll y con todo tapeable.
             val compact = maxHeight < 560.dp || LocalDensity.current.fontScale >= 1.25f
-            // lean: teclado abierto + card compacta. Oculta lo opcional para que el campo entre.
+            // lean: teclado abierto + card compacta. Se ocultan las filas opcionales.
             val lean = editing && compact
             val padH = if (compact) 8.dp else 12.dp
             val padV = if (lean) 4.dp else if (compact) 6.dp else 10.dp
-            val iconBtn = when {
-                lean -> 30.dp
-                compact -> 34.dp
-                else -> 42.dp
-            }
-            val iconSize = if (lean) 16.dp else if (compact) 18.dp else 22.dp
-            val thumb = when {
-                lean -> 36.dp
-                compact -> 44.dp
-                else -> 58.dp
-            }
-            val navSize = if (lean) 34.dp else if (compact) 38.dp else 56.dp
-            val pillHeight = if (lean) 32.dp else if (compact) 36.dp else 50.dp
+            val iconSize = if (compact) 18.dp else 22.dp
             val restingNow = restRemaining > 0
             // La card llena el slot entre header y carrusel (sin scroll) y reparte el alto entre sus filas.
             Column(modifier = Modifier.fillMaxSize()) {
-            if (isSuperset && supersetGroupId != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(GymColors.SupersetViolet.copy(alpha = 0.16f))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = if (isEs) "SUPERSERIE • ${supersetRestSeconds}s" else "SUPERSET • ${supersetRestSeconds}s",
-                        color = GymColors.SupersetViolet,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    LazyRow(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                if (isSuperset && supersetGroupId != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(GymColors.SupersetViolet.copy(alpha = 0.16f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(supersetPartnerIds) { pid ->
-                            val selected = pid == exerciseId
-                            Surface(
-                                onClick = { if (!selected) onFocusSupersetPartner(pid) },
-                                color = if (selected) GymColors.SupersetViolet else GymColors.SurfaceVariant,
-                                shape = RoundedCornerShape(6.dp)
+                        Text(
+                            text = if (isEs) "SUPERSERIE • ${supersetRestSeconds}s" else "SUPERSET • ${supersetRestSeconds}s",
+                            color = GymColors.SupersetViolet,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        LazyRow(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(supersetPartnerIds) { pid ->
+                                val selected = pid == exerciseId
+                                Surface(
+                                    onClick = { if (!selected) onFocusSupersetPartner(pid) },
+                                    color = if (selected) GymColors.SupersetViolet else GymColors.SurfaceVariant,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        text = exerciseMap[pid]?.displayName(lang) ?: "#$pid",
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (selected) Color.White else GymColors.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = if (isEs) "Separar superserie" else "Split superset",
+                            tint = GymColors.SupersetViolet,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clickable { onDissolveSuperset(supersetGroupId) }
+                        )
+                    }
+                }
+                if (restingNow) {
+                    // Descanso: ocupa todo el alto de la card (sin lista de filas).
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = padH, vertical = padV),
+                        verticalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        RestPanel(
+                            restRemaining = restRemaining,
+                            isEs = isEs,
+                            compact = compact,
+                            onAdjustRest = onAdjustRest,
+                            onSkipRest = onSkipRest
+                        )
+                    }
+                } else {
+                    // Filas declaradas desde el estado: agregar/quitar una reacomoda el reparto solo.
+                    // weight = proporción del alto; priority = orden de descarte cuando falta alto.
+                    val rows = mutableListOf<CardRowSpec>()
+                    // touchable salvo con teclado abierto: los icon buttons del título exigen 48 dp.
+                    rows += CardRowSpec("title", 1.2f, touchable = !lean, priority = 0) {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight()
+                        ) {
+                            val thumbSize = minOf(maxHeight, if (compact) 44.dp else 58.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = exerciseMap[pid]?.displayName(lang) ?: "#$pid",
-                                    fontSize = 10.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) Color.White else GymColors.TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    text = exercise?.displayName(lang) ?: "#$exerciseId",
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onOpenDetail() },
+                                    color = GymColors.Primary,
+                                    style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = if (compact) 1 else 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                // Con el teclado abierto sólo queda el nombre: la card no puede scrollear.
+                                if (!lean) {
+                                    if (restRemaining <= 0) {
+                                        IconButton(onClick = onStartRest) {
+                                            Icon(
+                                                Icons.Default.Timer,
+                                                contentDescription = if (isEs) "Iniciar descanso" else "Start rest",
+                                                tint = GymColors.TextSecondary,
+                                                modifier = Modifier.size(iconSize)
+                                            )
+                                        }
+                                    }
+                                    IconButton(onClick = onOpenAlternative) {
+                                        Icon(
+                                            Icons.Default.SwapHoriz,
+                                            contentDescription = if (isEs) "Alternativa" else "Alternative",
+                                            tint = GymColors.TextSecondary,
+                                            modifier = Modifier.size(iconSize)
+                                        )
+                                    }
+                                    IconButton(onClick = onOpenPlateCalc) {
+                                        Icon(
+                                            Icons.Default.Calculate,
+                                            contentDescription = "Discos",
+                                            tint = GymColors.TextSecondary,
+                                            modifier = Modifier.size(iconSize)
+                                        )
+                                    }
+                                    ExerciseGifThumb(gifAsset = exercise?.gifAsset ?: "", size = thumbSize)
+                                }
+                            }
+                        }
+                    }
+
+                    if (!lean && comparison != null && comparison.hasWarning) {
+                        rows += CardRowSpec("comparison", 0.75f, touchable = false, priority = 2) {
+                            ExerciseComparisonBanner(
+                                comparison = comparison,
+                                exerciseMap = exerciseMap,
+                                isEs = isEs,
+                                compact = compact,
+                                modifier = Modifier.fillMaxHeight()
+                            )
+                        }
+                    }
+
+                    if (exerciseFinished) {
+                        rows += CardRowSpec("finished", 0.7f, touchable = false, priority = 2) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(GymColors.CompletedGreen.copy(alpha = 0.18f))
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = GymColors.CompletedGreen,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (isEs) "Ejercicio terminado" else "Exercise finished",
+                                    color = GymColors.CompletedGreen,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
                     }
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = if (isEs) "Separar superserie" else "Split superset",
-                        tint = GymColors.SupersetViolet,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clickable { onDissolveSuperset(supersetGroupId) }
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = padH, vertical = padV),
-                // El alto sobrante se reparte entre filas: sin bloque vacío arriba ni abajo.
-                verticalArrangement = if (restingNow) Arrangement.SpaceEvenly else Arrangement.SpaceBetween
-            ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = exercise?.displayName(lang) ?: "#$exerciseId",
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { onOpenDetail() },
-                    color = GymColors.Primary,
-                    style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    maxLines = if (compact) 1 else 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (restRemaining <= 0) {
-                    IconButton(onClick = onStartRest, modifier = Modifier.size(iconBtn)) {
-                        Icon(
-                            Icons.Default.Timer,
-                            contentDescription = if (isEs) "Iniciar descanso" else "Start rest",
-                            tint = GymColors.TextSecondary,
-                            modifier = Modifier.size(iconSize)
-                        )
-                    }
-                }
-                IconButton(onClick = onOpenAlternative, modifier = Modifier.size(iconBtn)) {
-                    Icon(
-                        Icons.Default.SwapHoriz,
-                        contentDescription = if (isEs) "Alternativa" else "Alternative",
-                        tint = GymColors.TextSecondary,
-                        modifier = Modifier.size(iconSize)
-                    )
-                }
-                IconButton(onClick = onOpenPlateCalc, modifier = Modifier.size(iconBtn)) {
-                    Icon(
-                        Icons.Default.Calculate,
-                        contentDescription = "Discos",
-                        tint = GymColors.TextSecondary,
-                        modifier = Modifier.size(iconSize)
-                    )
-                }
-                ExerciseGifThumb(gifAsset = exercise?.gifAsset ?: "", size = thumb)
-            }
 
-            if (restRemaining > 0) {
-                RestPanel(
-                    restRemaining = restRemaining,
-                    isEs = isEs,
-                    compact = compact,
-                    onAdjustRest = onAdjustRest,
-                    onSkipRest = onSkipRest
-                )
-            } else {
-            if (!lean) {
-                ExerciseComparisonBanner(
-                    comparison = comparison,
-                    exerciseMap = exerciseMap,
-                    isEs = isEs,
-                    compact = compact
-                )
-            }
-
-            if (exerciseFinished) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(GymColors.CompletedGreen.copy(alpha = 0.18f))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.Check,
-                        contentDescription = null,
-                        tint = GymColors.CompletedGreen,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isEs) "Ejercicio terminado" else "Exercise finished",
-                        color = GymColors.CompletedGreen,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            if (!lean && suggestion != null && (suggestionDisplayWeight ?: 0.0) > 0.0 && !suggestionHidden &&
-                currentSet?.isWorkingSet() == true && !currentSet.isCompleted
-            ) {
-                SuggestionBanner(
-                    suggestion = suggestion,
-                    displayWeightKg = suggestionDisplayWeight ?: 0.0,
-                    isEs = isEs,
-                    compact = compact,
-                    onApply = {
-                        val target = currentSet
-                        val shown = suggestionDisplayWeight ?: 0.0
-                        if (target != null) {
-                            val totalKg = WorkoutMath.toTotalKg(shown, activeVariant, barWeightKg, cablePlateKg)
-                            kgText = WorkoutMath.formatWeight(shown)
-                            repsText = suggestion.repsMin.toString()
-                            onUpdateSet(
-                                target.copy(
-                                    weightKg = totalKg,
-                                    reps = suggestion.repsMin,
-                                    rir = suggestion.rirTarget,
-                                    reachedFailure = false
-                                )
+                    if (!lean && suggestion != null && (suggestionDisplayWeight ?: 0.0) > 0.0 && !suggestionHidden &&
+                        currentSet?.isWorkingSet() == true && !currentSet.isCompleted
+                    ) {
+                        rows += CardRowSpec("suggestion", 0.85f, touchable = true, priority = 2) {
+                            SuggestionBanner(
+                                suggestion = suggestion,
+                                displayWeightKg = suggestionDisplayWeight ?: 0.0,
+                                isEs = isEs,
+                                compact = compact,
+                                modifier = Modifier.fillMaxHeight(),
+                                onApply = {
+                                    val target = currentSet
+                                    val shown = suggestionDisplayWeight ?: 0.0
+                                    if (target != null) {
+                                        val totalKg = WorkoutMath.toTotalKg(shown, activeVariant, barWeightKg, cablePlateKg)
+                                        kgText = WorkoutMath.formatWeight(shown)
+                                        repsText = suggestion.repsMin.toString()
+                                        onUpdateSet(
+                                            target.copy(
+                                                weightKg = totalKg,
+                                                reps = suggestion.repsMin,
+                                                rir = suggestion.rirTarget,
+                                                reachedFailure = false
+                                            )
+                                        )
+                                    }
+                                },
+                                onDismiss = { suggestionHidden = true }
                             )
                         }
-                    },
-                    onDismiss = { suggestionHidden = true }
-                )
-            }
+                    }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                previousSet?.let { prev ->
-                    NavPill(
-                        label = WorkoutMath.setPositionLabel(prev, sets, isEs, includeTotal = false),
-                        left = true,
-                        isEs = isEs,
-                        compact = compact,
-                        modifier = Modifier.weight(1f),
-                        onClick = onPreviousSet
-                    )
-                }
-                // Etiqueta estática: sin fondo de pastilla para que no parezca un botón.
-                Box(
-                    modifier = Modifier
-                        .weight(1.25f)
-                        .height(navSize),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = positionLabel,
-                        color = if (setType == SetType.WORKING) GymColors.TextPrimary else GymColors.WarmupAmber,
-                        fontSize = if (compact) 10.sp else 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-                nextSet?.let { next ->
-                    NavPill(
-                        label = WorkoutMath.setPositionLabel(next, sets, isEs, includeTotal = false),
-                        left = false,
-                        isEs = isEs,
-                        compact = compact,
-                        modifier = Modifier.weight(1f),
-                        onClick = onNextSet
-                    )
-                }
+                    // Navegación de series: último recurso de descarte (priority 4), sólo con teclado.
+                    rows += CardRowSpec("nav", 1f, touchable = true, priority = 4) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            previousSet?.let { prev ->
+                                NavPill(
+                                    label = WorkoutMath.setPositionLabel(prev, sets, isEs, includeTotal = false),
+                                    left = true,
+                                    isEs = isEs,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    onClick = onPreviousSet
+                                )
+                            }
+                            // Etiqueta estática: sin fondo de pastilla para que no parezca un botón.
+                            Box(
+                                modifier = Modifier
+                                    .weight(1.25f)
+                                    .fillMaxHeight(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = positionLabel,
+                                    color = if (setType == SetType.WORKING) GymColors.TextPrimary else GymColors.WarmupAmber,
+                                    fontSize = if (compact) 10.sp else 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                            nextSet?.let { next ->
+                                NavPill(
+                                    label = WorkoutMath.setPositionLabel(next, sets, isEs, includeTotal = false),
+                                    left = false,
+                                    isEs = isEs,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    onClick = onNextSet
+                                )
+                            }
 
-                if (logWarmupSets) {
-                    WarmupPill(
-                        active = warmupMode,
-                        isEs = isEs,
-                        compact = compact,
-                        onClick = onToggleWarmupMode
-                    )
+                            if (logWarmupSets) {
+                                WarmupPill(
+                                    active = warmupMode,
+                                    isEs = isEs,
+                                    compact = compact,
+                                    modifier = Modifier
+                                        .weight(0.9f)
+                                        .fillMaxHeight(),
+                                    onClick = onToggleWarmupMode
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        if (exerciseFinished || currentSet?.isCompleted == true) GymColors.CompletedGreen else GymColors.SurfaceVariant
+                                    )
+                                    .clickable { currentSet?.let(onToggleCompleted) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Check,
+                                    contentDescription = if (isEs) "Completar serie" else "Complete set",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(if (compact) 20.dp else 26.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1.25f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(50))
+                                    .background(GymColors.SurfaceVariant)
+                                    .clickable { onCompleteAndAddSet() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Add,
+                                        contentDescription = null,
+                                        tint = GymColors.Primary,
+                                        modifier = Modifier.size(if (compact) 13.dp else 16.dp)
+                                    )
+                                    Icon(
+                                        Icons.Default.Check,
+                                        contentDescription = if (isEs) "Completar y agregar serie" else "Complete and add set",
+                                        tint = GymColors.Primary,
+                                        modifier = Modifier.size(if (compact) 15.dp else 18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (logWarmupSets && !compact && pendingWarmups && pendingWorking) {
+                        rows += CardRowSpec("pendingWarmups", 0.85f, touchable = true, priority = 2) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(GymColors.WarmupAmber.copy(alpha = 0.12f))
+                                    .padding(start = 10.dp, end = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.Whatshot,
+                                    contentDescription = null,
+                                    tint = GymColors.WarmupAmber,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (isEs) "Calentamientos pendientes" else "Pending warmups",
+                                    color = GymColors.WarmupAmber,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = onSkipWarmups,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        text = if (isEs) "Saltear" else "Skip",
+                                        color = GymColors.WarmupAmber,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!lean && availableVariants.size > 1) {
+                        rows += CardRowSpec("variants", 1f, touchable = true, priority = 3) {
+                            // Row con pesos y no LazyRow: cualquier scroller >= 46 dp dentro de la card
+                            // lo toma el E2E de #26 como scroll vertical. Las variantes son 3 como máximo.
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                availableVariants.forEach { variant ->
+                                    FilterChip(
+                                        selected = activeVariant == variant,
+                                        onClick = { onSelectLoadMode(variant) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight(),
+                                        label = {
+                                            Text(
+                                                text = variant.label(lang),
+                                                fontSize = if (compact) 9.sp else 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    rows += CardRowSpec("values", 2.6f, touchable = true, priority = 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            BigNumberPill(
+                                label = activeVariant?.let {
+                                    if (it == LoadVariant.CABLE_PLATES || it == LoadVariant.MACHINE_STACK) {
+                                        if (isEs) "PLAQUITAS" else "PLATES"
+                                    } else if (isEs) "PESO" else "WEIGHT"
+                                } ?: (if (isEs) "PESO" else "WEIGHT"),
+                                value = kgText,
+                                placeholder = if (activeVariant == LoadVariant.CABLE_PLATES || activeVariant == LoadVariant.MACHINE_STACK) "u" else "kg",
+                                hint = plannedWeightHint ?: previousHint,
+                                keyboardType = KeyboardType.Decimal,
+                                modifier = Modifier.weight(1f),
+                                onEditingChanged = onEditingChanged,
+                                onValueChange = { raw ->
+                                    kgText = raw
+                                    val parsed = raw.replace(',', '.').toDoubleOrNull() ?: 0.0
+                                    val totalKg = WorkoutMath.toTotalKg(parsed, activeVariant, barWeightKg, cablePlateKg)
+                                    currentSet?.let { onUpdateSet(it.copy(weightKg = totalKg)) }
+                                }
+                            )
+                            BigNumberPill(
+                                label = "REPS",
+                                value = repsText,
+                                placeholder = "reps",
+                                hint = plannedRepsHint ?: previousHint,
+                                keyboardType = KeyboardType.Number,
+                                modifier = Modifier.weight(1f),
+                                onEditingChanged = onEditingChanged,
+                                onValueChange = { raw ->
+                                    val digits = raw.filter { it.isDigit() }
+                                    repsText = digits
+                                    currentSet?.let { onUpdateSet(it.copy(reps = digits.toIntOrNull() ?: 0)) }
+                                }
+                            )
+                        }
+                    }
+
+                    if (!compact && currentSet != null && currentSet.weightKg > 0.0 && activeVariant != null &&
+                        activeVariant != LoadVariant.DUMBBELL_TOTAL &&
+                        activeVariant != LoadVariant.CABLE_TOTAL &&
+                        activeVariant != LoadVariant.BARBELL_WITH_BAR &&
+                        activeVariant != LoadVariant.MACHINE_TOTAL
+                    ) {
+                        rows += CardRowSpec("total", 0.35f, touchable = false, priority = 1) {
+                            Text(
+                                text = (if (isEs) "Total efectivo: " else "Effective total: ") + "${WorkoutMath.formatWeight(currentSet.weightKg)} kg",
+                                color = GymColors.TextSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (!compact) {
+                        rows += CardRowSpec("history", 0.4f, touchable = false, priority = 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = (if (isEs) "serie ant " else "prev set ") +
+                                        if (prevInWeight == "-" && prevInReps == "-") "-" else "${prevInWeight}×${prevInReps}",
+                                    color = GymColors.TextSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = (if (isEs) "sesión ant " else "last session ") +
+                                        if (prevSessionWeight == "-" && prevSessionReps == "-") "-" else "${prevSessionWeight}×${prevSessionReps}",
+                                    color = GymColors.TextSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    if (currentSet != null) {
+                        val isSmallIso = exercise != null && !exercise.isCompound() &&
+                            VolumeCalculator.resolvePrimaryMuscles(exercise).any { it.isSmall }
+                        if (!compact && recommendSmallMuscleDrop && isSmallIso && currentSet.isCompleted &&
+                            currentSet.reps in 1..9 && (currentSet.rir == null || currentSet.rir <= 2)
+                        ) {
+                            rows += CardRowSpec("tip", 0.7f, touchable = false, priority = 1) {
+                                Text(
+                                    text = if (isEs) {
+                                        "Tip científico: <10 reps en músculo chico — probá bajar el peso para trabajar 10–20 reps"
+                                    } else {
+                                        "Science tip: <10 reps on small muscle — try lowering weight for 10–20 reps"
+                                    },
+                                    color = GymColors.WarmupAmber,
+                                    fontSize = 11.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        rows += CardRowSpec("extras", 1.1f, touchable = true, priority = 0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ExtraPill(
+                                    text = if (currentSet.reachedFailure) (if (isEs) "Fallo ✓" else "Fail ✓") else (if (isEs) "Fallo" else "Fail"),
+                                    active = currentSet.reachedFailure,
+                                    activeColor = GymColors.DangerRed,
+                                    weightFraction = 1f,
+                                    compact = compact,
+                                    onClick = { onToggleFailure(currentSet) }
+                                )
+                                ExtraPill(
+                                    text = when {
+                                        manualRm != null && autoRm > 0.0 ->
+                                            "RM ${WorkoutMath.formatWeight(manualRm)} · auto ${WorkoutMath.formatWeight(autoRm)}"
+                                        manualRm != null -> "RM ${WorkoutMath.formatWeight(manualRm)} · auto -"
+                                        autoRm > 0.0 -> "RM auto ${WorkoutMath.formatWeight(autoRm)}"
+                                        else -> "RM auto -"
+                                    },
+                                    active = manualRm != null,
+                                    activeColor = GymColors.WarmupAmber,
+                                    weightFraction = 1.35f,
+                                    compact = compact,
+                                    onClick = { onEditRm(currentSet) }
+                                )
+                                if (currentSet.isWorkingSet() && currentSet.weightKg > 0.0) {
+                                    ExtraPill(
+                                        text = "Drop",
+                                        active = false,
+                                        activeColor = GymColors.Primary,
+                                        weightFraction = 0.85f,
+                                        compact = compact,
+                                        onClick = { onRequestDrop(currentSet) }
+                                    )
+                                }
+                                ExtraPill(
+                                    text = if (isEs) "+ Serie" else "+ Set",
+                                    active = false,
+                                    activeColor = GymColors.TextSecondary,
+                                    weightFraction = 0.95f,
+                                    compact = compact,
+                                    onClick = onExtraSet
+                                )
+                                ExtraPill(
+                                    text = if (isEs) "Quitar" else "Remove",
+                                    active = false,
+                                    activeColor = GymColors.TextSecondary,
+                                    weightFraction = 0.85f,
+                                    compact = compact,
+                                    onClick = { onDeleteSet(currentSet.id) }
+                                )
+                            }
+                        }
+                        rows += CardRowSpec("rir", 1.1f, touchable = true, priority = 0) {
+                            RirChipsRow(
+                                current = if (currentSet.reachedFailure) 0 else currentSet.rir,
+                                isEs = isEs,
+                                compact = compact,
+                                onSelect = { rir -> onSetRir(currentSet, rir) }
+                            )
+                        }
+                    }
+
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        val available = (maxHeight - padV * 2).coerceAtLeast(0.dp)
+                        val baseGap = when {
+                            lean -> 6.dp
+                            compact -> 8.dp
+                            else -> 10.dp
+                        }
+                        val plan = planCardRows(rows = rows, available = available, baseGap = baseGap)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = padH, vertical = padV),
+                            verticalArrangement = Arrangement.spacedBy(plan.gap)
+                        ) {
+                            plan.rows.forEach { slot ->
+                                // La key preserva el estado/foco de cada fila cuando el plan
+                                // agrega o quita filas (p. ej. al abrir el teclado).
+                                key(slot.spec.key) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(slot.height),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        slot.spec.content()
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .size(navSize)
-                        .clip(CircleShape)
-                        .background(
-                            if (exerciseFinished || currentSet?.isCompleted == true) GymColors.CompletedGreen else GymColors.SurfaceVariant
-                        )
-                        .clickable { currentSet?.let(onToggleCompleted) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.Check,
-                        contentDescription = if (isEs) "Completar serie" else "Complete set",
-                        tint = Color.White,
-                        modifier = Modifier.size(if (compact) 20.dp else 26.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .height(pillHeight)
-                        .clip(RoundedCornerShape(pillHeight / 2))
-                        .background(GymColors.SurfaceVariant)
-                        .clickable { onCompleteAndAddSet() }
-                        .padding(horizontal = if (compact) 7.dp else 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+                if (exerciseFinished) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            Icons.Default.Add,
-                            contentDescription = null,
-                            tint = GymColors.Primary,
-                            modifier = Modifier.size(if (compact) 13.dp else 16.dp)
-                        )
-                        Icon(
-                            Icons.Default.Check,
-                            contentDescription = if (isEs) "Completar y agregar serie" else "Complete and add set",
-                            tint = GymColors.Primary,
-                            modifier = Modifier.size(if (compact) 15.dp else 18.dp)
-                        )
+                        Button(onClick = onNextExercise, modifier = Modifier.weight(1f)) {
+                            Text(if (isEs) "Siguiente ejercicio" else "Next exercise")
+                        }
+                        OutlinedButton(onClick = onExtraSet) {
+                            Text(if (isEs) "Serie extra" else "Extra set")
+                        }
                     }
-                }
-            }
-
-            if (logWarmupSets && !compact && pendingWarmups && pendingWorking) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(GymColors.WarmupAmber.copy(alpha = 0.12f))
-                        .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.Whatshot,
-                        contentDescription = null,
-                        tint = GymColors.WarmupAmber,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isEs) "Calentamientos pendientes" else "Pending warmups",
-                        color = GymColors.WarmupAmber,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(
-                        onClick = onSkipWarmups,
-                        modifier = if (compact) Modifier.height(24.dp) else Modifier,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        Text(
-                            text = if (isEs) "Saltear" else "Skip",
-                            color = GymColors.WarmupAmber,
-                            fontSize = if (compact) 9.sp else 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
-
-            if (!lean && availableVariants.size > 1) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(availableVariants) { variant ->
-                        FilterChip(
-                            selected = activeVariant == variant,
-                            onClick = { onSelectLoadMode(variant) },
-                            modifier = if (compact) Modifier.height(28.dp) else Modifier,
-                            label = { Text(variant.label(lang), fontSize = if (compact) 9.sp else 11.sp) }
-                        )
-                    }
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                BigNumberPill(
-                    label = activeVariant?.let {
-                        if (it == LoadVariant.CABLE_PLATES || it == LoadVariant.MACHINE_STACK) {
-                            if (isEs) "PLAQUITAS" else "PLATES"
-                        } else if (isEs) "PESO" else "WEIGHT"
-                    } ?: (if (isEs) "PESO" else "WEIGHT"),
-                    value = kgText,
-                    placeholder = if (activeVariant == LoadVariant.CABLE_PLATES || activeVariant == LoadVariant.MACHINE_STACK) "u" else "kg",
-                    hint = plannedWeightHint ?: previousHint,
-                    keyboardType = KeyboardType.Decimal,
-                    modifier = Modifier.weight(1f),
-                    compact = compact,
-                    onEditingChanged = onEditingChanged,
-                    onValueChange = { raw ->
-                        kgText = raw
-                        val parsed = raw.replace(',', '.').toDoubleOrNull() ?: 0.0
-                        val totalKg = WorkoutMath.toTotalKg(parsed, activeVariant, barWeightKg, cablePlateKg)
-                        currentSet?.let { onUpdateSet(it.copy(weightKg = totalKg)) }
-                    }
-                )
-                BigNumberPill(
-                    label = "REPS",
-                    value = repsText,
-                    placeholder = "reps",
-                    hint = plannedRepsHint ?: previousHint,
-                    keyboardType = KeyboardType.Number,
-                    modifier = Modifier.weight(1f),
-                    compact = compact,
-                    onEditingChanged = onEditingChanged,
-                    onValueChange = { raw ->
-                        val digits = raw.filter { it.isDigit() }
-                        repsText = digits
-                        currentSet?.let { onUpdateSet(it.copy(reps = digits.toIntOrNull() ?: 0)) }
-                    }
-                )
-            }
-            if (!compact && currentSet != null && currentSet.weightKg > 0.0 && activeVariant != null &&
-                activeVariant != LoadVariant.DUMBBELL_TOTAL &&
-                activeVariant != LoadVariant.CABLE_TOTAL &&
-                activeVariant != LoadVariant.BARBELL_WITH_BAR &&
-                activeVariant != LoadVariant.MACHINE_TOTAL
-            ) {
-                Text(
-                    text = (if (isEs) "Total efectivo: " else "Effective total: ") + "${WorkoutMath.formatWeight(currentSet.weightKg)} kg",
-                    color = GymColors.TextSecondary,
-                    fontSize = 11.sp
-                )
-            }
-
-            if (!compact) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = (if (isEs) "serie ant " else "prev set ") +
-                        if (prevInWeight == "-" && prevInReps == "-") "-" else "${prevInWeight}×${prevInReps}",
-                    color = GymColors.TextSecondary,
-                    fontSize = if (compact) 9.sp else 11.sp
-                )
-                Text(
-                    text = (if (isEs) "sesión ant " else "last session ") +
-                        if (prevSessionWeight == "-" && prevSessionReps == "-") "-" else "${prevSessionWeight}×${prevSessionReps}",
-                    color = GymColors.TextSecondary,
-                    fontSize = if (compact) 9.sp else 11.sp
-                )
-            }
-            }
-
-            if (currentSet != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ExtraPill(
-                        text = if (currentSet.reachedFailure) (if (isEs) "Fallo ✓" else "Fail ✓") else (if (isEs) "Fallo" else "Fail"),
-                        active = currentSet.reachedFailure,
-                        activeColor = GymColors.DangerRed,
-                        weightFraction = 1f,
-                        compact = compact,
-                        onClick = { onToggleFailure(currentSet) }
-                    )
-                    ExtraPill(
-                        text = when {
-                            manualRm != null && autoRm > 0.0 ->
-                                "RM ${WorkoutMath.formatWeight(manualRm)} · auto ${WorkoutMath.formatWeight(autoRm)}"
-                            manualRm != null -> "RM ${WorkoutMath.formatWeight(manualRm)} · auto -"
-                            autoRm > 0.0 -> "RM auto ${WorkoutMath.formatWeight(autoRm)}"
-                            else -> "RM auto -"
-                        },
-                        active = manualRm != null,
-                        activeColor = GymColors.WarmupAmber,
-                        weightFraction = 1.35f,
-                        compact = compact,
-                        onClick = { onEditRm(currentSet) }
-                    )
-                    if (currentSet.isWorkingSet() && currentSet.weightKg > 0.0) {
-                        ExtraPill(
-                            text = "Drop",
-                            active = false,
-                            activeColor = GymColors.Primary,
-                            weightFraction = 0.85f,
-                            compact = compact,
-                            onClick = { onRequestDrop(currentSet) }
-                        )
-                    }
-                    ExtraPill(
-                        text = if (isEs) "+ Serie" else "+ Set",
-                        active = false,
-                        activeColor = GymColors.TextSecondary,
-                        weightFraction = 0.95f,
-                        compact = compact,
-                        onClick = onExtraSet
-                    )
-                    ExtraPill(
-                        text = if (isEs) "Quitar" else "Remove",
-                        active = false,
-                        activeColor = GymColors.TextSecondary,
-                        weightFraction = 0.85f,
-                        compact = compact,
-                        onClick = { onDeleteSet(currentSet.id) }
-                    )
-                }
-                RirChipsRow(
-                    current = if (currentSet.reachedFailure) 0 else currentSet.rir,
-                    isEs = isEs,
-                    compact = compact,
-                    onSelect = { rir -> onSetRir(currentSet, rir) }
-                )
-                val isSmallIso = exercise != null && !exercise.isCompound() &&
-                    VolumeCalculator.resolvePrimaryMuscles(exercise).any { it.isSmall }
-                if (!compact && recommendSmallMuscleDrop && isSmallIso && currentSet.isCompleted &&
-                    currentSet.reps in 1..9 && (currentSet.rir == null || currentSet.rir <= 2)
-                ) {
-                    Text(
-                        text = if (isEs) {
-                            "Tip científico: <10 reps en músculo chico — probá bajar el peso para trabajar 10–20 reps"
-                        } else {
-                            "Science tip: <10 reps on small muscle — try lowering weight for 10–20 reps"
-                        },
-                        color = GymColors.WarmupAmber,
-                        fontSize = 11.sp
-                    )
-                }
-            }
-            }
-        }
-        if (exerciseFinished) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(onClick = onNextExercise, modifier = Modifier.weight(1f)) {
-                    Text(if (isEs) "Siguiente ejercicio" else "Next exercise")
-                }
-                OutlinedButton(onClick = onExtraSet) {
-                    Text(if (isEs) "Serie extra" else "Extra set")
                 }
             }
         }
-        }
-    }
 }
+}
+
+/**
+ * Fila declarada de la card activa. El alto no se fija acá: se reparte por [weight] según el
+ * alto real disponible, así agregar o quitar una fila (o una que aparece por estado) reacomoda
+ * todo sin tocar números de layout.
+ *
+ * [priority] es el orden de descarte cuando el alto no alcanza:
+ *  0 = núcleo (nunca se oculta): título, PESO/REPS, extras y RIR.
+ *  1 = textos secundarios: total efectivo, serie/sesión anterior, tip de músculo chico.
+ *  2 = banners opcionales: comparación, sugerencia, calentamientos pendientes, ejercicio terminado.
+ *  3 = variantes de carga.
+ *  4 = navegación de series (último recurso, sólo con el teclado abierto).
+ */
+private class CardRowSpec(
+    val key: String,
+    val weight: Float,
+    val touchable: Boolean,
+    val priority: Int,
+    val content: @Composable () -> Unit
+)
+
+/** Fila ya repartida: [height] es el alto que le toca (informativo) y [weight] el que se aplica. */
+private class CardRowSlot(
+    val spec: CardRowSpec,
+    val weight: Float,
+    val height: Dp
+)
+
+private class CardRowPlan(
+    val rows: List<CardRowSlot>,
+    val gap: Dp
+)
+
+/** Piso táctil: ninguna fila con controles puede quedar por debajo de 48 dp. */
+private val MinTouchRow = 48.dp
+
+/** Alto mínimo de una fila de texto (11-12 sp con fontScale 1.3 y una línea). */
+private val MinTextRow = 26.dp
+
+/**
+ * Reparte el alto disponible entre las filas declaradas y devuelve el primer intento que entra.
+ *
+ * Orden de reducción (se para en el primero que deja todo >= mínimo):
+ *  0. todas las filas, gap base, pesos completos.
+ *  1. se ocultan textos secundarios (priority 1).
+ *  2. gap base -> 6 dp -> 4 dp.
+ *  3. se compactan los pesos del título (x0.55) y de PESO/REPS (x0.85).
+ *  4. se ocultan banners opcionales (priority 2).
+ *  5. se ocultan variantes de carga (priority 3).
+ *  6. último recurso: se oculta la navegación de series (priority 4).
+ *
+ * El texto principal (nombre, PESO/REPS, "Serie N de M", "Calent.", valores de los datos) vive
+ * en filas de priority 0, que nunca se descartan: si ni así entra, se compacta la tipografía
+ * dentro de cada fila (BigNumberPill deriva el tamaño del alto real), nunca se recorta.
+ */
+private fun planCardRows(
+    rows: List<CardRowSpec>,
+    available: Dp,
+    baseGap: Dp
+): CardRowPlan {
+    fun minOfRow(row: CardRowSpec): Dp = if (row.touchable) MinTouchRow else MinTextRow
+
+    fun spaceFor(kept: List<CardRowSpec>, gap: Dp): Dp =
+        (available - gap * (kept.size - 1).coerceAtLeast(0)).coerceAtLeast(0.dp)
+
+    fun fits(kept: List<CardRowSpec>, gap: Dp): Boolean =
+        kept.fold(0.dp) { acc, row -> acc + minOfRow(row) } <= spaceFor(kept, gap)
+
+    fun compute(kept: List<CardRowSpec>, gap: Dp, shrinkCore: Boolean): CardRowPlan {
+        val weights = kept.map { row ->
+            row.weight * (if (!shrinkCore) 1f else when (row.key) {
+                "title" -> 0.55f
+                "values" -> 0.85f
+                else -> 1f
+            })
+        }
+        val space = spaceFor(kept, gap)
+        val mins = kept.map(::minOfRow)
+        val heights = allocateHeights(weights, mins, space)
+        return CardRowPlan(
+            rows = kept.mapIndexed { index, row -> CardRowSlot(row, weights[index], heights[index]) },
+            gap = gap
+        )
+    }
+
+    val tightGap = minOf(baseGap, 6.dp)
+    val minGap = minOf(baseGap, 4.dp)
+    val noTexts = rows.filter { it.priority != 1 }
+    val noBanners = noTexts.filter { it.priority != 2 }
+    val noVariants = noBanners.filter { it.priority != 3 }
+    val essentials = noVariants.filter { it.priority != 4 }
+    val attempts = listOf(
+        Triple(rows, baseGap, false),
+        Triple(noTexts, baseGap, false),
+        Triple(noTexts, tightGap, false),
+        Triple(noTexts, minGap, false),
+        Triple(noTexts, minGap, true),
+        Triple(noBanners, minGap, true),
+        Triple(noVariants, minGap, true),
+        Triple(essentials, minGap, true)
+    )
+    val chosen = attempts.firstOrNull { (kept, gap, _) -> fits(kept, gap) } ?: attempts.last()
+    return compute(chosen.first, chosen.second, chosen.third)
+}
+
+/**
+ * Da a cada fila su mínimo y reparte el sobrante en proporción a [weights].
+ * Nunca deja una fila por debajo de su mínimo; si ni los mínimos entran, escala todo
+ * para que la card no se desborde (el texto se compacta, no se recorta la card).
+ */
+private fun allocateHeights(weights: List<Float>, mins: List<Dp>, space: Dp): List<Dp> {
+    val sumMin = mins.fold(0.dp) { acc, min -> acc + min }
+    if (sumMin.value <= 0f) return mins
+    if (sumMin > space) {
+        val scale = space.value / sumMin.value
+        return mins.map { it * scale }
+    }
+    val leftover = space.value - sumMin.value
+    val sumWeights = weights.sum().takeIf { it > 0f } ?: return mins
+    return mins.mapIndexed { index, min -> min + (leftover * weights[index] / sumWeights).dp }
 }
 
 /** Descanso a pantalla completa de la card: sólo timer y botón de saltar. */
@@ -1644,7 +1866,6 @@ private fun BigNumberPill(
     placeholder: String,
     keyboardType: KeyboardType,
     modifier: Modifier = Modifier,
-    compact: Boolean = false,
     /** Avisa cuando el campo toma o pierde foco para mostrar/ocultar el scrim del teclado. */
     onEditingChanged: (Boolean) -> Unit = {},
     /** Texto secundario con el set anterior (p. ej. "ant. 50×11"); nunca se precarga en el campo. */
@@ -1653,67 +1874,81 @@ private fun BigNumberPill(
 ) {
     val requester = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
-    Column(
+    val fontScale = LocalDensity.current.fontScale
+    // La fila le da el alto: la tipografía se deriva de ese alto real (compensando fontScale),
+    // así el número nunca queda recortado ni chico cuando la card cambia de tamaño.
+    BoxWithConstraints(
         modifier = modifier
-            .height(if (compact) 70.dp else 112.dp)
-            .clip(RoundedCornerShape(if (compact) 16.dp else 22.dp))
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(16.dp))
             .background(GymColors.SurfaceVariant)
-            .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = if (compact) 4.dp else 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            color = GymColors.TextSecondary,
-            fontSize = if (compact) 9.sp else 10.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Box(
+        val innerHeight = maxHeight.value
+        val valueSize = (innerHeight * 0.40f / fontScale).coerceIn(18f, 44f)
+        val labelSize = (innerHeight * 0.13f / fontScale).coerceIn(9f, 12f)
+        val hintSize = (innerHeight * 0.26f / fontScale).coerceIn(11f, 26f)
+        val placeholderSize = (innerHeight * 0.15f / fontScale).coerceIn(10f, 14f)
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            if (value.isEmpty()) {
-                if (hint != null) {
-                    // Fantasma translúcido con el valor sugerido (plan del calentamiento o serie anterior).
-                    Text(
-                        text = hint,
-                        color = GymColors.TextSecondary.copy(alpha = 0.45f),
-                        fontSize = if (compact) 26.sp else 30.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                } else {
-                    Text(placeholder, color = GymColors.TextSecondary, fontSize = if (compact) 12.sp else 14.sp)
-                }
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                textStyle = TextStyle(
-                    color = GymColors.TextPrimary,
-                    fontSize = if (compact) 26.sp else 40.sp,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                ),
-                cursorBrush = SolidColor(GymColors.Primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .bringIntoViewRequester(requester)
-                    // El fantasma se lee por accesibilidad (y los casos E2E pueden verlo):
-                    // el texto dibujado queda tapado por el campo editable en el árbol de UI.
-                    .semantics {
-                        if (value.isEmpty() && hint != null) contentDescription = hint
-                    }
-                    .onFocusChanged { focusState ->
-                        onEditingChanged(focusState.isFocused)
-                        if (focusState.isFocused) {
-                            scope.launch { requester.bringIntoView() }
-                        }
-                    }
+            Text(
+                text = label,
+                color = GymColors.TextSecondary,
+                fontSize = labelSize.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
             )
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                if (value.isEmpty()) {
+                    if (hint != null) {
+                        // Fantasma translúcido con el valor sugerido (plan del calentamiento o serie anterior).
+                        Text(
+                            text = hint,
+                            color = GymColors.TextSecondary.copy(alpha = 0.45f),
+                            fontSize = hintSize.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Text(placeholder, color = GymColors.TextSecondary, fontSize = placeholderSize.sp, maxLines = 1)
+                    }
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                    textStyle = TextStyle(
+                        color = GymColors.TextPrimary,
+                        fontSize = valueSize.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    ),
+                    cursorBrush = SolidColor(GymColors.Primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewRequester(requester)
+                        // El fantasma se lee por accesibilidad (y los casos E2E pueden verlo):
+                        // el texto dibujado queda tapado por el campo editable en el árbol de UI.
+                        .semantics {
+                            if (value.isEmpty() && hint != null) contentDescription = hint
+                        }
+                        .onFocusChanged { focusState ->
+                            onEditingChanged(focusState.isFocused)
+                            if (focusState.isFocused) {
+                                scope.launch { requester.bringIntoView() }
+                            }
+                        }
+                )
+            }
         }
     }
 }
@@ -1739,8 +1974,8 @@ private fun RowScope.ExtraPill(
     Box(
         modifier = Modifier
             .weight(weightFraction)
-            .height(if (compact) 30.dp else 52.dp)
-            .clip(RoundedCornerShape(if (compact) 15.dp else 26.dp))
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(50))
             .background(if (active) activeColor.copy(alpha = 0.18f) else GymColors.SurfaceVariant)
             .clickable { onClick() },
         contentAlignment = Alignment.Center
@@ -1787,15 +2022,14 @@ private fun NavPill(
     label: String,
     left: Boolean,
     isEs: Boolean = true,
-    compact: Boolean = false,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Row(
         modifier = modifier
-            .height(if (compact) 38.dp else 50.dp)
-            .clip(RoundedCornerShape(if (compact) 19.dp else 25.dp))
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(50))
             .background(GymColors.SurfaceVariant)
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 2.dp),
@@ -1835,6 +2069,7 @@ private fun WarmupPill(
     active: Boolean,
     isEs: Boolean,
     compact: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val toggleLabel = if (active) {
@@ -1843,10 +2078,9 @@ private fun WarmupPill(
         if (isEs) "Marcar calentamiento" else "Mark warmup"
     }
     Box(
-        modifier = Modifier
-            .width(if (compact) 38.dp else 50.dp)
-            .height(if (compact) 38.dp else 50.dp)
-            .clip(RoundedCornerShape(if (compact) 19.dp else 25.dp))
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(50))
             .background(if (active) GymColors.WarmupAmber.copy(alpha = 0.22f) else GymColors.SurfaceVariant)
             .clickable { onClick() }
             .semantics { contentDescription = toggleLabel },
@@ -1863,7 +2097,6 @@ private fun WarmupPill(
 }
 
 /** Chips de RIR (1 toque): 0..3, 4+ y "—" (sin dato). El 0 equivale a fallo. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RirChipsRow(
     current: Int?,
@@ -1872,18 +2105,27 @@ private fun RirChipsRow(
     onSelect: (Int?) -> Unit
 ) {
     val options = listOf("0" to 0, "1" to 1, "2" to 2, "3" to 3, "4+" to 4, "—" to null)
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(),
         horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = "RIR",
-            color = GymColors.TextSecondary,
-            fontSize = if (compact) 9.sp else 11.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(if (compact) 24.dp else 28.dp)
-        )
+        Box(
+            modifier = Modifier
+                .width(if (compact) 24.dp else 28.dp)
+                .fillMaxHeight(),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "RIR",
+                color = GymColors.TextSecondary,
+                fontSize = if (compact) 9.sp else 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
         options.forEach { (label, value) ->
             val selected = when {
                 value == null -> current == null
@@ -1891,9 +2133,10 @@ private fun RirChipsRow(
                 else -> current == value
             }
             Box(
-                modifier = (if (compact) Modifier.width(36.dp) else Modifier.weight(1f))
-                    .height(if (compact) 28.dp else 46.dp)
-                    .clip(RoundedCornerShape(if (compact) 14.dp else 23.dp))
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(50))
                     .background(if (selected) GymColors.Primary.copy(alpha = 0.22f) else GymColors.SurfaceVariant)
                     .clickable { onSelect(value) }
                     .semantics { contentDescription = if (value == null) "Borrar RIR" else "RIR $label" },
@@ -1917,11 +2160,12 @@ private fun SuggestionBanner(
     displayWeightKg: Double,
     isEs: Boolean,
     compact: Boolean = false,
+    modifier: Modifier = Modifier,
     onApply: () -> Unit,
     onDismiss: () -> Unit
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(GymColors.CompletedGreen.copy(alpha = 0.14f))
@@ -1947,7 +2191,8 @@ private fun SuggestionBanner(
         ) {
             Text(if (isEs) "Usar" else "Use", fontSize = if (compact) 9.sp else 11.sp, fontWeight = FontWeight.Bold)
         }
-        IconButton(onClick = onDismiss, modifier = Modifier.size(if (compact) 26.dp else 32.dp)) {
+        // Sin tamaño propio: queda el mínimo táctil de 48 dp.
+        IconButton(onClick = onDismiss) {
             Icon(
                 Icons.Default.Close,
                 contentDescription = if (isEs) "Ocultar sugerencia" else "Hide suggestion",
@@ -1964,7 +2209,8 @@ private fun ExerciseComparisonBanner(
     comparison: ExerciseComparison?,
     exerciseMap: Map<Long, ExerciseEntity>,
     isEs: Boolean,
-    compact: Boolean = false
+    compact: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     if (comparison == null || !comparison.hasWarning) return
     val lang = if (isEs) AppLanguage.ES else AppLanguage.EN
@@ -1989,7 +2235,7 @@ private fun ExerciseComparisonBanner(
     }
     if (messages.isEmpty()) return
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(GymColors.WarmupAmber.copy(alpha = 0.15f))
