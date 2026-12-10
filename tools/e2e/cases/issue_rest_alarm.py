@@ -1,6 +1,6 @@
 """E2E del aviso de fin de descanso con pantalla bloqueada (P0 Motorola edge 60 pro).
 
-Camino verificado: al programar el descanso, GymViewModel agenda una alarma exacta
+Camino verificado: al programar el descanso, GymViewModel agenda una alarma
 (RestFinishedAlarm) -> RestFinishedReceiver -> notificación en el canal
 "rest_finished_v1" (IMPORTANCE_HIGH con sonido corto). El caso apaga la pantalla,
 espera el fin y comprueba:
@@ -9,6 +9,14 @@ espera el fin y comprueba:
 * el canal tiene sonido (mSound no nulo),
 * el dispositivo estaba Asleep con la pantalla apagada,
 * no queda la alarma pendiente de RestFinishedReceiver.
+
+Cubre las dos ramas del permiso SCHEDULE_EXACT_ALARM forzando el appop desde el caso:
+
+* rama A (appops allow): alarma exacta, aviso con tolerancia de remaining+45 s.
+* rama B (appops ignore): fallback setAndAllowWhileIdle, aviso con tolerancia
+  generosa de remaining+120 s y sin alarma pendiente al final.
+
+El appop se restaura al valor original al terminar (regla del harness).
 """
 
 from __future__ import annotations
@@ -22,6 +30,7 @@ REST_START = r"iniciar\s+descanso|start\s+rest"
 MINUS_15 = r"^-\s*15\s*s$"
 REMAINING = r"^\d{1,2}:\d{2}$"
 CHANNEL_ID = "rest_finished_v1"
+EXACT_ALARM_OP = "SCHEDULE_EXACT_ALARM"
 TARGET_REMAINING_S = 25
 
 
@@ -63,6 +72,34 @@ def _pending_alarm_lines(driver) -> list[str]:
     return [line.strip() for line in block if "RestFinishedReceiver" in line]
 
 
+def _appops_mode(driver) -> str:
+    """Modo actual del appop SCHEDULE_EXACT_ALARM (allow/ignore/default)."""
+    for form in (
+        ["shell", "appops", "get", "com.gymapp", EXACT_ALARM_OP],
+        ["shell", "cmd", "appops", "get", "com.gymapp", EXACT_ALARM_OP],
+    ):
+        proc = driver.adb._run(form, check=False)
+        out = proc.stdout or ""
+        for line in out.splitlines():
+            if line.startswith(EXACT_ALARM_OP + ":"):
+                return line.split(":", 1)[1].strip()
+    return "default"
+
+
+def _set_appops(driver, mode: str) -> None:
+    """Fija el appop probando `appops set` y, si el AVD no lo tiene, `cmd appops set`."""
+    attempts = (
+        ["shell", "appops", "set", "com.gymapp", EXACT_ALARM_OP, mode],
+        ["shell", "cmd", "appops", "set", "com.gymapp", EXACT_ALARM_OP, mode],
+    )
+    for form in attempts:
+        proc = driver.adb._run(form, check=False)
+        combined = ((proc.stdout or "") + (proc.stderr or "")).strip()
+        if proc.returncode == 0 and "Unknown" not in combined and "Error" not in combined:
+            return
+    raise AssertionError(f"No se pudo fijar el appop {EXACT_ALARM_OP}={mode}")
+
+
 def _wakefulness(driver) -> str:
     out = driver.adb._run(["shell", "dumpsys", "power"], check=False).stdout or ""
     for line in out.splitlines():
@@ -93,9 +130,12 @@ def _reset_to_home(driver) -> None:
     driver.wait_for(SELECTORS["hero_today_routine"], timeout_s=20.0)
 
 
-def flow_issue_rest_alarm(driver) -> None:
+def _rest_flow(driver, appops_mode: str, tolerance_extra: int, label: str) -> None:
     """Programa un descanso corto, apaga la pantalla y verifica el aviso al terminar."""
     _reset_to_home(driver)
+    # pm clear puede devolver el appop a default: se fija después del reset.
+    _set_appops(driver, appops_mode)
+    print(f"[E2E] {label}: appops {EXACT_ALARM_OP}={_appops_mode(driver)}")
     _ensure_active_workout(driver)
 
     hierarchy = driver.dump_hierarchy()
@@ -117,9 +157,12 @@ def flow_issue_rest_alarm(driver) -> None:
     remaining = _remaining_seconds(driver)
     assert remaining is not None, "No se pudo leer el tiempo restante del descanso"
 
-    assert _pending_alarm_lines(driver), (
+    pending = _pending_alarm_lines(driver)
+    assert pending, (
         "Issue P0: no hay alarma pendiente de RestFinishedReceiver tras programar el descanso"
     )
+    print(f"[E2E] {label}: alarma pendiente -> {pending[0]}")
+    print(f"[E2E] {label}: detalle -> " + " | ".join(_pending_alarm_detail(driver)))
 
     # Pantalla apagada: el proceso queda en background/doze.
     driver.adb._run(["shell", "input", "keyevent", "26"], check=False)
@@ -129,7 +172,7 @@ def flow_issue_rest_alarm(driver) -> None:
         f"Issue P0: la pantalla debería quedar apagada (Asleep), dumpsys power dice {wakefulness}"
     )
 
-    deadline = time.time() + remaining + 45
+    deadline = time.time() + remaining + tolerance_extra
     notified = False
     while time.time() < deadline:
         out = driver.adb._run(["shell", "dumpsys", "notification", "--noredact"], check=False).stdout or ""
@@ -162,3 +205,38 @@ def flow_issue_rest_alarm(driver) -> None:
     assert not _pending_alarm_lines(driver), (
         "Issue P0: la alarma de RestFinishedReceiver quedó pendiente después del aviso"
     )
+    print(f"[E2E] {label}: aviso OK y sin alarma pendiente")
+
+
+def _pending_alarm_detail(driver) -> list[str]:
+    """Líneas del bloque pendiente de RestFinishedReceiver (tipo y ventana como evidencia)."""
+    out = driver.adb._run(["shell", "dumpsys", "alarm"], check=False).stdout or ""
+    lines = out.splitlines()
+    start = next((i for i, line in enumerate(lines) if "pending alarms:" in line), None)
+    if start is None:
+        return []
+    block = []
+    for line in lines[start + 1:]:
+        if re.match(r"^\S|^  (LazyAlarmStore stats|Pending user blocked background alarms|Scheduled user wakeups|App Alarm history|Temporary Quota Reserves|Allow while idle|Removal history|Top Alarms|Alarm Stats|Alarm manager stats)", line):
+            break
+        block.append(line)
+    detail = []
+    for i, line in enumerate(block):
+        if "RestFinishedReceiver" in line:
+            detail.extend(l.strip() for l in block[i:i + 5])
+    return detail
+
+
+def flow_issue_rest_alarm(driver) -> None:
+    """Rama A (exacta) y rama B (fallback) del aviso de fin de descanso."""
+    original = _appops_mode(driver)
+    print(f"[E2E] appops original {EXACT_ALARM_OP}={original}")
+    try:
+        _set_appops(driver, "allow")
+        _rest_flow(driver, "allow", tolerance_extra=45, label="rama A exacta")
+        _set_appops(driver, "ignore")
+        _rest_flow(driver, "ignore", tolerance_extra=120, label="rama B fallback")
+    finally:
+        restore = original if original in ("allow", "ignore", "default") else "default"
+        _set_appops(driver, restore)
+        print(f"[E2E] appops restaurado a {restore} (leído={_appops_mode(driver)})")

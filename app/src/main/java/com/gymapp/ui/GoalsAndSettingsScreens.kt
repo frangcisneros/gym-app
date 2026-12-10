@@ -1,5 +1,11 @@
 package com.gymapp.ui
 
+import android.app.AlarmManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -54,6 +60,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.UsageLogger
 import com.gymapp.data.GoalTargetScope
@@ -385,6 +393,11 @@ fun SettingsScreen(
     var ownerDraft by remember { mutableStateOf(ownerToken) }
     var pendingImportJson by remember { mutableStateOf<String?>(null) }
     var telemetryLevel by remember { mutableStateOf(UsageLogger.getLevel(context)) }
+    // Android 12+ puede no dejar programar alarmas exactas: se re-consulta al volver del diálogo del sistema.
+    var exactAlarmsGranted by remember { mutableStateOf(hasExactAlarms(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        exactAlarmsGranted = hasExactAlarms(context)
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -522,6 +535,9 @@ fun SettingsScreen(
                         checked = state.preferences.autoWarmupPercent,
                         onCheckedChange = { viewModel.setAutoWarmupPercent(it) }
                     )
+                    if (!exactAlarmsGranted) {
+                        ExactAlarmPermissionRow(isEs = isEs, context = context)
+                    }
                     SettingsSwitchRow(
                         title = if (isEs) "Festejos y animaciones" else "Celebrations and animations",
                         subtitle = if (isEs) {
@@ -901,6 +917,57 @@ fun SettingsScreen(
                 }
             }
         )
+    }
+}
+
+/** True si la app puede programar alarmas exactas (siempre true por debajo de Android 12). */
+private fun hasExactAlarms(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < 31) return true
+    val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return true
+    return manager.canScheduleExactAlarms()
+}
+
+@Composable
+private fun ExactAlarmPermissionRow(isEs: Boolean, context: Context) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (isEs) "Alarmas exactas" else "Exact alarms",
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = if (isEs) {
+                    "Para que el aviso de fin de descanso suene a horario, permití alarmas exactas."
+                } else {
+                    "Allow exact alarms so the rest-finished alert fires on time."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Button(onClick = { openExactAlarmSettings(context) }) {
+            Text(if (isEs) "Permitir" else "Allow")
+        }
+    }
+}
+
+/** Abre la pantalla del sistema para conceder alarmas exactas; si el OEM no la soporta cae a detalles de la app. */
+private fun openExactAlarmSettings(context: Context) {
+    val packageUri = Uri.parse("package:" + context.packageName)
+    val request = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val opened = runCatching { context.startActivity(request) }.isSuccess
+    if (!opened) {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
     }
 }
 
