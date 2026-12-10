@@ -605,6 +605,10 @@ class UiDriver:
 def reset_app(driver: UiDriver) -> None:
     """Estado determinista entre casos: pm clear, permiso, onboarding ES y Home."""
     adb = driver.adb
+    # Un caso que apago la pantalla (issue_rest_alarm) no puede envenenar al siguiente:
+    # sin despertar, el dump no pinta Home y el reset muere por timeout.
+    adb._run(["shell", "input", "keyevent", "224"], check=False)  # KEYCODE_WAKEUP
+    adb._run(["shell", "wm", "dismiss-keyguard"], check=False)
     adb._run(["shell", "pm", "clear", PACKAGE_ID])
     adb._run(
         ["shell", "pm", "grant", PACKAGE_ID, "android.permission.POST_NOTIFICATIONS"],

@@ -237,6 +237,9 @@ def flow_issue_rest_alarm(driver) -> None:
         _set_appops(driver, "ignore")
         _rest_flow(driver, "ignore", tolerance_extra=120, label="rama B fallback")
     finally:
+        # Si el caso falla con la pantalla apagada, el próximo reset tiene que poder despertarla.
+        driver.adb._run(["shell", "input", "keyevent", "224"], check=False)  # KEYCODE_WAKEUP
+        driver.adb._run(["shell", "wm", "dismiss-keyguard"], check=False)
         restore = original if original in ("allow", "ignore", "default") else "default"
         _set_appops(driver, restore)
         print(f"[E2E] appops restaurado a {restore} (leído={_appops_mode(driver)})")
