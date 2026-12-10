@@ -608,8 +608,16 @@ def reset_app(driver: UiDriver) -> None:
     driver.wait_for(SELECTORS["lang_es"], timeout_s=25.0)
     driver.tap_text(SELECTORS["lang_es"], scroll_if_needed=False)
     driver.tap_text(SELECTORS["onboarding_continue"], scroll_if_needed=False)
-    if driver.dump_hierarchy().find_nodes(r"^aceptar$|^accept$"):
-        driver.tap_text(r"^aceptar$|^accept$", scroll_if_needed=False)
+    # 0.3.8 agrega la pantalla de telemetria despues del idioma: sin esto el reset
+    # se queda esperando Home y todos los casos fallan en cascada.
+    for _ in range(12):
+        hierarchy = driver.dump_hierarchy()
+        if hierarchy.find_nodes(SELECTORS["hero_today_routine"]):
+            break
+        accept = hierarchy.find_nodes(r"^aceptar$|^accept$")
+        if accept:
+            driver.tap_node(hierarchy, accept[0])
+        time.sleep(0.6)
     driver.wait_for(SELECTORS["hero_today_routine"], timeout_s=25.0)
 
 
@@ -623,6 +631,12 @@ class E2EFlowRunner:
             h = self.driver.dump_hierarchy()
             if h.find_nodes(SELECTORS["hero_today_routine"]):
                 return
+            # Pantalla de telemetria del onboarding (0.3.8): no se cierra con Back.
+            accept = h.find_nodes(r"^aceptar$|^accept$")
+            if accept:
+                self.driver.tap_node(h, accept[0])
+                time.sleep(0.6)
+                continue
             self.driver.press_back()
         self.driver.wait_for(SELECTORS["hero_today_routine"], timeout_s=8.0)
 
