@@ -23,11 +23,11 @@ $asset = "GymApp.apk"
 Copy-Item $apk $asset
 
 git tag $tag
-if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el tag $tag: no se publica." }
+if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el tag ${tag}: no se publica." }
 git push origin HEAD
 if ($LASTEXITCODE -ne 0) { throw "No se pudo pushear HEAD: la release quedo incompleta en el remoto." }
 git push origin $tag
-if ($LASTEXITCODE -ne 0) { throw "No se pudo pushear el tag $tag: la release quedo incompleta en el remoto." }
+if ($LASTEXITCODE -ne 0) { throw "No se pudo pushear el tag ${tag}: la release quedo incompleta en el remoto." }
 if ($Notes) {
     gh release create $tag $asset --title "GymApp $version" --notes $Notes
 } else {
