@@ -438,6 +438,17 @@ fun GymApp(viewModel: GymViewModel) {
                         },
                         style = MaterialTheme.typography.bodyMedium
                     )
+                    if (state.preferences.autoRirFailure && state.rirHabits.values.any { it.enabled }) {
+                        Text(
+                            text = if (isEs) {
+                                "Detecté que entrenás al fallo: la próxima arranca en RIR 0"
+                            } else {
+                                "I noticed you train to failure: next session starts at RIR 0"
+                            },
+                            color = GymColors.Primary,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
                     if (state.preferences.celebrationsEnabled) {
                         VolumeFunFacts.fact(summary.totalVolumeKg, lang)?.let { funFact ->
                             Celebration(emoji = funFact.emoji, modifier = Modifier.fillMaxWidth())

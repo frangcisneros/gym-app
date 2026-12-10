@@ -55,6 +55,10 @@ import com.gymapp.domain.WarmupPlanner
 import com.gymapp.domain.PrAchievement
 import com.gymapp.domain.PrDetector
 import com.gymapp.domain.RecoveryPlan
+import com.gymapp.domain.RirHabit
+import com.gymapp.domain.RirHabitDetector
+import com.gymapp.domain.RirObservation
+import com.gymapp.domain.RirPrefill
 import com.gymapp.domain.RoutineCandidate
 import com.gymapp.domain.RoutineDraftItem
 import com.gymapp.domain.RoutineOrderer
@@ -125,7 +129,10 @@ data class GymUiState(
     val restEndTimeMillis: Long = 0L,
     /** Próximo ejercicio de la superserie a enfocar al terminar el descanso (issue #33). */
     val restPendingNextExerciseId: Long? = null,
-    val usuallyTrainsToFailure: Boolean = false,
+    /** Hábito de fallo por ejercicio, derivado del historial cerrado. */
+    val rirHabits: Map<Long, RirHabit> = emptyMap(),
+    /** Master switch encendido y al menos 3 ejercicios con hábito. */
+    val globalRirHabitEnabled: Boolean = false,
     val pendingPreWorkoutCheckIn: Boolean = false,
     val weightModeMigrationVisible: Boolean = false,
     val previousSetsByExercise: Map<Long, List<WorkoutSetEntity>> = emptyMap(),
@@ -522,15 +529,25 @@ class GymViewModel(
             (prefs.trackingStartEpochDay > 0L || completedWorkouts.isNotEmpty()) &&
             prefs.missedPromptDismissedEpochDay != logicalToday.toEpochDay()
 
-        val recentDeclaredRirs = completedWorkouts.asSequence()
-            .flatMap { it.sets.asSequence() }
-            .filter { it.isCompleted && it.isWorkingSet() && it.rir != null }
-            .map { it.rir!! }
-            .take(30)
-            .toList()
-        val usuallyTrainsToFailure = prefs.autoRirFailure &&
-            recentDeclaredRirs.size >= 4 &&
-            recentDeclaredRirs.count { it == 0 } >= (recentDeclaredRirs.size * 0.6)
+        val rirObservations = completedWorkouts.asReversed().flatMap { session ->
+            session.sets.filter { it.isCompleted }.map { set ->
+                RirObservation(
+                    exerciseId = set.exerciseId,
+                    workoutId = session.workout.id,
+                    orderKey = set.id,
+                    weightKg = set.weightKg,
+                    reps = set.reps,
+                    rir = set.rir,
+                    reachedFailure = set.reachedFailure,
+                    isDrop = set.isDropSet(),
+                    isWarmup = !set.isWorkingSet()
+                )
+            }
+        }
+        val rirHabits = rirObservations.groupBy { it.exerciseId }
+            .mapValues { (_, observations) -> RirHabitDetector.evaluate(observations) }
+        val globalRirHabitEnabled = prefs.autoRirFailure &&
+            RirHabitDetector.globalEnabled(rirHabits.values)
         val hasLoggedWeights = completedWorkouts.any { w -> w.sets.any { it.isCompleted && it.weightKg > 0.0 } }
         val weightModeMigrationVisible = !prefs.weightModeMigrationPrompted && hasLoggedWeights && prefs.onboardingCompleted
 
@@ -557,7 +574,8 @@ class GymViewModel(
             restTotalSeconds = restTotal,
             restEndTimeMillis = restEnd,
             restPendingNextExerciseId = restPendingNextExerciseId,
-            usuallyTrainsToFailure = usuallyTrainsToFailure,
+            rirHabits = rirHabits,
+            globalRirHabitEnabled = globalRirHabitEnabled,
             pendingPreWorkoutCheckIn = pendingCheckIn && core.activeWorkout != null,
             weightModeMigrationVisible = weightModeMigrationVisible,
             previousSetsByExercise = previousByExercise,
@@ -1083,6 +1101,7 @@ class GymViewModel(
                         )
                     )
                 }
+                val prefill = rirPrefillFor(exercise.id)
                 for (i in 0 until effectiveWorking) {
                     // Sin autocompletar valores reales: la card muestra el peso/reps de la sesión
                     // anterior como texto gris (placeholder) para no confirmarlos sin querer.
@@ -1093,7 +1112,8 @@ class GymViewModel(
                             setNumber = ++setNumber,
                             weightKg = 0.0,
                             reps = 0,
-                            rir = item?.targetRir ?: defaultRir,
+                            rir = prefill?.rir ?: item?.targetRir ?: defaultRir,
+                            reachedFailure = prefill?.reachedFailure ?: false,
                             supersetGroupId = item?.supersetGroupId
                         )
                     )
@@ -1127,7 +1147,8 @@ class GymViewModel(
                 ?: 3
             // Ejercicio nuevo en la sesión: la cantidad planificada. Ya presente: una serie más.
             val toCreate = if (existing.isEmpty()) planned.coerceIn(1, 8) else 1
-            val rir = learnedRir()
+            val prefill = rirPrefillFor(exerciseId)
+            val rir = prefill?.rir ?: learnedRir()
             val supersetGroupId = existing.firstNotNullOfOrNull { it.supersetGroupId }
             val newSets = (1..toCreate).map { offset ->
                 WorkoutSetEntity(
@@ -1137,6 +1158,7 @@ class GymViewModel(
                     weightKg = 0.0,
                     reps = 0,
                     rir = rir,
+                    reachedFailure = prefill?.reachedFailure ?: false,
                     supersetGroupId = supersetGroupId
                 )
             }
@@ -1150,6 +1172,8 @@ class GymViewModel(
             val workout = uiState.value.activeWorkout ?: return@launch
             val existingOld = uiState.value.activeSets.filter { it.exerciseId == oldExerciseId }
             val uncompleted = existingOld.filter { !it.isCompleted }
+            val prefill = rirPrefillFor(newExerciseId)
+            val newRir = prefill?.rir ?: learnedRir()
             if (uncompleted.isNotEmpty()) {
                 val prevNew = dao.getPreviousWorkoutSets(newExerciseId, workout.id)
                 uncompleted.sortedBy { it.setNumber }.forEach { set ->
@@ -1159,7 +1183,8 @@ class GymViewModel(
                             replacedFromExerciseId = oldExerciseId,
                             weightKg = 0.0,
                             reps = 0,
-                            rir = learnedRir()
+                            rir = newRir,
+                            reachedFailure = prefill?.reachedFailure ?: false
                         )
                     )
                 }
@@ -1173,7 +1198,8 @@ class GymViewModel(
                         setNumber = idx + 1,
                         weightKg = 0.0,
                         reps = 0,
-                        rir = learnedRir(),
+                        rir = newRir,
+                        reachedFailure = prefill?.reachedFailure ?: false,
                         replacedFromExerciseId = oldExerciseId
                     )
                 }
@@ -1217,6 +1243,7 @@ class GymViewModel(
             val existingGroupId = existing.firstNotNullOfOrNull { it.supersetGroupId }
             // Sin anotación de calentamientos la serie pedida como warmup se crea efectiva.
             val createWarmup = warmup && uiState.value.preferences.logWarmupSets
+            val prefill = if (createWarmup) null else rirPrefillFor(exerciseId)
             dao.insertSet(
                 WorkoutSetEntity(
                     workoutId = workout.id,
@@ -1226,7 +1253,8 @@ class GymViewModel(
                     reps = 0,
                     isWarmup = createWarmup,
                     setType = if (createWarmup) SetType.WARMUP.name else SetType.WORKING.name,
-                    rir = if (createWarmup) null else learnedRir(),
+                    rir = if (createWarmup) null else prefill?.rir ?: learnedRir(),
+                    reachedFailure = prefill?.reachedFailure ?: false,
                     supersetGroupId = existingGroupId
                 )
             )
@@ -1364,13 +1392,15 @@ class GymViewModel(
             uniqueIds.forEach { exId ->
                 val exSets = existingSets.filter { it.exerciseId == exId }
                 if (exSets.isEmpty()) {
+                    val prefill = rirPrefillFor(exId)
                     for (i in 1..targetWorkingSets) {
                         toInsert.add(
                             WorkoutSetEntity(
                                 workoutId = workout.id,
                                 exerciseId = exId,
                                 setNumber = i,
-                                rir = learnedRir(),
+                                rir = prefill?.rir ?: learnedRir(),
+                                reachedFailure = prefill?.reachedFailure ?: false,
                                 supersetGroupId = groupId
                             )
                         )
@@ -1543,6 +1573,7 @@ class GymViewModel(
         _restPendingNextExerciseId.value = nextExerciseIdInGroup
         persistRestTimer(endMillis, safeSeconds, nextExerciseIdInGroup)
         syncLockscreenNotification(endMillis, safeSeconds)
+        scheduleRestFinishedAlarm(endMillis)
         launchRestLoop()
     }
 
@@ -1566,7 +1597,7 @@ class GymViewModel(
                     restStartedAtMillis = 0L
                     _restEndTimeMillis.value = 0L
                     clearPersistedRestTimer()
-                    appContext?.let { RestAlarmPlayer.playRestFinished(it) }
+                    appContext?.let { RestFinishedAlarm.cancel(it) }
                     syncLockscreenNotification(0L, 0)
                     break
                 }
@@ -1609,6 +1640,7 @@ class GymViewModel(
                 "rem=${rem}s total=${savedTotal}s workoutId=${active.id} nextEx=${savedNextExerciseId ?: -1}"
             )
             syncLockscreenNotification(savedEnd, rem)
+            scheduleRestFinishedAlarm(savedEnd)
             launchRestLoop()
         }
     }
@@ -1688,6 +1720,7 @@ class GymViewModel(
             }
             persistRestTimer(newEnd, _restTotalSeconds.value)
             syncLockscreenNotification(newEnd, next)
+            scheduleRestFinishedAlarm(newEnd)
         }
     }
 
@@ -1715,6 +1748,7 @@ class GymViewModel(
         _restEndTimeMillis.value = 0L
         _restRemainingSeconds.value = 0
         clearPersistedRestTimer()
+        appContext?.let { RestFinishedAlarm.cancel(it) }
         syncLockscreenNotification(0L, 0)
     }
 
@@ -1724,6 +1758,16 @@ class GymViewModel(
         val nextSet = state.activeSets.firstOrNull { !it.isCompleted } ?: return
         UsageLogger.log(appContext, "lockscreen_complete_set", "exId=${nextSet.exerciseId} set=${nextSet.setNumber}")
         completeSetInMode(nextSet)
+    }
+
+    /** Programa la alarma exacta que avisa el fin del descanso aunque la app esté en doze. */
+    private fun scheduleRestFinishedAlarm(endMillis: Long) {
+        val ctx = appContext ?: return
+        val state = uiState.value
+        val isEs = state.language == AppLanguage.ES
+        val currentSet = state.activeSets.firstOrNull { !it.isCompleted }
+        val exName = currentSet?.let { state.exerciseMap[it.exerciseId]?.displayName(state.language) }.orEmpty()
+        RestFinishedAlarm.schedule(ctx, endMillis, isEs, exName)
     }
 
     private fun syncLockscreenNotification(endMillis: Long, remaining: Int) {
@@ -2081,7 +2125,8 @@ class GymViewModel(
         for ((exerciseId, requestedSets) in plan) {
             if (uiState.value.exerciseMap[exerciseId] == null) continue
             val count = requestedSets.coerceIn(1, 8)
-            val defaultRir = learnedRir()
+            val prefill = rirPrefillFor(exerciseId)
+            val defaultRir = prefill?.rir ?: learnedRir()
             var setNumber = 0
             for (i in 0 until count) {
                 dao.insertSet(
@@ -2091,7 +2136,8 @@ class GymViewModel(
                         setNumber = ++setNumber,
                         weightKg = 0.0,
                         reps = 0,
-                        rir = defaultRir
+                        rir = defaultRir,
+                        reachedFailure = prefill?.reachedFailure ?: false
                     )
                 )
             }
@@ -2244,6 +2290,12 @@ class GymViewModel(
      * RIR por defecto aprendido: el valor más frecuente que declaró el usuario en las últimas
      * series (fallback 1). Así no tiene que marcarlo en cada serie.
      */
+    private fun rirPrefillFor(exerciseId: Long): RirPrefill? {
+        val state = uiState.value
+        val habit = state.rirHabits[exerciseId] ?: return null
+        return RirHabitDetector.prefill(habit, state.preferences.autoRirFailure)
+    }
+
     private fun learnedRir(): Int {
         val declared = uiState.value.completedWorkouts.asSequence()
             .flatMap { it.sets.asSequence() }

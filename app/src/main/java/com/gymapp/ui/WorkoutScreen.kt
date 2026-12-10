@@ -567,12 +567,7 @@ private fun ActiveWorkoutView(
                     onCompleteAndAddSet = {
                         val current = focusedSets.getOrNull(safeSetIndex)
                         if (current != null && !current.isCompleted) {
-                            val effectiveSet = if (state.usuallyTrainsToFailure && current.rir == null && !current.reachedFailure) {
-                                WorkoutMath.withFailure(current, true)
-                            } else {
-                                current
-                            }
-                            viewModel.completeSetInMode(effectiveSet)
+                            viewModel.completeSetInMode(current)
                         }
                         viewModel.addSet(focusedId)
                         val nextIdx = focusedSets.size
@@ -623,17 +618,12 @@ private fun ActiveWorkoutView(
                     },
                     onToggleCompleted = { set ->
                         val wasCompleted = set.isCompleted
-                        val effectiveSet = if (!wasCompleted && state.usuallyTrainsToFailure && set.rir == null && !set.reachedFailure) {
-                            WorkoutMath.withFailure(set, true)
-                        } else {
-                            set
-                        }
-                        viewModel.completeSetInMode(effectiveSet)
+                        viewModel.completeSetInMode(set)
                         // Un drop no abre descanso ni avanza solo: el usuario agrega el siguiente o sigue.
-                        if (!wasCompleted && !effectiveSet.isDropSet()) {
+                        if (!wasCompleted && !set.isDropSet()) {
                             val isFreeWorkout = state.activeWorkout?.routineId == null
-                            val ssStep = if (!state.warmupMode && effectiveSet.isWorkingSet() && effectiveSet.supersetGroupId != null) {
-                                SupersetEngine.nextStepAfterSet(state.activeSets, effectiveSet.copy(isCompleted = true), orderedIds)
+                            val ssStep = if (!state.warmupMode && set.isWorkingSet() && set.supersetGroupId != null) {
+                                SupersetEngine.nextStepAfterSet(state.activeSets, set.copy(isCompleted = true), orderedIds)
                             } else null
 
                             if (ssStep != null && !ssStep.shouldStartRest && ssStep.nextExerciseId != null) {
@@ -681,7 +671,6 @@ private fun ActiveWorkoutView(
                     onToggleFailure = { viewModel.toggleSetFailure(it) },
                     onSetRir = { s, rir -> viewModel.updateSetRir(s, rir) },
                     suggestion = focusedId?.let { state.progressionTargets[it] },
-                    usuallyTrainsToFailure = state.usuallyTrainsToFailure,
                     barWeightKg = state.preferences.barWeightKg,
                     cablePlateKg = state.preferences.defaultCablePlateKg,
                     recommendSmallMuscleDrop = state.preferences.recommendSmallMuscleDropWeight,
@@ -997,7 +986,6 @@ private fun FocusedExerciseCard(
     onEditRm: (WorkoutSetEntity) -> Unit,
     onDeleteSet: (Long) -> Unit,
     suggestion: ProgressionTarget? = null,
-    usuallyTrainsToFailure: Boolean = false,
     barWeightKg: Double = 20.0,
     cablePlateKg: Double = 5.0,
     recommendSmallMuscleDrop: Boolean = true,
@@ -1570,14 +1558,12 @@ private fun FocusedExerciseCard(
                         onClick = { onDeleteSet(currentSet.id) }
                     )
                 }
-                if (!usuallyTrainsToFailure || !currentSet.reachedFailure && currentSet.rir != null) {
-                    RirChipsRow(
-                        current = if (currentSet.reachedFailure) 0 else currentSet.rir,
-                        isEs = isEs,
-                        compact = compact,
-                        onSelect = { rir -> onSetRir(currentSet, rir) }
-                    )
-                }
+                RirChipsRow(
+                    current = if (currentSet.reachedFailure) 0 else currentSet.rir,
+                    isEs = isEs,
+                    compact = compact,
+                    onSelect = { rir -> onSetRir(currentSet, rir) }
+                )
                 val isSmallIso = exercise != null && !exercise.isCompound() &&
                     VolumeCalculator.resolvePrimaryMuscles(exercise).any { it.isSmall }
                 if (!compact && recommendSmallMuscleDrop && isSmallIso && currentSet.isCompleted &&
@@ -1724,6 +1710,11 @@ private fun BigNumberPill(
                 modifier = Modifier
                     .fillMaxWidth()
                     .bringIntoViewRequester(requester)
+                    // El fantasma se lee por accesibilidad (y los casos E2E pueden verlo):
+                    // el texto dibujado queda tapado por el campo editable en el árbol de UI.
+                    .semantics {
+                        if (value.isEmpty() && hint != null) contentDescription = hint
+                    }
                     .onFocusChanged { focusState ->
                         onEditingChanged(focusState.isFocused)
                         if (focusState.isFocused) {

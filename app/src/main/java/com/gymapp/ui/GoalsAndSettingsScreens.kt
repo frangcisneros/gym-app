@@ -532,6 +532,12 @@ fun SettingsScreen(
                         checked = state.preferences.celebrationsEnabled,
                         onCheckedChange = { viewModel.setCelebrationsEnabled(it) }
                     )
+                    val learnedFailureHabits = if (state.preferences.autoRirFailure) {
+                        state.rirHabits.values.filter { it.enabled }
+                    } else {
+                        emptyList()
+                    }
+                    val learnedFailureSeries = learnedFailureHabits.sumOf { it.sampleSize }
                     SettingsSwitchRow(
                         title = if (isEs) "Detectar fallo automático (RIR 0)" else "Auto-detect failure (RIR 0)",
                         subtitle = if (isEs) {
@@ -540,7 +546,16 @@ fun SettingsScreen(
                             "If you usually train to failure, pre-fills RIR 0 without asking on every set."
                         },
                         checked = state.preferences.autoRirFailure,
-                        onCheckedChange = { viewModel.setAutoRirFailure(it) }
+                        onCheckedChange = { viewModel.setAutoRirFailure(it) },
+                        learnedSubtitle = if (learnedFailureHabits.isEmpty()) null else if (isEs) {
+                            "Aprendido de tus últimas $learnedFailureSeries series"
+                        } else {
+                            "Learned from your last $learnedFailureSeries sets"
+                        },
+                        onForget = if (learnedFailureHabits.isEmpty()) null else {
+                            { viewModel.setAutoRirFailure(false) }
+                        },
+                        forgetLabel = if (isEs) "Olvidar" else "Forget"
                     )
                     SettingsSwitchRow(
                         title = if (isEs) "Recomendar peso según RIR (al fallo)" else "Recommend weight by RIR (to failure)",
@@ -905,7 +920,10 @@ private fun SettingsSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    learnedSubtitle: String? = null,
+    onForget: (() -> Unit)? = null,
+    forgetLabel: String = "Olvidar"
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -919,6 +937,18 @@ private fun SettingsSwitchRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (learnedSubtitle != null) {
+                Text(
+                    text = learnedSubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            if (onForget != null) {
+                TextButton(onClick = onForget) {
+                    Text(forgetLabel)
+                }
+            }
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
