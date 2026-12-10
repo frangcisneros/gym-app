@@ -30,6 +30,20 @@ if ($deviceLines.Count -eq 0) {
     throw "Sin emulador/dispositivo ADB: el gate E2E no se puede correr. Conectá un emulador (docs/EMULADOR.md) y reintentá. No se publica sin E2E."
 }
 
+# 'device' no garantiza un sistema listo para UIAutomator (un emulador recien booteado
+# puede tener SystemUI en ANR): esperar boot completo y package manager.
+$bootCompleted = ""
+for ($i = 0; $i -lt 60; $i++) {
+    $bootCompleted = (& $AdbPath shell getprop sys.boot_completed 2>$null | Out-String).Trim()
+    if ($bootCompleted -eq "1") { break }
+    Start-Sleep -Seconds 2
+}
+if ($bootCompleted -ne "1") {
+    throw "El dispositivo ADB no termino de bootear (sys.boot_completed=$bootCompleted): no se publica sin E2E."
+}
+$pmReady = (& $AdbPath shell pm path android 2>$null | Out-String).Trim()
+if (-not $pmReady) { throw "El package manager del dispositivo no responde: no se publica sin E2E." }
+
 # 3) E2E real. Un caso rojo corta la publicación.
 $apk = "app\build\outputs\apk\prod\debug\app-prod-debug.apk"
 if (-not (Test-Path $apk)) { throw "No se generó ${apk}: el gate no puede correr E2E." }
