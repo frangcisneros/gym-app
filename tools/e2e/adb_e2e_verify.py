@@ -483,8 +483,11 @@ class UiDriver:
         self.adb = adb
         self.artifacts_dir = artifacts_dir
         self.last_xml: str = ""
+        # Metrica de velocidad: cada uiautomator dump cuesta ~2 s; se reporta al final.
+        self.dump_count = 0
 
     def dump_hierarchy(self, retries: int = 4) -> UiHierarchy:
+        self.dump_count += 1
         last_err: Exception | None = None
         for attempt in range(retries):
             use_compressed = attempt % 2 == 0
@@ -511,6 +514,21 @@ class UiDriver:
             hits = h.find_nodes(pattern, **kwargs)
             if hits:
                 return hits
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"Timed out ({timeout_s}s) waiting for pattern: /{pattern}/")
+            time.sleep(poll_s)
+
+    def wait_for_hierarchy(self, pattern: str, timeout_s: float = 8.0, poll_s: float = 0.5, **kwargs) -> tuple[UiHierarchy, list[UiNode]]:
+        """Como wait_for, pero devuelve el dump que encontro el patron.
+
+        Evita el dump extra cuando el caso necesita la jerarquia justo despues de esperar.
+        """
+        deadline = time.monotonic() + timeout_s
+        while True:
+            h = self.dump_hierarchy()
+            hits = h.find_nodes(pattern, **kwargs)
+            if hits:
+                return h, hits
             if time.monotonic() >= deadline:
                 raise AssertionError(f"Timed out ({timeout_s}s) waiting for pattern: /{pattern}/")
             time.sleep(poll_s)
@@ -1721,6 +1739,7 @@ def main() -> int:
                 print(f"[PASS] Case {case_name}")
 
         adb.check_logcat_crashes()
+        print(f"[E2E] uiautomator dumps: {driver.dump_count} (cada uno ~2 s)")
         print("[E2E PASS] All requested ADB UI-Automator flows passed with zero crashes.")
         return 0
     except DeviceGuardError as exc:

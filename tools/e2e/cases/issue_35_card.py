@@ -37,14 +37,16 @@ def _settle(driver) -> None:
         driver.tap_node(hierarchy, accept[0])
 
 
-def _start_session(driver) -> None:
+def _start_session(driver):
     hierarchy = driver.dump_hierarchy()
     if hierarchy.find_nodes(SELECTORS["complete_set_btn"]):
-        return
+        return hierarchy
     driver.tap_text(SELECTORS["hero_start_cta"])
     if driver.dump_hierarchy().find_nodes(PRE_WORKOUT_SKIP):
         driver.tap_text(PRE_WORKOUT_SKIP, scroll_if_needed=False)
-    driver.wait_for(SELECTORS["complete_set_btn"], timeout_s=15.0)
+    # Una lectura por check: el dump que encuentra el boton se reusa para medir la card.
+    hierarchy, _ = driver.wait_for_hierarchy(SELECTORS["complete_set_btn"], timeout_s=15.0)
+    return hierarchy
 
 
 def _density(driver, hierarchy) -> float:
@@ -144,9 +146,7 @@ def _carousel_top(hierarchy, card, density) -> tuple[int, str]:
 
 def flow_issue_35_card(driver) -> None:
     _settle(driver)
-    _start_session(driver)
-
-    hierarchy = driver.dump_hierarchy()
+    hierarchy = _start_session(driver)
     density = _density(driver, hierarchy)
 
     card = _card_bounds(hierarchy)
