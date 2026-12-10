@@ -798,17 +798,17 @@ Francisco: "al final mejoraste el e2e para que sea mucho mas rapido? hacelo" y d
 - `uiautomator dump` tarda 2.30-2.41 s con `--compressed`; el `time` del dispositivo da 2.32 s con 0.17 s de CPU: ~2.15 s son espera (arranque del proceso + conexión de accesibilidad), no disco.
 - El `cat` posterior cuesta 0.05-0.08 s; `exec-out uiautomator dump /dev/tty` entrega el XML directo en 2.31 s (ahorra el cat, no la espera).
 - Animaciones en 0 (`window/transition/animator_scale`) no cambian el tiempo (2.43 s); `--compressed` contra normal tampoco (2.49 s).
-- Lector persistente: el `uiautomator runtest` viejo no corre en API 35 (`NoClassDefFoundError android.test.RepetitiveTest`). La ruta AndroidX (APK de test con socket + `UiDevice.dumpWindowHierarchy`) estima 2-4 h de trabajo y 0.5-1.2 s por lectura al evitar el arranque y la conexión; no se implementó.
+- Lector persistente: el `uiautomator runtest` viejo no corre en API 35 (`NoClassDefFoundError android.test.RepetitiveTest`). La ruta AndroidX quedó implementada (`DumpServerTest` + `tools/e2e/fast_dump.py` + `--fast-dump`; APK androidTest 419 KB). La primera corrida falló con "DumpServer cerro la conexion": el `dumpWindowHierarchy` del test tiró y cerró el socket; falta depurar la excepción antes de medir el ms por lectura.
 
 ### Lecturas por caso
-- Contadores en el harness (`[PASS] Case ... (N dumps)`). Medidos: flow workout 53; `issue_26_29` 8; `issue_27` 9; `issue_28_5b` 83 (resetea y siembra historial); `issue_35_card` 13; `issue_35_warmup` 46; `issue_home_19` 9.
+- Contadores en el harness (`[PASS] Case ... (N dumps)`). Gate verde 11/11 en AVD rw: flow workout 53; `issue_26_29` 8; `issue_27` 9; `issue_28_5b` 83; `issue_30_32` 66; `issue_31` 19; `issue_33` 33; `issue_34` 62; `issue_35_card` 12; `issue_35_warmup` 44; `issue_home_19` 8; `issue_rest_alarm` 50. Total 453.
 - Topes duros `MAX_CASE_DUMPS`/`MAX_FLOW_DUMPS` (medido + margen): un caso que se dispara falla con "regresion de lecturas".
 - `issue_28_5b` ahora resetea al inicio: dependía del carrusel/orden que dejaba `issue_27`.
 
 ### Paralelismo
 - `gate.ps1` corre 3 shards cuando ve 3 dispositivos (`--case` por grupo, flow base en el primero) y exige 11/11; con menos cae al modo secuencial.
 - En esta máquina los clones `-read-only` del mismo AVD no arrancaron (8+ min sin adb). Para 3 en paralelo hacen falta AVDs separados; el userdata del `medium_phone` pesa 7,8 GB, así que clonarlo es caro. El wall de 3 shards no se pudo medir: queda pendiente de infraestructura.
-- Secuencial medido antes: gate 1343 s (11/11, release 0.3.9). Con los cambios de test actuales el gate secuencial falla en `issue_30_32` (ver pendientes); el wall parcial fue 530 s hasta ese caso.
+- Secuencial medido antes: gate 1343 s (11/11, release 0.3.9). Ahora: **1192 s** (11/11) y una corrida previa de 1239 s (11/11), las dos en el mismo AVD rw. `issue_30_32` quedó corregido (al cerrar el resumen la app queda en Entreno y se arranca la rutina desde ahí).
 
 ### Estimaciones
 - Migrar los 11 casos a `connectedAndroidTest` + `ComposeTestRule`: 3-5 días de trabajo; el gate bajaría a ~3-5 min (sin Accessibility por check). No se arrancó.
@@ -816,5 +816,5 @@ Francisco: "al final mejoraste el e2e para que sea mucho mas rapido? hacelo" y d
 
 ### Estado
 - La ronda de botones altos / 0.3.10 quedó parkeada en `wip/botones-card` (05567d2, pusheada): filas dinámicas con weights, 48 dp, capturas y caso E2E medido; falta el gate completo y publicar.
-- `issue_30_32` (test, post-release): el resumen de sesión ("Resumen de sesión"/"Volumen total") no cierra con el botón Cerrar en el AVD read-only; el assert "no volvió a Home" lo detecta y bloquea el 11/11. Próximo paso: reproducir en un AVD rw e instrumentar el cierre.
+- Lector AndroidX: implementado; la corrida falla en el test ("DumpServer cerro la conexion") antes de medir. Sharding: el gate tiene 3 shards pero no se midió (los clones read-only del mismo AVD no arrancaron; los AVDs separados no se crearon). Mutaciones: no se re-corrieron.
 - #20 abierto, #21 sin tocar.
