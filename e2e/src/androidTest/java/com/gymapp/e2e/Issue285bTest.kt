@@ -38,16 +38,16 @@ class Issue285bTest : E2EBase() {
 
         // El toggle NO es el sujeto de este caso: se siembra el estado directo en Room,
         // sin navegar Ajustes (dos superficies con el mismo content-desc rompian el setup).
-        val original = readLogWarmups()
+        val original = dbQueryInt("select logWarmupSets from user_preferences", 1) != 0
 
         var failure: Throwable? = null
         try {
-            setLogWarmups(false)
+            setStateViaHook("logWarmupSets", false)
             startRoutine()
             assertNoWarmupUi()
 
             discardActiveWorkout()
-            setLogWarmups(true)
+            setStateViaHook("logWarmupSets", true)
             startRoutine()
             assertWarmupUi()
 
@@ -94,7 +94,7 @@ class Issue285bTest : E2EBase() {
             try {
                 discardActiveWorkout()
                 waitMainPanel()
-                setLogWarmups(original)
+                setStateViaHook("logWarmupSets", original)
             } catch (cleanup: Throwable) {
                 // Si el caso ya fallo, no tapar la causa con un fallo de limpieza.
                 if (failure == null) throw cleanup
@@ -176,6 +176,17 @@ class Issue285bTest : E2EBase() {
     }
 
     /** Ajustes se abre por el acceso de la barra superior (content-desc), no barriendo la Home. */
+    /** Siembra la preferencia por el hook de debug y reinicia la pantalla; el caso sigue
+     *  verificando el comportamiento por UI. Nada de navegar Ajustes para el setup. */
+    private fun setStateViaHook(extra: String, enabled: Boolean) {
+        shell("am broadcast -a com.gymapp.DEBUG_E2E_SET_STATE -p com.gymapp --ez $extra $enabled")
+        shell("am force-stop com.gymapp")
+        shell("am start -W -n com.gymapp/.MainActivity")
+        waitAppWindow()
+        if (!isHomeActive()) {
+            throw AssertionError("Tras el hook no se llego a Home. Visibles: " + allTexts().joinToString("; "))
+        }
+    }
     private fun openSettings() {
         goHome()
         ensureAppFocused()
@@ -356,14 +367,20 @@ class Issue285bTest : E2EBase() {
         fun addCards(): List<Nodo> = nodes().filter {
             (addRe.containsMatchIn(it.text) || addRe.containsMatchIn(it.desc)) &&
                 it.bounds.height() > 0 &&
-                it.bounds.top >= 0 && it.bounds.bottom <= device.displayHeight
+                it.bounds.top < device.displayHeight && it.bounds.bottom > 0
         }
+        // La card "+ Agregar" vive al final del carrusel horizontal: se barre hacia la
+        // izquierda hasta verla; si no aparece, un scroll vertical por si esta debajo.
         var cards = addCards()
         var swipe = 0
-        while (cards.isEmpty() && swipe < 12) {
-            if (swipe % 2 == 0) swipeCarouselRight() else swipeCarouselLeft()
+        while (cards.isEmpty() && swipe < 10) {
+            swipeCarouselLeft()
             cards = addCards()
             swipe++
+        }
+        if (cards.isEmpty()) {
+            swipeContentUp()
+            cards = addCards()
         }
         if (cards.isEmpty()) {
             throw AssertionError(
