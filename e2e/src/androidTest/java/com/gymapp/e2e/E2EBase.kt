@@ -227,10 +227,15 @@ abstract class E2EBase {
         val deadline = System.currentTimeMillis() + timeoutMs
         val windowMs = 150L
         while (true) {
-            device.wait(androidx.test.uiautomator.Until.findObject(By.text(pattern)), windowMs)
-                ?.let { return Nodo(it, it.text ?: "", it.contentDescription ?: "", it.visibleBounds) }
-            device.wait(androidx.test.uiautomator.Until.findObject(By.desc(pattern)), windowMs)
-                ?.let { return Nodo(it, it.text ?: "", it.contentDescription ?: "", it.visibleBounds) }
+            // El nodo puede quedar stale entre encontrarlo y leerlo (recomposicion de Compose):
+            // se descarta y se reintenta dentro del mismo deadline, sin propagar la excepcion.
+            val hit = runCatching {
+                device.wait(androidx.test.uiautomator.Until.findObject(By.text(pattern)), windowMs)
+                    ?.let { Nodo(it, it.text ?: "", it.contentDescription ?: "", it.visibleBounds) }
+                    ?: device.wait(androidx.test.uiautomator.Until.findObject(By.desc(pattern)), windowMs)
+                        ?.let { Nodo(it, it.text ?: "", it.contentDescription ?: "", it.visibleBounds) }
+            }.getOrNull()
+            if (hit != null) return hit
             if (System.currentTimeMillis() >= deadline) return null
         }
     }
