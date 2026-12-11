@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-09",
+  "updated": "2026-12-11",
   "features": [
     {
       "id": "agrupar-rutinas-por-grupo",
@@ -305,6 +305,171 @@
       "from": "owner",
       "date": "2026-12-09",
       "status": "done"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-10",
+      "status": "pending",
+      "mailId": "<010001a260632224-3f210f46-00d9-46d4-873b-1e9b1b793fe7-000000@email.amazonses.com>",
+      "issueNumber": 36,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/36"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-2",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-10",
+      "status": "pending",
+      "mailId": "<010001a2612e7690-b46d06bc-6215-47e1-8350-8827ea932d91-000000@email.amazonses.com>",
+      "issueNumber": 37,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/37"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-3",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-10",
+      "status": "pending",
+      "mailId": "<010001a2614bd990-ebd133eb-11b2-4446-b0f8-4e62e7ffded0-000000@email.amazonses.com>",
+      "issueNumber": 38,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/38"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-4",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-10",
+      "status": "pending",
+      "mailId": "<010001a261ca2a95-f92c2c7a-eb83-4337-9ee2-dc9499ad0956-000000@email.amazonses.com>",
+      "issueNumber": 39,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/39"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-5",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-10",
+      "status": "pending",
+      "mailId": "<010001a261d701ad-505c2a8f-4321-4c9a-8de4-d8639229f955-000000@email.amazonses.com>",
+      "issueNumber": 40,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/40"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-6",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-10",
+      "status": "pending",
+      "mailId": "<010001a261dc422a-1f3a6d1e-413d-450d-a813-6b21e9378c3f-000000@email.amazonses.com>",
+      "issueNumber": 41,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/41"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-7",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-10",
+      "status": "pending",
+      "mailId": "<010001a262092bb5-8b63465b-18e0-4755-bd6f-b27307b58fb2-000000@email.amazonses.com>",
+      "issueNumber": 42,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/42"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-8",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-10",
+      "status": "pending",
+      "mailId": "<010001a2621e9e7e-725bbe9d-f6d2-4416-9c92-2b0dcf3e9e5f-000000@email.amazonses.com>",
+      "issueNumber": 43,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/43"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-9",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-10",
+      "status": "pending",
+      "mailId": "<010001a2622a8628-0b62593a-de2a-44be-bec9-99236a4e2d77-000000@email.amazonses.com>",
+      "issueNumber": 44,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/44"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-10",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-10",
+      "status": "pending",
+      "mailId": "<010001a262611cec-8b4724be-bbaa-4580-8a09-9cea638bb7aa-000000@email.amazonses.com>",
+      "issueNumber": 45,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/45"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-11",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-11",
+      "status": "pending",
+      "mailId": "<010001a262669dec-676d4794-14ad-4cdf-bdb8-4c717cc18e49-000000@email.amazonses.com>",
+      "issueNumber": 46,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/46"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-12",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-11",
+      "status": "pending",
+      "mailId": "<010001a2626d28b8-4222eb0b-3d9e-4b97-baed-4458b9e9051e-000000@email.amazonses.com>",
+      "issueNumber": 47,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/47"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-13",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-11",
+      "status": "pending",
+      "mailId": "<010001a26278ead3-c45488ec-d274-4963-834e-a585c21e2dd8-000000@email.amazonses.com>",
+      "issueNumber": 48,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/48"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-14",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-11",
+      "status": "pending",
+      "mailId": "<010001a2629a31eb-fc3d0645-775f-49d4-ae1e-069374e3321a-000000@email.amazonses.com>",
+      "issueNumber": 49,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/49"
+    },
+    {
+      "id": "ejercicio-personalizado-e2e-idea-31-pecho-mancue-15",
+      "type": "idea",
+      "text": "Ejercicio personalizado: E2E Idea 31 (Pecho, Mancuernas). Sumarlo al catálogo y generar su gif.",
+      "from": "anon",
+      "date": "2026-12-11",
+      "status": "pending",
+      "mailId": "<010001a262a02e24-c02edfb4-9a12-4c2c-86d9-fb384600fdad-000000@email.amazonses.com>",
+      "issueNumber": 50,
+      "issueUrl": "https://github.com/frangcisneros/gym-app/issues/50"
     }
   ]
 }
