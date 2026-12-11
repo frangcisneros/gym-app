@@ -284,12 +284,15 @@ class Issue35WarmupTest : E2EBase() {
     fun flowIssue35Warmup() {
         nowSet()
         waitAny(Sel.HERO_TODAY, 20_000)
+        val tStart = System.currentTimeMillis()
         tapAny(Sel.HERO_START)
         // La hoja "Antes de arrancar" aparece con delay: esperar card o hoja.
         awaitWorkoutCard(15_000)
+        println("[TIMING] warmup card=" + (System.currentTimeMillis() - tStart) + "ms")
         // La card se dibuja antes de que Room entregue las series; sin esto el toque del toggle
         // puede caer con currentSet nulo y no reescribir el set actual.
         awaitStableSetLabel()
+        println("[TIMING] warmup label=" + (System.currentTimeMillis() - tStart) + "ms")
 
         // 1) La serie actual debe ser calentamiento (la rutina sembrada trae una).
         if (!currentIsWarmup()) {

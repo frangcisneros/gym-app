@@ -408,6 +408,7 @@ class Issue285bTest : E2EBase() {
             )
         }
 
+        val tAdd = System.currentTimeMillis()
         tap(cards.maxBy { it.bounds.centerY() })
         waitAny(PICKER_SEARCH, 8_000)
         val editables = nodes().filter { it.obj.isEditable }
@@ -419,6 +420,7 @@ class Issue285bTest : E2EBase() {
         tap(options.maxBy { it.bounds.centerY() })
         // Control exclusivo de la sesion: "volumen|kg|series" tambien existe en HOME.
         waitAny(Sel.COMPLETE_SET, 12_000)
+        println("[TIMING] 285b add=" + (System.currentTimeMillis() - tAdd) + "ms")
     }
 
     /** Enfoca el ejercicio agregado. Nunca toca el titulo de la card (abre el detalle). */
