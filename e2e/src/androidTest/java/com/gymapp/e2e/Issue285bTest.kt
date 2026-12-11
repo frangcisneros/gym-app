@@ -177,9 +177,25 @@ class Issue285bTest : E2EBase() {
     private fun openSettings() {
         goHome()
         ensureAppFocused()
+        if (anyMatch(Sel.HERO_TODAY).isEmpty()) {
+            throw AssertionError(
+                "No se llego a Home antes de abrir Ajustes. Visibles: " + allTexts().joinToString("; ")
+            )
+        }
         val entry = waitForAny("^ajustes$|^settings$", 10_000)
             ?: throw AssertionError("No hay acceso a Ajustes. Visibles: " + allTexts().joinToString("; "))
-        tap(entry)
+        // Evidencia: el nodo desc="Ajustes" es [975,116][1038,179] clickable=false; su ancestro
+        // clickable es [944,85][1070,211] (centro 1007,148). Se toca el centro del ancestro con
+        // device.click, no el hijo.
+        var target = entry.obj
+        var hops = 0
+        while (!target.isClickable && hops < 5) {
+            target = target.parent ?: break
+            hops++
+        }
+        val box = target.visibleBounds
+        device.click(box.centerX(), box.centerY())
+        sleep(300)
         // Estado real: la pantalla de Ajustes esta compuesta (titulo + una fila propia).
         val ready = System.currentTimeMillis() + 15_000
         var opened = false

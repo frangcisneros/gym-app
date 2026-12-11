@@ -139,14 +139,24 @@ abstract class E2EBase {
                 sleep(300)
                 return@repeat
             }
+            // Una subpantalla tiene "Volver" en la barra: el Home sigue compuesto detras y
+            // By.text lo encuentra igual, asi que el hero solo no alcanza como senal.
+            if (anyMatch("^volver$|^back$").isNotEmpty()) {
+                device.pressBack()
+                sleep(300)
+                return@repeat
+            }
             if (anyMatch(Sel.HERO_TODAY).isNotEmpty()) return
             if (tapIfAny(Sel.ACCEPT, 600)) { sleep(600); return@repeat }
             device.pressBack()
             sleep(300)
         }
-        if (runCatching { device.currentPackageName }.getOrDefault("") != pkg) {
+        if (anyMatch(Sel.HERO_TODAY).isEmpty()) {
+            // Puede haber quedado en otra pantalla (p. ej. Rutinas y Agenda): relanzar la
+            // actividad deja HOME de verdad, y se espera el hero por estado.
             shell("am start -W -n $mainActivity")
             waitAppWindow()
+            waitForAny(Sel.HERO_TODAY, 15_000)
         }
     }
 
