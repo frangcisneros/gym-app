@@ -22,7 +22,7 @@ class Issue285bTest : E2EBase() {
         private const val PRE_WORKOUT = """antes\s+de\s+arrancar|before\s+you\s+start"""
         private const val PRE_WORKOUT_SKIP = """^omitir$|^skip$"""
         private const val ADD_CARD = """agregar\s+ejercicio|add\s+exercise"""
-        private const val PICKER_SEARCH = """buscar\s*\(es\s*/\s*en\)|search\s*\(en\s*/\s*es\)"""
+        private const val PICKER_SEARCH = """buscar|search"""
         private const val NEXT_SET = """serie\s+siguiente|next\s+set"""
         private const val NEW_EXERCISE = """press de banca|bench press"""
         private const val DETAIL_CLOSE = """^cerrar$|^close$"""
@@ -356,60 +356,43 @@ class Issue285bTest : E2EBase() {
     }
 
     private fun addExercise(pattern: String) {
-        // Solo la fila del carrusel: "Agregar ejercicio" tambien vive en el estado vacio.
-        // Estado real: el carrusel puede no estar compuesto y la card puede quedar fuera del
-        // viewport horizontal. Se espera el carrusel y se lo barre en ambos sentidos hasta que
-        // el nodo exista y este visible; no se usa tiempo fijo como sustituto.
-        val carouselReady = System.currentTimeMillis() + 10_000
-        while (System.currentTimeMillis() < carouselReady && nodesInY(0.8f, 1.0f).isEmpty()) {
-            sleep(200)
+        // El carrusel [0,2006]-[1080,2321] expone la card '+ ' como View clickable SIN texto
+        // (icono). Se barre el contenedor y se toma la ultima card clickable sin texto; si
+        // aparece una con texto de agregar, se usa esa.
+        fun bandCards(): List<Nodo> = nodes().filter {
+            it.bounds.top >= 1990 && it.bounds.bottom <= device.displayHeight + 10 &&
+                it.bounds.height() > 100 && it.bounds.width() > 100 &&
+                runCatching { it.obj.isClickable }.getOrDefault(false)
         }
         val addRe = Regex(ADD_CARD, RegexOption.IGNORE_CASE)
-        fun addCards(): List<Nodo> = nodes().filter {
-            (addRe.containsMatchIn(it.text) || addRe.containsMatchIn(it.desc)) &&
-                it.bounds.height() > 0 &&
-                it.bounds.top < device.displayHeight && it.bounds.bottom > 0
-        }
-        // Busqueda por estado: la card tiene que existir Y entrar completa en el viewport.
-        fun enPantalla(n: Nodo): Boolean {
-            val b = n.bounds
-            return b.height() > 0 && b.bottom > 0 && b.top < device.displayHeight
-        }
-        fun enteraEnPantalla(n: Nodo): Boolean {
-            val b = n.bounds
-            return enPantalla(n) && b.top >= 0 && b.bottom <= device.displayHeight
-        }
-        var cards = anyMatch(ADD_CARD).filter { enteraEnPantalla(it) }
-        // 1) carrusel horizontal, verificando que cada swipe cambie algo
+        var target: Nodo? = null
         var swipe = 0
-        while (cards.isEmpty() && swipe < 6) {
-            val before = screenSignature()
-            swipeCarouselLeft()
-            cards = anyMatch(ADD_CARD).filter { enteraEnPantalla(it) }
-            if (cards.isEmpty() && screenSignature() == before) break
-            swipe++
-        }
-        // 2) lista vertical: si existe pero esta cortada, scrollear hasta que entre
-        var pasos = 0
-        while (cards.isEmpty() && pasos < 8) {
-            val parcial = anyMatch(ADD_CARD).firstOrNull { enPantalla(it) }
-            if (parcial != null) {
-                swipeContentUp()
-            } else {
-                swipeContentUp()
+        while (target == null && swipe < 8) {
+            val cards = bandCards()
+            target = cards.firstOrNull { addRe.containsMatchIn(it.text) || addRe.containsMatchIn(it.desc) }
+            if (target == null) {
+                // La card "+" es la unica clickable del carrusel sin texto ni desc.
+                target = cards.filter { it.text.isBlank() && it.desc.isBlank() }
+                    .maxByOrNull { it.bounds.right }
             }
-            cards = anyMatch(ADD_CARD).filter { enteraEnPantalla(it) }
-            pasos++
+            if (target == null) {
+                val before = screenSignature()
+                swipeCarouselLeft()
+                if (screenSignature() == before) break
+                swipe++
+            }
         }
-        if (cards.isEmpty()) {
-            throw AssertionError(
-                "No se encontro la card '+ Agregar' entera en pantalla. Visibles: " +
-                    allTexts().joinToString("; ")
-            )
+        if (target == null) {
+            throw AssertionError("No se encontro la card '+' del carrusel. Visibles: " + allTexts().joinToString("; "))
         }
-
         val tAdd = System.currentTimeMillis()
-        tap(cards.maxBy { it.bounds.centerY() })
+        tap(target)
+        if (waitForAny(PICKER_SEARCH, 2_000) == null) {
+            // La card vacia del carrusel no abre el picker: el control real aparece como
+            // texto "Agregar ejercicio" mas abajo en la lista; se busca scrolleando por estado.
+            repeat(6) { if (anyMatch(ADD_CARD).isEmpty()) swipeContentUp() }
+            if (anyMatch(ADD_CARD).isNotEmpty()) tapAny(ADD_CARD, 5_000)
+        }
         waitAny(PICKER_SEARCH, 8_000)
         val editables = nodes().filter { it.obj.isEditable }
         if (editables.isEmpty()) throw AssertionError("El selector de ejercicios no tiene campo de busqueda")

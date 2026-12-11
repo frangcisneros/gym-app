@@ -291,7 +291,9 @@ class Issue35WarmupTest : E2EBase() {
 
         // 1) La serie actual debe ser calentamiento (la rutina sembrada trae una).
         if (!currentIsWarmup()) {
+            // Primero el estado del toggle (que refleje la posicion nueva), despues el label.
             tapAny(warmupPill)
+            if (waitForAny(Sel.WARMUP_OFF, 8_000) == null) tapIfAny(warmupPill, 3_000)
             // El toque reescribe el set actual en Room: medido ~6.5 s bajo carga porque la
             // escritura queda detras de las del arranque. Esperar la etiqueta real y, si el
             // primer toque no se aplico (la pill sigue en "Marcar calentamiento"), reintentarlo.
