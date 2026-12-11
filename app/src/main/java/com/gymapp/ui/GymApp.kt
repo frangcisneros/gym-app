@@ -54,6 +54,8 @@ import com.gymapp.data.UsageLogger
 import com.gymapp.domain.LoadVariant
 import com.gymapp.domain.VolumeFunFacts
 import com.gymapp.domain.WorkoutMath
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 enum class AppDestination {
     HOME,
@@ -77,7 +79,11 @@ fun GymApp(viewModel: GymViewModel) {
     val lang = state.language
     val isEs = lang == AppLanguage.ES
     val context = LocalContext.current
-    var showTelemetryPrompt by remember { mutableStateOf(UsageLogger.shouldShowPrompt(context)) }
+    // SharedPreferences fuera del hilo principal: en main costaba ~1 s de DiskRead por arranque.
+    var showTelemetryPrompt by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        showTelemetryPrompt = withContext(Dispatchers.IO) { UsageLogger.shouldShowPrompt(context) }
+    }
 
     LaunchedEffect(destination) {
         UsageLogger.log(context, "screen_view", "dest=${destination.name}")

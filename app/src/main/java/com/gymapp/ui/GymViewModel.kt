@@ -76,6 +76,7 @@ import com.gymapp.domain.SessionVolumeSummary
 import com.gymapp.domain.VolumeCalculator
 import com.gymapp.domain.WorkoutMath
 import com.gymapp.domain.recommendDropWeight
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,6 +89,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 /** Entreno libre terminado que se puede guardar como rutina. */
@@ -1623,25 +1625,38 @@ class GymViewModel(
     }
 
     private fun restoreRestTimerIfPending() {
-        val prefs = appContext?.getSharedPreferences(REST_PREFS_NAME, Context.MODE_PRIVATE) ?: return
-        val savedEnd = prefs.getLong(KEY_REST_END_MS, 0L)
-        val savedTotal = prefs.getInt(KEY_REST_TOTAL_S, 90)
-        val savedWorkoutId = prefs.getLong(KEY_REST_WORKOUT_ID, -1L)
-        val savedNextExerciseId = prefs.getLong(KEY_REST_NEXT_EXERCISE_ID, -1L).takeIf { it > 0L }
-        if (savedEnd <= System.currentTimeMillis()) {
-            if (savedEnd > 0L) UsageLogger.log(appContext, "rest_restore_expired", "workoutId=$savedWorkoutId")
-            clearPersistedRestTimer()
-            return
-        }
         viewModelScope.launch {
+            // SharedPreferences fuera del hilo principal: leerlas en el init del ViewModel
+            // medía ~1 s de StrictMode DiskRead en cada arranque de sesión.
+            val saved = withContext(Dispatchers.IO) {
+                val prefs = appContext?.getSharedPreferences(REST_PREFS_NAME, Context.MODE_PRIVATE)
+                    ?: return@withContext null
+                longArrayOf(
+                    prefs.getLong(KEY_REST_END_MS, 0L),
+                    prefs.getInt(KEY_REST_TOTAL_S, 90).toLong(),
+                    prefs.getLong(KEY_REST_WORKOUT_ID, -1L),
+                    prefs.getLong(KEY_REST_NEXT_EXERCISE_ID, -1L)
+                )
+            } ?: return@launch
+            val savedEnd = saved[0]
+            val savedTotal = saved[1].toInt()
+            val savedWorkoutId = saved[2]
+            val savedNextExerciseId = saved[3].takeIf { it > 0L }
+            if (savedEnd <= System.currentTimeMillis()) {
+                if (savedEnd > 0L) {
+                    UsageLogger.log(appContext, "rest_restore_expired", "workoutId=$savedWorkoutId")
+                }
+                withContext(Dispatchers.IO) { clearPersistedRestTimer() }
+                return@launch
+            }
             val active = dao.observeActiveWorkout().first()
             if (active == null || (savedWorkoutId > 0L && savedWorkoutId != active.id)) {
-                clearPersistedRestTimer()
+                withContext(Dispatchers.IO) { clearPersistedRestTimer() }
                 return@launch
             }
             val rem = ((savedEnd - System.currentTimeMillis() + 999L) / 1000L).toInt().coerceAtLeast(0)
             if (rem <= 0) {
-                clearPersistedRestTimer()
+                withContext(Dispatchers.IO) { clearPersistedRestTimer() }
                 return@launch
             }
             restPlannedSeconds = savedTotal.coerceAtLeast(rem)

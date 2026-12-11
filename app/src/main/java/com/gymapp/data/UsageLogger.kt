@@ -58,7 +58,11 @@ object UsageLogger {
         ioExecutor.execute { runCatching { cachedLevel = loadLevel(context) } }
     }
 
-    fun getLevel(context: Context): TelemetryLevel = cachedLevel ?: loadLevel(context).also { cachedLevel = it }
+    /**
+     * Nivel cacheado: nunca abre SharedPreferences. Lo precarga [warmUp] en el hilo de I/O;
+     * mientras tanto vale FULL, que es el default de la preferencia.
+     */
+    fun getLevel(context: Context): TelemetryLevel = cachedLevel ?: TelemetryLevel.FULL
 
     fun setLevel(context: Context, level: TelemetryLevel) {
         cachedLevel = level
@@ -74,6 +78,7 @@ object UsageLogger {
         }
     }
 
+    /** Lee SharedPreferences: llamar SOLO fuera del hilo principal. */
     fun shouldShowPrompt(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getInt(KEY_PROMPT_VERSION, 0) < CURRENT_PROMPT_VERSION
@@ -94,13 +99,15 @@ object UsageLogger {
 
     fun log(context: Context?, event: String, details: String = "") {
         val ctx = context ?: return
-        if (getLevel(ctx) != TelemetryLevel.FULL) return
         val timestamp = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
         val cleanEvent = sanitize(event).replace('\n', ' ')
         val cleanDetails = sanitize(details).replace('\n', ' ').take(300)
         val line = if (cleanDetails.isBlank()) "$timestamp | $cleanEvent" else "$timestamp | $cleanEvent | $cleanDetails"
         // Escritura y recorte fuera del hilo principal, serializados en un unico hilo.
         ioExecutor.execute {
+            // El nivel se consulta en el hilo de I/O: [warmUp] corre antes en este mismo hilo
+            // y [getLevel] ya no abre SharedPreferences.
+            if (getLevel(ctx) != TelemetryLevel.FULL) return@execute
             synchronized(lock) {
                 runCatching {
                     val file = File(ctx.filesDir, LOG_FILE_NAME)
