@@ -52,8 +52,8 @@ class Issue285bTest : E2EBase() {
             assertWarmupUi()
 
             // Ejercicio agregado a mitad de sesion: sus series nacen en 0/0, sin precarga.
-            addExercise(NEW_EXERCISE)
-            focusExercise(NEW_EXERCISE)
+            val added = addExercise(NEW_EXERCISE)
+            focusExercise(added)
             assertInputsEmpty()
 
             // Completar la serie y avanzar/saltar descanso.
@@ -355,35 +355,26 @@ class Issue285bTest : E2EBase() {
         sleep(400)
     }
 
-    private fun addExercise(pattern: String) {
-        // El carrusel [0,2006]-[1080,2321] expone la card '+ ' como View clickable SIN texto
-        // (icono). Se barre el contenedor y se toma la ultima card clickable sin texto; si
-        // aparece una con texto de agregar, se usa esa.
-        fun bandCards(): List<Nodo> = nodes().filter {
-            it.bounds.top >= 1990 && it.bounds.bottom <= device.displayHeight + 10 &&
-                it.bounds.height() > 100 && it.bounds.width() > 100 &&
-                runCatching { it.obj.isClickable }.getOrDefault(false)
-        }
+    private fun addExercise(pattern: String): String {
+        // Evidencia (volcado manual): al final del carrusel hay una card clickable
+        // [498,2006][687,2321] cuyo hijo lleva content-desc="Agregar ejercicio". Se busca el
+        // nodo por texto O desc en todo el arbol y se toca su ancestro clickable; si no esta,
+        // se barre el carrusel hasta el final.
         val addRe = Regex(ADD_CARD, RegexOption.IGNORE_CASE)
-        var target: Nodo? = null
+        fun addNode(): Nodo? = nodes().firstOrNull {
+            addRe.containsMatchIn(it.text) || addRe.containsMatchIn(it.desc)
+        }
+        var target = addNode()
         var swipe = 0
         while (target == null && swipe < 8) {
-            val cards = bandCards()
-            target = cards.firstOrNull { addRe.containsMatchIn(it.text) || addRe.containsMatchIn(it.desc) }
-            if (target == null) {
-                // La card "+" es la unica clickable del carrusel sin texto ni desc.
-                target = cards.filter { it.text.isBlank() && it.desc.isBlank() }
-                    .maxByOrNull { it.bounds.right }
-            }
-            if (target == null) {
-                val before = screenSignature()
-                swipeCarouselLeft()
-                if (screenSignature() == before) break
-                swipe++
-            }
+            val before = screenSignature()
+            swipeCarouselLeft()
+            target = addNode()
+            if (target == null && screenSignature() == before) break
+            swipe++
         }
         if (target == null) {
-            throw AssertionError("No se encontro la card '+' del carrusel. Visibles: " + allTexts().joinToString("; "))
+            throw AssertionError("No se encontro la card 'Agregar ejercicio' en el carrusel. Visibles: " + allTexts().joinToString("; "))
         }
         val tAdd = System.currentTimeMillis()
         tap(target)
@@ -400,10 +391,19 @@ class Issue285bTest : E2EBase() {
         waitAny(pattern, 8_000)
         val options = anyMatch(pattern).filter { !it.obj.isEditable }
         if (options.isEmpty()) throw AssertionError("No aparecio el ejercicio $pattern en el selector")
+        val chosen = options.maxBy { it.bounds.centerY() }.text.ifBlank { options.maxBy { it.bounds.centerY() }.desc }
         tap(options.maxBy { it.bounds.centerY() })
+        // El picker puede requerir confirmar; si sigue abierto, se confirma y se espera a que
+        // cierre (desaparece el campo de busqueda) antes de buscar el ejercicio en la sesion.
+        if (anyMatch(PICKER_SEARCH).isNotEmpty()) {
+            tapIfAny("^agregar$|^add$|^listo$|^done$|^confirmar$", 3_000)
+            val closed = System.currentTimeMillis() + 8_000
+            while (System.currentTimeMillis() < closed && anyMatch(PICKER_SEARCH).isNotEmpty()) sleep(200)
+        }
         // Control exclusivo de la sesion: "volumen|kg|series" tambien existe en HOME.
         waitAny(Sel.COMPLETE_SET, 12_000)
-        println("[TIMING] 285b add=" + (System.currentTimeMillis() - tAdd) + "ms")
+        println("[TIMING] 285b add=" + (System.currentTimeMillis() - tAdd) + "ms chosed=" + chosen)
+        return chosen
     }
 
     /** Enfoca el ejercicio agregado. Nunca toca el titulo de la card (abre el detalle). */
