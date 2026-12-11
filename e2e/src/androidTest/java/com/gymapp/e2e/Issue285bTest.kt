@@ -403,6 +403,11 @@ class Issue285bTest : E2EBase() {
         // Control exclusivo de la sesion: "volumen|kg|series" tambien existe en HOME.
         waitAny(Sel.COMPLETE_SET, 12_000)
         println("[TIMING] 285b add=" + (System.currentTimeMillis() - tAdd) + "ms chosed=" + chosen)
+        val inserted = dbQueryInt(
+            "select count(*) from workout_sets s join exercises e on e.id = s.exerciseId where e.nameEs = '$chosen'",
+            0
+        )
+        println("[CHECK] sets insertadas para '" + chosen + "' = " + inserted)
         return chosen
     }
 
