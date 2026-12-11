@@ -21,14 +21,32 @@ adb install -r app\build\outputs\apk\prod\debug\app-prod-debug.apk
 
 Ruta: `app\build\outputs\apk\prod\debug\app-prod-debug.apk`.
 
-E2E de regresiones W8 (los casos de `tools/e2e/cases/`):
+E2E de regresiones (suite Kotlin, módulo `:e2e`, 11 casos + `SmokeTest` = 12 tests):
 
 ```powershell
-./gradlew.bat :e2e:connectedDebugAndroidTest   # suite Kotlin (11 casos)
-# Tiempo esperado: 11/11 en ~430-560 s con un AVD; ~340 s shardeado en 3 AVD.
+.\gradlew.bat :app:assembleProdDebug :e2e:assembleDebug :e2e:assembleDebugAndroidTest
+adb install -r app\build\outputs\apk\prod\debug\app-prod-debug.apk
+adb install -r -t e2e\build\outputs\apk\debug\e2e-debug.apk
+adb install -r -t e2e\build\outputs\apk\androidTest\debug\e2e-debug-androidTest.apk
+adb shell am instrument -w com.gymapp.e2e.test/androidx.test.runner.AndroidJUnitRunner
+# Un caso: -e class com.gymapp.e2e.Issue35WarmupTest
+# Shards: -e numShards 3 -e shardIndex N (gate con 3 AVD)
 ```
 
-Los artefactos de fallo van a `tools/e2e/artifacts/` (ignorado por git). `--cases` no falla si no hay casos.
+`:e2e:connectedDebugAndroidTest` corre la suite pero **no instala la APK de la app**: valida el binario que ya está en el dispositivo. Instalar siempre el build actual (lo hace `tools/release/gate.ps1`).
+
+Tiempos medidos (1 AVD `medium_phone`, headless): 12/12 en **816,9 s** con los finders por enumeración (antes 553,7 s con `By.text`); shardeado en 3 AVD ~340 s. Un caso aislado: 40-140 s.
+
+Pruebas de mutación (reintroducir cada bug y exigir rojo real):
+
+```powershell
+.\tools\e2e\mutaciones.ps1          # las 7
+.\tools\e2e\mutaciones.ps1 -Only 2,3
+```
+
+Los artefactos de fallo van a `files/fallos/` dentro del sandbox de **`com.gymapp.e2e`** (el proceso de test no puede escribir en el de `com.gymapp`): dump de nodos + screenshot.
+
+El reporte de las mutaciones queda en `e2e/build/mutaciones.md`.
 
 ## 3. Datos
 

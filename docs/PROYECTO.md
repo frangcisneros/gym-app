@@ -818,3 +818,27 @@ Francisco: "al final mejoraste el e2e para que sea mucho mas rapido? hacelo" y d
 - La ronda de botones altos / 0.3.10 quedó parkeada en `wip/botones-card` (05567d2, pusheada): filas dinámicas con weights, 48 dp, capturas y caso E2E medido; falta el gate completo y publicar.
 - Lector AndroidX: implementado; la corrida falla en el test ("DumpServer cerro la conexion") antes de medir. Sharding: el gate tiene 3 shards pero no se midió (los clones read-only del mismo AVD no arrancaron; los AVDs separados no se crearon). Mutaciones: no se re-corrieron.
 - #20 abierto, #21 sin tocar.
+## 20. Iteración 2026-12-11 (E2E Kotlin estable: finders, Room y prefs fuera de main)
+
+### Pedido
+Cerrar la intermitencia de `Issue35WarmupTest`, medir una segunda corrida completa 11/11 y dejar las 7 mutaciones en rojo real contra la suite Kotlin.
+
+### Causa raíz (medida, no supuesta)
+- **Finders de UiAutomator.** Con el label `Calent. 1 de 1` ya pintado, `device.findObjects(By.text(...))` devolvía 0 y `Until.findObject` seguía sirviendo la jerarquía cacheada: el caso esperaba 20 s un texto que estaba en pantalla. Además un label viejo hacía pasar `waitForAny(posWarmup)` en verde.
+- **Assert de marcado global.** Contaba calentamientos de toda la sesión: un warmup pendiente de otro ejercicio hacía pasar el toque aunque no hubiera reescrito el set enfocado.
+- **SharedPreferences en el hilo principal.** StrictMode midió `DiskReadViolation` de 621-1231 ms por arranque en `UsageLogger.shouldShowPrompt` (composición de `GymApp`) y en `GymViewModel.restoreRestTimerIfPending` (init del VM); 40 launches en la suite. Esos stalls de main retrasaban las recomposiciones y empujaban los labels contra los topes.
+
+### Fix
+- `E2EBase.anyMatch` enumera `nodes()` y matchea en proceso con `patternFor`; `waitForAny` es un poll sobre esa lectura. `Issue35WarmupTest` decide el tipo de serie por Room (`focusedWarmups()`/`awaitWarmups`, scopeado al primer ejercicio con series pendientes) y espera labels con `awaitLabel`/`awaitNode`. `Issue34Test.findBySmallScroll` espera el detalle antes de barrer. `anyMatchGlobal` cubre los diálogos del sistema, que quedan fuera del filtro por paquete.
+- App: `UsageLogger.getLevel` sin disco (nivel cacheado; chequeo de nivel dentro del hilo de I/O), `GymApp` resuelve el prompt de telemetría en `Dispatchers.IO`, `restoreRestTimerIfPending` lee y limpia prefs en IO.
+- Artefactos de fallo: el TestWatcher escribía en el sandbox de `com.gymapp` desde el proceso de test (no puede); ahora usa `instrumentation.context.filesDir` (`com.gymapp.e2e`) y los dumps existen.
+
+### Mediciones
+- `Issue35WarmupTest` dirigido: 3/3 (`OK (1 test)`, 96-116 s). Con los anclajes `^...$` restaurados y `Issue285bTest` (matcher global): 2/2 en 228,6 s.
+- Suite completa en 1 AVD: **12/12 en 816,9 s** y **12/12 en 693,6 s** (mismo build de app; el AVD explica la diferencia). Antes de los finders nuevos: 553,7 s en 11/11.
+- Mutaciones (`tools/e2e/mutaciones.ps1`, reporte en `e2e/build/mutaciones.md`): **7/7 en rojo por el motivo esperado** — aire externo 19,6 s · prefill sólido 41,6 s · descanso sólo en efectivas 54,5 s · toggle no autoritativo 78,0 s · aviso sin alarma 36,2 s · alarma sin notificación 110,8 s · déficit #19 23,2 s.
+
+### Estado
+- Pendiente: wall shardeado en 3 AVD con los finders nuevos; el costo por lectura subió (694-818 s contra 553,7 s) porque `anyMatch` enumera el árbol, y `awaitWarmups` copia la DB cada 200 ms (optimización obvia: intervalos más largos y una sola copia por muestra).
+- Los patrones de label (`posWarmup`/`posWorking`) volvieron a estar anclados con `^...$`: el problema era el finder, no el texto.
+
