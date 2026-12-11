@@ -78,12 +78,30 @@ class Issue27Test : E2EBase() {
         }
     }
 
-    /** DOWN, mantener > timeout de long-press, MOVE en pasos, UP. Devuelve el modo usado. */
+    /**
+     * Long-press drag por inyeccion de MotionEvents (sin shell): DOWN, mantener 900 ms,
+     * MOVE en pasos y UP. UiObject2.drag no mantiene presionado y el reorden no dispara.
+     */
     private fun longPressDrag(x1: Int, y1: Int, x2: Int, y2: Int): String {
-        // Arrastre por UiDevice (sin shell("input motionevent ..."))
-        device.swipe(x1, y1, x2, y2, 30)
-        return "swipe"
-
+        val ua = instrumentation.uiAutomation
+        val t0 = android.os.SystemClock.uptimeMillis()
+        fun ev(action: Int, x: Int, y: Int, whenMs: Long) = android.view.MotionEvent.obtain(
+            t0, whenMs, action, x.toFloat(), y.toFloat(), 0
+        )
+        ua.injectInputEvent(ev(android.view.MotionEvent.ACTION_DOWN, x1, y1, t0), true)
+        Thread.sleep(900)
+        for (i in 1..30) {
+            val x = x1 + (x2 - x1) * i / 30
+            val y = y1 + (y2 - y1) * i / 30
+            ua.injectInputEvent(
+                ev(android.view.MotionEvent.ACTION_MOVE, x, y, android.os.SystemClock.uptimeMillis()), true
+            )
+            Thread.sleep(15)
+        }
+        ua.injectInputEvent(
+            ev(android.view.MotionEvent.ACTION_UP, x2, y2, android.os.SystemClock.uptimeMillis()), true
+        )
+        return "inject"
     }
 
     private fun ensureSession() {

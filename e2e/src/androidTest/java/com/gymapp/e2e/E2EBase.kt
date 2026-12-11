@@ -160,16 +160,20 @@ abstract class E2EBase {
 
     protected fun allTexts(): List<String> = nodes().flatMap { listOf(it.text, it.desc) }.filter { it.isNotBlank() }
 
-    /** By.text/By.desc matchean el texto completo: si el patron no esta anclado, se envuelve
-     *  para conservar la semantica de busqueda (re.search) que usaban los casos. */
-    protected fun compilePattern(re: String): java.util.regex.Pattern {
-        val body = if (re.contains("^") || re.contains("$")) re else ".*(?:$re).*"
-        return java.util.regex.Pattern.compile(body, java.util.regex.Pattern.CASE_INSENSITIVE)
+    /** Unico lugar donde se traduce un patron a By.text/By.desc. By.* matchea el texto
+     *  completo, asi que un patron no anclado se envuelve para conservar re.search.
+     *  Si el patron ya viene anclado (^...$), se respeta tal cual. */
+    protected fun patternFor(re: String): java.util.regex.Pattern {
+        val body = if (re.contains("^") || re.contains("$")) re else ".*?(?:$re).*"
+        return java.util.regex.Pattern.compile(
+            body,
+            java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.DOTALL
+        )
     }
 
     protected fun anyMatch(re: String): List<Nodo> {
         // Consulta por evento de accesibilidad (By.text/By.desc), sin traer todo el arbol.
-        val pattern = compilePattern(re)
+        val pattern = patternFor(re)
         val hits = device.findObjects(By.text(pattern)) + device.findObjects(By.desc(pattern))
         return hits.distinctBy { it.visibleBounds.toString() + "|" + (it.text ?: "") + (it.contentDescription ?: "") }
             .map { Nodo(it, it.text ?: "", it.contentDescription ?: "", it.visibleBounds) }
@@ -178,15 +182,18 @@ abstract class E2EBase {
     protected fun hasAny(re: String, timeoutMs: Long = 0): Boolean = waitForAny(re, timeoutMs) != null
 
     protected fun waitForAny(re: String, timeoutMs: Long = 8_000): Nodo? {
-        val pattern = compilePattern(re)
-        val started = System.currentTimeMillis()
-        val obj = device.wait(androidx.test.uiautomator.Until.findObject(By.text(pattern)), timeoutMs)
-            ?: device.wait(
-                androidx.test.uiautomator.Until.findObject(By.desc(pattern)),
-                (timeoutMs - (System.currentTimeMillis() - started)).coerceAtLeast(0)
-            )
-            ?: return null
-        return Nodo(obj, obj.text ?: "", obj.contentDescription ?: "", obj.visibleBounds)
+        val pattern = patternFor(re)
+        // Deadline unico y ventanas cortas alternando texto y content-desc: si el nodo expone
+        // solo desc, no se quema todo el timeout esperando texto.
+        val deadline = System.currentTimeMillis() + timeoutMs
+        val windowMs = 150L
+        while (true) {
+            device.wait(androidx.test.uiautomator.Until.findObject(By.text(pattern)), windowMs)
+                ?.let { return Nodo(it, it.text ?: "", it.contentDescription ?: "", it.visibleBounds) }
+            device.wait(androidx.test.uiautomator.Until.findObject(By.desc(pattern)), windowMs)
+                ?.let { return Nodo(it, it.text ?: "", it.contentDescription ?: "", it.visibleBounds) }
+            if (System.currentTimeMillis() >= deadline) return null
+        }
     }
 
     protected fun waitAny(re: String, timeoutMs: Long = 8_000): Nodo = requireAny(re, timeoutMs)
