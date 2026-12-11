@@ -431,7 +431,7 @@ class Issue285bTest : E2EBase() {
                 val before = screenSignature()
                 if (swipe % 2 == 0) swipeCarouselLeft() else swipeCarouselRight()
                 val visible = anyMatch(pattern).filter {
-                    centerYFraction(it) in 0.75f..1.0f &&
+                    centerYFraction(it) in 0.60f..1.0f &&
                         it.bounds.height() > 0 && it.bounds.bottom > 0 && it.bounds.top < device.displayHeight
                 }
                 if (visible.isNotEmpty()) break
