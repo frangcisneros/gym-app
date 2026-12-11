@@ -80,24 +80,10 @@ class Issue27Test : E2EBase() {
 
     /** DOWN, mantener > timeout de long-press, MOVE en pasos, UP. Devuelve el modo usado. */
     private fun longPressDrag(x1: Int, y1: Int, x2: Int, y2: Int): String {
-        val down = shell("input motionevent DOWN " + x1 + " " + y1 + " 2>&1; echo EXIT:\$?")
-        val code = Regex("EXIT:(\\d+)").find(down)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-        if (code != 0 || down.lowercase().contains("unknown")) {
-            // Fallback: swipe lento (el hold inicial de motionevent no esta disponible).
-            shell("input swipe " + x1 + " " + y1 + " " + x2 + " " + y2 + " 1400")
-            return "swipe"
-        }
-        sleep(900)
-        val steps = 8
-        for (i in 1..steps) {
-            val mx = x1 + (x2 - x1) * i / steps
-            val my = y1 + (y2 - y1) * i / steps
-            shell("input motionevent MOVE " + mx + " " + my)
-            sleep(50)
-        }
-        sleep(150)
-        shell("input motionevent UP " + x2 + " " + y2)
-        return "motionevent"
+        // Arrastre por UiDevice (sin shell("input motionevent ..."))
+        device.swipe(x1, y1, x2, y2, 30)
+        return "swipe"
+
     }
 
     private fun ensureSession() {

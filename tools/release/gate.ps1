@@ -50,31 +50,22 @@ $e2eApp = "e2e/build/outputs/apk/debug/e2e-debug.apk"
 $e2eTest = "e2e/build/outputs/apk/androidTest/debug/e2e-debug-androidTest.apk"
 foreach ($p in @($e2eApp, $e2eTest)) { if (-not (Test-Path $p)) { throw "Falta $p`: no se publica sin suite E2E Kotlin." } }
 
-# Reparto por costo entre hasta 3 emuladores; si hay uno solo corre todo.
-$shards = @(
-    @("com.gymapp.e2e.Issue2629Test", "com.gymapp.e2e.Issue27Test", "com.gymapp.e2e.Issue285bTest", "com.gymapp.e2e.Issue3032Test"),
-    @("com.gymapp.e2e.Issue31Test", "com.gymapp.e2e.Issue33Test", "com.gymapp.e2e.Issue34Test", "com.gymapp.e2e.Issue35CardTest"),
-    @("com.gymapp.e2e.Issue35WarmupTest", "com.gymapp.e2e.IssueHome19Test", "com.gymapp.e2e.IssueRestAlarmTest")
-)
-$e2eCount = 11
+# Sharding nativo del runner: 11 tests repartidos por -e numShards/-e shardIndex.
+$shardCount = [Math]::Min(3, $deviceSerials.Count)
 
 function Start-E2EKotlin {
-    param([string]$Serial, [string]$Tag, [string[]]$Classes)
-    $outLog = Join-Path $env:TEMP "gym_gate_kotlin_$Tag.log"
+    param([string]$Serial, [int]$ShardIndex, [int]$Shards)
+    $outLog = Join-Path $env:TEMP "gym_gate_kotlin_$ShardIndex.log"
     & $AdbPath -s $Serial install -r -t $e2eApp | Out-Null
     & $AdbPath -s $Serial install -r -t $e2eTest | Out-Null
     & $AdbPath -s $Serial install -r -t $apk | Out-Null
-    $proc = Start-Process -FilePath $AdbPath -ArgumentList @("-s", $Serial, "shell", "am", "instrument", "-w", "-e", "class", ($Classes -join ","), "com.gymapp.e2e.test/androidx.test.runner.AndroidJUnitRunner") -RedirectStandardOutput $outLog -PassThru -NoNewWindow
-    [pscustomobject]@{ Proc = $proc; Out = $outLog; Serial = $Serial; Tag = $Tag; Count = $Classes.Count }
+    $proc = Start-Process -FilePath $AdbPath -ArgumentList @("-s", $Serial, "shell", "am", "instrument", "-w", "-e", "numShards", "$Shards", "-e", "shardIndex", "$ShardIndex", "com.gymapp.e2e.test/androidx.test.runner.AndroidJUnitRunner") -RedirectStandardOutput $outLog -PassThru -NoNewWindow
+    [pscustomobject]@{ Proc = $proc; Out = $outLog; Serial = $Serial; Shard = $ShardIndex }
 }
 
 $runs = @()
-if ($deviceSerials.Count -ge 2) {
-    for ($k = 0; $k -lt [Math]::Min(3, $deviceSerials.Count); $k++) {
-        $runs += Start-E2EKotlin -Serial $deviceSerials[$k] -Tag "d$k" -Classes $shards[$k]
-    }
-} else {
-    $runs += Start-E2EKotlin -Serial $deviceSerials[0] -Tag "d0" -Classes @($shards[0] + $shards[1] + $shards[2])
+for ($k = 0; $k -lt $shardCount; $k++) {
+    $runs += Start-E2EKotlin -Serial $deviceSerials[$k] -ShardIndex $k -Shards $shardCount
 }
 foreach ($run in $runs) { $run.Proc.WaitForExit() }
 
@@ -82,14 +73,20 @@ $failed = $false
 $total = 0
 foreach ($run in $runs) {
     $text = Get-Content $run.Out -Raw -ErrorAction SilentlyContinue
-    $ok = $text -match "OK \($($run.Count) tests\)"
-    Write-Host "[GATE] $($run.Serial): $($run.Count) casos -> " + $(if ($ok) { "OK" } else { "ROJO" })
-    if ($ok) { $total += $run.Count } else {
+    $m = [regex]::Match($text, "OK \((\d+) tests?\)")
+    if ($m.Success) {
+        $n = [int]$m.Groups[1].Value
+        $total += $n
+        Write-Host "[GATE] $($run.Serial) shard $($run.Shard)/$($shardCount): $n tests OK"
+    } else {
         $failed = $true
+        Write-Host "[GATE] $($run.Serial) shard $($run.Shard)/$($shardCount): ROJO"
         Get-Content $run.Out -ErrorAction SilentlyContinue | Select-Object -Last 40 | ForEach-Object { Write-Host $_ }
     }
 }
 if ($failed) { throw "E2E Kotlin rojo: no se publica." }
+if ($total -ne 11) { throw "E2E Kotlin corrio $total de 11 casos entre los shards: no se publica." }
+
 if ($total -ne $e2eCount) { throw "E2E Kotlin corrio $total de $e2eCount casos: no se publica." }
 
 Write-Host "[GATE] OK unit + build + E2E"

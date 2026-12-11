@@ -264,7 +264,7 @@ class Issue285bTest : E2EBase() {
         val y = (device.displayHeight * 0.90).toInt()
         val x1 = (device.displayWidth * 0.85).toInt()
         val x2 = (device.displayWidth * 0.15).toInt()
-        shell("input swipe $x1 $y $x2 $y 250")
+        device.swipe(x1, y, x2, y, 25)
         sleep(400)
     }
 
@@ -272,7 +272,7 @@ class Issue285bTest : E2EBase() {
         val y = (device.displayHeight * 0.90).toInt()
         val x1 = (device.displayWidth * 0.15).toInt()
         val x2 = (device.displayWidth * 0.85).toInt()
-        shell("input swipe $x1 $y $x2 $y 250")
+        device.swipe(x1, y, x2, y, 25)
         sleep(400)
     }
 
@@ -393,15 +393,10 @@ class Issue285bTest : E2EBase() {
         }
     }
 
-    private fun enterText(node: Nodo, text: String) {
-        node.obj.click()
-        sleep(250)
-        if (node.text.isNotBlank()) {
-            shell("input keyevent 123") // KEYCODE_MOVE_END
-            repeat(minOf(40, node.text.length + 2)) { shell("input keyevent 67") } // KEYCODE_DEL
-        }
-        val escaped = text.replace(" ", "%s")
-        if (escaped.isNotEmpty()) shell("input text $escaped")
+    private fun enterText(nodo: Nodo, value: String) {
+        // Escritura directa por accesibilidad: reemplaza el contenido sin shell("input ...").
+        nodo.obj.click()
+        nodo.obj.text = value
         if (shell("dumpsys input_method").contains("mInputShown=true")) device.pressBack()
     }
 

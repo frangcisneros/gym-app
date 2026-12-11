@@ -169,7 +169,7 @@ class IssueRestAlarmTest : E2EBase() {
         println("[E2E] $label: alarma pendiente -> ${pending[0]}")
 
         // Pantalla apagada: el proceso queda en background/doze.
-        shell("input keyevent 26")
+        device.sleep()
         sleep(3_000)
         val state = wakefulness()
         assertTrue(
@@ -193,11 +193,11 @@ class IssueRestAlarmTest : E2EBase() {
         )
 
         // Evidencia visual del lockscreen (despertar sin desbloquear) mientras la notificacion vive.
-        shell("input keyevent 82")
+        device.pressMenu()
         sleep(600)
         shell("cmd statusbar expand-notifications")
         sleep(1_000)
-        shell("input keyevent 26")
+        device.sleep()
 
         val channel = channelLine()
         assertTrue("Issue P0: falta el canal $channelId en dumpsys notification", channel.isNotEmpty())
@@ -221,7 +221,7 @@ class IssueRestAlarmTest : E2EBase() {
             restFlow("ignore", toleranceExtra = 120, label = "rama B fallback")
         } finally {
             // Si el caso falla con la pantalla apagada, el proximo reset tiene que poder despertarla.
-            shell("input keyevent 224")
+            device.wakeUp()
             shell("wm dismiss-keyguard")
             val restore = if (original in listOf("allow", "ignore", "default")) original else "default"
             setAppops(restore)

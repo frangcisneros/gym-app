@@ -49,7 +49,7 @@ class Issue35WarmupTest : E2EBase() {
         val x = device.displayWidth / 2
         val y1 = (device.displayHeight * 0.78).toInt()
         val y2 = (device.displayHeight * 0.25).toInt()
-        shell("input swipe $x $y1 $x $y2 300")
+        device.swipe(x, y1, x, y2, 30)
         sleep(300)
     }
 
@@ -81,6 +81,29 @@ class Issue35WarmupTest : E2EBase() {
     }
 
     /** Switch de 'Anotar calentamientos', con los mismos fallbacks que el caso Python. */
+    /** Ajustes se abre desde la barra superior (content-desc Ajustes/Settings), no desde la lista. */
+    private fun openSettings() {
+        goHome()
+        ensureAppFocused()
+        val entry = waitForAny("^ajustes$|^settings$", 10_000)
+            ?: throw AssertionError(
+                "No hay acceso a Ajustes en Home. Visibles: " + allTexts().joinToString("; ")
+            )
+        tap(entry)
+        val deadline = System.currentTimeMillis() + 15_000
+        while (System.currentTimeMillis() < deadline) {
+            if (anyMatch("^ajustes$|^settings$").isNotEmpty() &&
+                anyMatch("feedback|backup|datos y privacidad|entreno").isNotEmpty()
+            ) {
+                return
+            }
+            sleep(250)
+        }
+        throw AssertionError(
+            "La pantalla de Ajustes no quedo compuesta. Visibles: " + allTexts().joinToString("; ")
+        )
+    }
+
     private fun settingsSwitch(): Nodo {
         var titles = anyMatch(logWarmupTitle)
         var intento = 0
@@ -88,9 +111,7 @@ class Issue35WarmupTest : E2EBase() {
             // Estado de Ajustes compuesta (no tiempo fijo): recien se scrollea cuando la lista
             // tiene filas reales; si la pantalla esta vacia se reabre desde Home.
             if (anyMatch("feedback|backup|datos y privacidad").isEmpty()) {
-                goHome()
-                // En Home la tarjeta de Ajustes puede quedar debajo del fold: scrollear.
-                tapTextScrolling("ajustes|configuraci[oó]n", 8)
+                openSettings()
             }
             val ready = System.currentTimeMillis() + 15_000
             while (System.currentTimeMillis() < ready &&
@@ -183,21 +204,10 @@ class Issue35WarmupTest : E2EBase() {
 
     /** tap + borrar texto previo + input text + cerrar IME, igual que enter_text del harness. */
     private fun enterText(nodo: Nodo, value: String) {
-        val current = runCatching { nodo.obj.text }.getOrNull().orEmpty()
+        // Escritura directa por accesibilidad: reemplaza el contenido sin shell("input ...").
         nodo.obj.click()
-        sleep(250)
-        if (current.isNotEmpty()) {
-            shell("input keyevent 123") // KEYCODE_MOVE_END
-            val deletes = (0 until minOf(40, current.length + 2)).joinToString(" ") { "67" }
-            shell("input keyevent $deletes")
-        }
-        val escaped = value.replace(" ", "%s")
-        if (escaped.isNotEmpty()) shell("input text $escaped")
-        val ime = shell("dumpsys input_method")
-        if (ime.contains("mInputShown=true")) {
-            device.pressBack()
-            sleep(300)
-        }
+        nodo.obj.text = value
+        if (shell("dumpsys input_method").contains("mInputShown=true")) device.pressBack()
     }
 
     /** content-desc numericos dentro del area del input (fantasma del plan). */

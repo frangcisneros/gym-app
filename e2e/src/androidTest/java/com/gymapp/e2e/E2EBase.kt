@@ -81,7 +81,7 @@ abstract class E2EBase {
     }
 
     protected fun resetApp() {
-        shell("input keyevent 224")          // KEYCODE_WAKEUP
+        device.wakeUp()
         shell("wm dismiss-keyguard")
         shell("pm clear $pkg")
         shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")
@@ -113,15 +113,41 @@ abstract class E2EBase {
         throw AssertionError("com.gymapp no tiene ventana: no se lee sin ventana")
     }
 
+    /**
+     * El dump solo vale si la ventana activa es la app. Si el foco es otro (dialogo del sistema,
+     * launcher, otra app), los nodos salen vacios y el artefacto queda en 0 bytes.
+     */
+    protected fun ensureAppFocused(timeoutMs: Long = 10_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var last = "?"
+        while (System.currentTimeMillis() < deadline) {
+            last = runCatching { device.currentPackageName }.getOrDefault("?")
+            if (last == pkg) return
+            sleep(200)
+        }
+        throw AssertionError("El foco no es $pkg (es '$last'): se leeria una ventana ajena")
+    }
+
     protected fun goHome() {
         repeat(8) {
-            val h = nodes()
-            if (h.any { it.text.contains("rutina de hoy", true) }) return
-            if (tapIfAny(Sel.ACCEPT)) { sleep(600); return@repeat }
+            // Back sobre Home sale de la app y deja el launcher con foco: nunca retroceder
+            // a ciegas. Si se perdio el foco, se relanza la actividad.
+            val pkgNow = runCatching { device.currentPackageName }.getOrDefault("")
+            if (pkgNow != pkg) {
+                shell("am start -W -n $mainActivity")
+                waitAppWindow()
+                sleep(300)
+                return@repeat
+            }
+            if (anyMatch(Sel.HERO_TODAY).isNotEmpty()) return
+            if (tapIfAny(Sel.ACCEPT, 600)) { sleep(600); return@repeat }
             device.pressBack()
             sleep(300)
         }
-        tapIfAny(Sel.HERO_START)
+        if (runCatching { device.currentPackageName }.getOrDefault("") != pkg) {
+            shell("am start -W -n $mainActivity")
+            waitAppWindow()
+        }
     }
 
     // ---------- lectura ----------
@@ -134,21 +160,33 @@ abstract class E2EBase {
 
     protected fun allTexts(): List<String> = nodes().flatMap { listOf(it.text, it.desc) }.filter { it.isNotBlank() }
 
+    /** By.text/By.desc matchean el texto completo: si el patron no esta anclado, se envuelve
+     *  para conservar la semantica de busqueda (re.search) que usaban los casos. */
+    protected fun compilePattern(re: String): java.util.regex.Pattern {
+        val body = if (re.contains("^") || re.contains("$")) re else ".*(?:$re).*"
+        return java.util.regex.Pattern.compile(body, java.util.regex.Pattern.CASE_INSENSITIVE)
+    }
+
     protected fun anyMatch(re: String): List<Nodo> {
-        val pattern = Regex(re, RegexOption.IGNORE_CASE)
-        return nodes().filter { pattern.containsMatchIn(it.text) || pattern.containsMatchIn(it.desc) }
+        // Consulta por evento de accesibilidad (By.text/By.desc), sin traer todo el arbol.
+        val pattern = compilePattern(re)
+        val hits = device.findObjects(By.text(pattern)) + device.findObjects(By.desc(pattern))
+        return hits.distinctBy { it.visibleBounds.toString() + "|" + (it.text ?: "") + (it.contentDescription ?: "") }
+            .map { Nodo(it, it.text ?: "", it.contentDescription ?: "", it.visibleBounds) }
     }
 
     protected fun hasAny(re: String, timeoutMs: Long = 0): Boolean = waitForAny(re, timeoutMs) != null
 
     protected fun waitForAny(re: String, timeoutMs: Long = 8_000): Nodo? {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (true) {
-            val hit = anyMatch(re).firstOrNull()
-            if (hit != null) return hit
-            if (System.currentTimeMillis() >= deadline) return null
-            sleep(150)
-        }
+        val pattern = compilePattern(re)
+        val started = System.currentTimeMillis()
+        val obj = device.wait(androidx.test.uiautomator.Until.findObject(By.text(pattern)), timeoutMs)
+            ?: device.wait(
+                androidx.test.uiautomator.Until.findObject(By.desc(pattern)),
+                (timeoutMs - (System.currentTimeMillis() - started)).coerceAtLeast(0)
+            )
+            ?: return null
+        return Nodo(obj, obj.text ?: "", obj.contentDescription ?: "", obj.visibleBounds)
     }
 
     protected fun waitAny(re: String, timeoutMs: Long = 8_000): Nodo = requireAny(re, timeoutMs)
@@ -182,8 +220,10 @@ abstract class E2EBase {
     )
 
     protected fun typeText(value: String) {
-        val escaped = value.replace(" ", "%s")
-        shell("input text $escaped")
+        // Escritura directa por accesibilidad: cero shell("input ...").
+        val focused = device.wait(androidx.test.uiautomator.Until.findObject(By.focused(true)), 3_000)
+            ?: throw AssertionError("No hay campo enfocado para escribir '$value'")
+        focused.text = value
     }
 
     protected fun sleep(ms: Long) = Thread.sleep(ms)

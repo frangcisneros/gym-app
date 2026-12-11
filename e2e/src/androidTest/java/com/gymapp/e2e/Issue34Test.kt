@@ -144,21 +144,10 @@ class Issue34Test : E2EBase() {
 
     /** tap + borrar texto previo + input text + cerrar IME, igual que enter_text del harness. */
     private fun enterText(nodo: Nodo, value: String) {
-        val current = runCatching { nodo.obj.text }.getOrNull().orEmpty()
+        // Escritura directa por accesibilidad: reemplaza el contenido sin shell("input ...").
         nodo.obj.click()
-        sleep(250)
-        if (current.isNotEmpty()) {
-            shell("input keyevent 123") // KEYCODE_MOVE_END
-            val deletes = (0 until minOf(40, current.length + 2)).joinToString(" ") { "67" }
-            shell("input keyevent $deletes")
-        }
-        val escaped = value.replace(" ", "%s")
-        if (escaped.isNotEmpty()) shell("input text $escaped")
-        val ime = shell("dumpsys input_method")
-        if (ime.contains("mInputShown=true")) {
-            device.pressBack()
-            sleep(300)
-        }
+        nodo.obj.text = value
+        if (shell("dumpsys input_method").contains("mInputShown=true")) device.pressBack()
     }
 
     private fun logParent() {
@@ -235,7 +224,7 @@ class Issue34Test : E2EBase() {
             val x = device.displayWidth / 2
             val y1 = (device.displayHeight * 0.62).toInt()
             val y2 = y1 - (device.displayHeight * 0.18).toInt()
-            shell("input swipe $x $y1 $x $y2 250")
+        device.swipe(x, y1, x, y2, 25)
             sleep(300)
         }
         return anyMatch(pattern).isNotEmpty()

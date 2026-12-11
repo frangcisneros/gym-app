@@ -48,13 +48,9 @@ class Issue31Test : E2EBase() {
     }
 
     private fun enterText(nodo: Nodo, value: String) {
-        tap(nodo)
-        if (nodo.text.isNotBlank()) {
-            shell("input keyevent 123")
-            repeat(minOf(40, nodo.text.length + 2)) { shell("input keyevent 67") }
-        }
-        val escaped = value.replace(" ", "%s")
-        if (escaped.isNotEmpty()) shell("input text " + escaped)
+        // Escritura directa por accesibilidad: reemplaza el contenido sin shell("input ...").
+        nodo.obj.click()
+        nodo.obj.text = value
         if (shell("dumpsys input_method").contains("mInputShown=true")) device.pressBack()
     }
 
