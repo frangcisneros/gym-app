@@ -39,24 +39,16 @@ class Issue33Test : E2EBase() {
             .lowercase()
 
     private fun goHomeFlow() {
-        repeat(6) {
-            if (anyMatch(Sel.HERO_TODAY).isNotEmpty()) return
-            if (anyMatch(Sel.DISCARD).isNotEmpty()) {
-                tapAny(Sel.DISCARD)
-            } else {
-                device.pressBack()
-                sleep(300)
-            }
-            sleep(400)
-        }
-        requireAny(Sel.HERO_TODAY, 10_000, "rutina de hoy")
+        // Home activo de la base (barra Volver + huella), no Back a ciegas.
+        goHome()
     }
 
     private fun ensureSession() {
+        goHomeFlow()
         if (anyMatch(Sel.COMPLETE_SET).isEmpty()) {
             tapAny(Sel.HERO_START)
-            if (anyMatch(preWorkoutSkip).isNotEmpty()) tapAny(preWorkoutSkip)
-            requireAny(Sel.COMPLETE_SET, 15_000, "completar serie")
+            // Hoja "Antes de arrancar" con delay: esperar card o hoja por estado.
+            awaitWorkoutCard(15_000)
         }
         // La ronda de superserie se prueba sobre series efectivas, no calentamientos.
         repeat(6) {
