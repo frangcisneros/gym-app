@@ -36,16 +36,18 @@ class Issue285bTest : E2EBase() {
         discardActiveWorkout()
         waitMainPanel()
 
-        val original = readLogWarmups()
+        // El toggle NO es el sujeto de este caso: se siembra el estado directo en Room,
+        // sin navegar Ajustes (dos superficies con el mismo content-desc rompian el setup).
+        val original = dbQueryInt("select logWarmupSets from user_preferences", 1) != 0
 
         var failure: Throwable? = null
         try {
-            setLogWarmups(false)
+            seedPreferenceBool("logWarmupSets", false)
             startRoutine()
             assertNoWarmupUi()
 
             discardActiveWorkout()
-            setLogWarmups(true)
+            seedPreferenceBool("logWarmupSets", true)
             startRoutine()
             assertWarmupUi()
 
@@ -92,7 +94,7 @@ class Issue285bTest : E2EBase() {
             try {
                 discardActiveWorkout()
                 waitMainPanel()
-                setLogWarmups(original)
+                seedPreferenceBool("logWarmupSets", original)
             } catch (cleanup: Throwable) {
                 // Si el caso ya fallo, no tapar la causa con un fallo de limpieza.
                 if (failure == null) throw cleanup

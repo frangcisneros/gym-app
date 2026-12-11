@@ -82,6 +82,9 @@ abstract class E2EBase {
 
     protected fun resetApp() {
         device.wakeUp()
+        // El panel de notificaciones queda abierto tras probar alarmas y tapa la app:
+        // sin cerrarlo, el reset no ve el onboarding y el caso falla a los ~20 s.
+        shell("cmd statusbar collapse")
         shell("wm dismiss-keyguard")
         shell("pm clear $pkg")
         shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")
@@ -307,6 +310,27 @@ abstract class E2EBase {
             .openDatabase(copyAppDb().path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY)
             .use { db -> db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getFloat(0) else fallback } }
     }.getOrDefault(fallback)
+
+    /** Escribe una preferencia booleana en Room con la app detenida y relanza.
+     *  Se usa para SEMBRAR estado que no es el sujeto del caso, sin navegar la UI. */
+    protected fun seedPreferenceBool(column: String, value: Boolean) {
+        shell("am force-stop $pkg")
+        val db = copyAppDb()
+        android.database.sqlite.SQLiteDatabase
+            .openDatabase(db.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)
+            .use { d -> d.execSQL("update user_preferences set $column = " + (if (value) 1 else 0)) }
+        val bytes = db.readBytes()
+        // dd escribe stdin en la DB; "cat >" con sh -c fallaba al cerrar el pipe.
+        val pfds = instrumentation.uiAutomation.executeShellCommandRw("run-as $pkg dd of=databases/gymapp.db")
+        java.io.FileOutputStream(pfds[0].fileDescriptor).use { it.write(bytes) }
+        pfds.forEach { runCatching { it.close() } }
+        shell("run-as $pkg rm -f databases/gymapp.db-wal databases/gymapp.db-shm")
+        shell("am start -W -n $mainActivity")
+        waitAppWindow()
+        if (!isHomeActive()) {
+            throw AssertionError("Tras sembrar $column=$value no se llego a Home. Visibles: " + allTexts().joinToString("; "))
+        }
+    }
 
     // ---------- estados de la app ----------
     /** Tras tocar el CTA: resuelve la hoja "Antes de arrancar" y espera la card de sesion. */
