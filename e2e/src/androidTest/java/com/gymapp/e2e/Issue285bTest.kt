@@ -339,10 +339,17 @@ class Issue285bTest : E2EBase() {
         return near.sortedBy { it.bounds.left }
     }
 
+    private fun carouselBounds(): android.graphics.Rect? =
+        device.findObjects(androidx.test.uiautomator.By.clazz(android.widget.HorizontalScrollView::class.java))
+            .mapNotNull { runCatching { it.visibleBounds }.getOrNull() }
+            .firstOrNull()
+
     private fun swipeCarouselLeft() {
-        val y = (device.displayHeight * 0.90).toInt()
-        val x1 = (device.displayWidth * 0.85).toInt()
-        val x2 = (device.displayWidth * 0.15).toInt()
+        // Coordenadas dentro de la banda del carrusel [0,2006]-[1080,2321] medida en el volcado.
+        val box = carouselBounds() ?: android.graphics.Rect(0, 2006, device.displayWidth, 2321)
+        val y = box.centerY()
+        val x1 = box.right - (box.width() / 10)
+        val x2 = box.left + (box.width() / 10)
         device.swipe(x1, y, x2, y, 25)
         sleep(400)
     }
