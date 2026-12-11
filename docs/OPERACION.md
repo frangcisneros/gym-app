@@ -25,6 +25,7 @@ E2E de regresiones W8 (los casos de `tools/e2e/cases/`):
 
 ```powershell
 ./gradlew.bat :e2e:connectedDebugAndroidTest   # suite Kotlin (11 casos)
+# Tiempo esperado: 11/11 en ~430-560 s con un AVD; ~340 s shardeado en 3 AVD.
 ```
 
 Los artefactos de fallo van a `tools/e2e/artifacts/` (ignorado por git). `--cases` no falla si no hay casos.
