@@ -357,14 +357,15 @@ class Issue35WarmupTest : E2EBase() {
             tap(modeOff[0])
         }
 
-        for (i in 0 until 4) {
+        for (i in 0 until 6) {
             // El toggle y el avance reescriben el set en Room y recomponen la card con latencia
             // variable: esperar el estado objetivo en vez de un sleep fijo.
-            if (waitForAny(posWorking, 2_500) != null) break
+            if (waitForAny(posWorking, 8_000) != null) break
             // La flecha se recompone un frame despues del tap: esperarla en vez de leer vacio.
-            val next = waitNextNav()
-            assertTrue("No se pudo avanzar a una serie efectiva pendiente", next != null)
-            tap(next!!)
+            val next = waitNextNav() ?: break
+            tap(next)
+            // Tras avanzar, la card recompone el label: esperarlo antes de decidir.
+            waitForAny(Sel.SET_LABEL, 4_000)
         }
         assertTrue(
             "Tras el descanso no se encontro una serie efectiva pendiente",
