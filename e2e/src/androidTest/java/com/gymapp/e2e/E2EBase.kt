@@ -93,11 +93,16 @@ abstract class E2EBase {
         waitAny(Sel.LANG_ES, 25_000)
         tapAny(Sel.LANG_ES)
         tapAny(Sel.ONBOARDING_CONTINUE)
-        repeat(12) {
-            if (hasAny(Sel.HERO_TODAY)) return
+        for (i in 0 until 12) {
+            if (hasAny(Sel.HERO_TODAY)) break
             if (tapIfAny(Sel.ACCEPT)) sleep(600)
         }
         waitAny(Sel.HERO_TODAY, 25_000)
+        // El reset tiene que haber corrido de verdad: sin datos previos ni entrenos guardados.
+        val workouts = dbQueryInt("select count(*) from workouts", 0)
+        if (workouts != 0) {
+            throw AssertionError("Reset incompleto: la DB trae $workouts entrenos previos al test")
+        }
     }
 
     protected fun relaunchApp() {
