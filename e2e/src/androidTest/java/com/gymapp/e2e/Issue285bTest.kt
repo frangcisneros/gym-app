@@ -391,6 +391,8 @@ class Issue285bTest : E2EBase() {
         waitAny(pattern, 8_000)
         val options = anyMatch(pattern).filter { !it.obj.isEditable }
         if (options.isEmpty()) throw AssertionError("No aparecio el ejercicio $pattern en el selector")
+        val csvAntes = dbQueryString("select exerciseOrderCsv from workouts where finishedAt is null")
+        println("[CSV] antes='" + csvAntes + "'")
         val chosen = options.maxBy { it.bounds.centerY() }.text.ifBlank { options.maxBy { it.bounds.centerY() }.desc }
         tap(options.maxBy { it.bounds.centerY() })
         // El picker puede requerir confirmar; si sigue abierto, se confirma y se espera a que
@@ -408,6 +410,7 @@ class Issue285bTest : E2EBase() {
             0
         )
         println("[CHECK] sets insertadas para '" + chosen + "' = " + inserted)
+        println("[CSV] despues='" + dbQueryString("select exerciseOrderCsv from workouts where finishedAt is null") + "'")
         return chosen
     }
 

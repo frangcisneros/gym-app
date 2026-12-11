@@ -327,6 +327,12 @@ abstract class E2EBase {
             .use { db -> db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getInt(0) else fallback } }
     }.getOrDefault(fallback)
 
+    protected fun dbQueryString(sql: String, fallback: String = ""): String = runCatching {
+        android.database.sqlite.SQLiteDatabase
+            .openDatabase(copyAppDb().path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY)
+            .use { db -> db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getString(0) ?: fallback else fallback } }
+    }.getOrDefault(fallback)
+
     protected fun dbQueryFloat(sql: String, fallback: Float = 0f): Float = runCatching {
         android.database.sqlite.SQLiteDatabase
             .openDatabase(copyAppDb().path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY)
