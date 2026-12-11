@@ -369,25 +369,44 @@ class Issue285bTest : E2EBase() {
                 it.bounds.height() > 0 &&
                 it.bounds.top < device.displayHeight && it.bounds.bottom > 0
         }
-        // La card "+ Agregar" vive al final del carrusel horizontal: se barre hacia la
-        // izquierda hasta verla; si no aparece, un scroll vertical por si esta debajo.
-        var cards = addCards()
+        // Busqueda por estado: la card tiene que existir Y entrar completa en el viewport.
+        fun enPantalla(n: Nodo): Boolean {
+            val b = n.bounds
+            return b.height() > 0 && b.bottom > 0 && b.top < device.displayHeight
+        }
+        fun enteraEnPantalla(n: Nodo): Boolean {
+            val b = n.bounds
+            return enPantalla(n) && b.top >= 0 && b.bottom <= device.displayHeight
+        }
+        var cards = anyMatch(ADD_CARD).filter { enteraEnPantalla(it) }
+        // 1) carrusel horizontal, verificando que cada swipe cambie algo
         var swipe = 0
-        while (cards.isEmpty() && swipe < 10) {
+        while (cards.isEmpty() && swipe < 6) {
+            val before = screenSignature()
             swipeCarouselLeft()
-            cards = addCards()
+            cards = anyMatch(ADD_CARD).filter { enteraEnPantalla(it) }
+            if (cards.isEmpty() && screenSignature() == before) break
             swipe++
         }
-        if (cards.isEmpty()) {
-            swipeContentUp()
-            cards = addCards()
+        // 2) lista vertical: si existe pero esta cortada, scrollear hasta que entre
+        var pasos = 0
+        while (cards.isEmpty() && pasos < 8) {
+            val parcial = anyMatch(ADD_CARD).firstOrNull { enPantalla(it) }
+            if (parcial != null) {
+                swipeContentUp()
+            } else {
+                swipeContentUp()
+            }
+            cards = anyMatch(ADD_CARD).filter { enteraEnPantalla(it) }
+            pasos++
         }
         if (cards.isEmpty()) {
             throw AssertionError(
-                "No se encontro la card '+ Agregar' del carrusel. Visibles: " +
+                "No se encontro la card '+ Agregar' entera en pantalla. Visibles: " +
                     allTexts().joinToString("; ")
             )
         }
+
         tap(cards.maxBy { it.bounds.centerY() })
         waitAny(PICKER_SEARCH, 8_000)
         val editables = nodes().filter { it.obj.isEditable }
