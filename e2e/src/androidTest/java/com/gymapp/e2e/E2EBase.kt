@@ -229,20 +229,31 @@ abstract class E2EBase {
     // ---------- acciones ----------
     protected fun tapAny(re: String, timeoutMs: Long = 8_000): Nodo {
         val nodo = requireAny(re, timeoutMs)
-        nodo.obj.click()
+        clickableTargetOf(nodo.obj).click()
         sleep(250)
         return nodo
     }
 
     protected fun tapIfAny(re: String, timeoutMs: Long = 0): Boolean {
         val nodo = waitForAny(re, timeoutMs) ?: return false
-        runCatching { nodo.obj.click() }
+        runCatching { clickableTargetOf(nodo.obj).click() }
         sleep(250)
         return true
     }
 
+    /** Sube hasta el ancestro clickable: tocar un hijo (texto/icono) no dispara el onClick. */
+    protected fun clickableTargetOf(obj: androidx.test.uiautomator.UiObject2): androidx.test.uiautomator.UiObject2 {
+        var current = obj
+        var hops = 0
+        while (!current.isClickable && hops < 5) {
+            current = current.parent ?: break
+            hops++
+        }
+        return current
+    }
+
     protected fun tap(nodo: Nodo) {
-        nodo.obj.click()
+        clickableTargetOf(nodo.obj).click()
         sleep(250)
     }
 

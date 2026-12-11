@@ -182,11 +182,22 @@ class Issue285bTest : E2EBase() {
         tap(entry)
         // Estado real: la pantalla de Ajustes esta compuesta (titulo + una fila propia).
         val ready = System.currentTimeMillis() + 15_000
+        var opened = false
         while (System.currentTimeMillis() < ready) {
+            // Filas reales de Ajustes (GENERAL/ENTRENAMIENTO); las de Feedback/Backup viven
+            // mas abajo y no estan en el primer viewport.
             if (anyMatch("^ajustes$|^settings$").isNotEmpty() &&
-                anyMatch("feedback|backup|datos y privacidad|entreno").isNotEmpty()
-            ) break
+                anyMatch("general|entrenamiento|idioma|anotar calentamientos").isNotEmpty()
+            ) {
+                opened = true
+                break
+            }
             sleep(250)
+        }
+        if (!opened) {
+            throw AssertionError(
+                "La pantalla de Ajustes no se abrio. Visibles: " + allTexts().joinToString("; ")
+            )
         }
         // Estado real: subir al tope (Ajustes puede quedar scrolleado) y bajar paso a paso
         // chequeando en cada paso; sin barridos largos a ciegas.
