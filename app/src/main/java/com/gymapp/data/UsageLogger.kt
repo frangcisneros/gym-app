@@ -39,12 +39,29 @@ object UsageLogger {
 
     private val lock = Any()
 
-    fun getLevel(context: Context): TelemetryLevel {
+    // Nivel cacheado en memoria: getLevel no debe leer SharedPreferences en el hilo principal.
+    @Volatile
+    private var cachedLevel: TelemetryLevel? = null
+
+    // Unico hilo de I/O para el archivo de logs: el formato de los eventos no cambia.
+    private val ioExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "usage-log-io").apply { isDaemon = true }
+    }
+
+    private fun loadLevel(context: Context): TelemetryLevel {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return TelemetryLevel.fromKey(prefs.getString(KEY_LEVEL, TelemetryLevel.FULL.key))
     }
 
+    /** Precarga el nivel fuera del hilo principal (se llama desde Application). */
+    fun warmUp(context: Context) {
+        ioExecutor.execute { runCatching { cachedLevel = loadLevel(context) } }
+    }
+
+    fun getLevel(context: Context): TelemetryLevel = cachedLevel ?: loadLevel(context).also { cachedLevel = it }
+
     fun setLevel(context: Context, level: TelemetryLevel) {
+        cachedLevel = level
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_LEVEL, level.key)
@@ -82,13 +99,16 @@ object UsageLogger {
         val cleanEvent = sanitize(event).replace('\n', ' ')
         val cleanDetails = sanitize(details).replace('\n', ' ').take(300)
         val line = if (cleanDetails.isBlank()) "$timestamp | $cleanEvent" else "$timestamp | $cleanEvent | $cleanDetails"
-        synchronized(lock) {
-            runCatching {
-                val file = File(ctx.filesDir, LOG_FILE_NAME)
-                file.appendText(line + "\n")
-                val lines = file.readLines()
-                if (lines.size > TRIM_TRIGGER_LINES) {
-                    file.writeText(lines.takeLast(MAX_STORED_LINES).joinToString("\n") + "\n")
+        // Escritura y recorte fuera del hilo principal, serializados en un unico hilo.
+        ioExecutor.execute {
+            synchronized(lock) {
+                runCatching {
+                    val file = File(ctx.filesDir, LOG_FILE_NAME)
+                    file.appendText(line + "\n")
+                    val lines = file.readLines()
+                    if (lines.size > TRIM_TRIGGER_LINES) {
+                        file.writeText(lines.takeLast(MAX_STORED_LINES).joinToString("\n") + "\n")
+                    }
                 }
             }
         }

@@ -27,6 +27,7 @@ class GymApplication : Application(), ImageLoaderFactory {
             )
         }
         super.onCreate()
+        com.gymapp.data.UsageLogger.warmUp(this)
     }
 
     val database: GymDatabase by lazy { GymDatabase.getInstance(this) }

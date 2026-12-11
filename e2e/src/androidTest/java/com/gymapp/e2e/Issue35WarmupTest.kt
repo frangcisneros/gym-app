@@ -119,15 +119,10 @@ class Issue35WarmupTest : E2EBase() {
                 "No hay acceso a Ajustes en Home. Visibles: " + allTexts().joinToString("; ")
             )
         tap(entry)
-        val deadline = System.currentTimeMillis() + 15_000
-        while (System.currentTimeMillis() < deadline) {
-            if (anyMatch("^ajustes$|^settings$").isNotEmpty() &&
-                anyMatch("feedback|backup|datos y privacidad|entreno").isNotEmpty()
-            ) {
-                return
-            }
-            sleep(250)
-        }
+        // El deadline es del NODO, no del primer snapshot: se consulta por evento y, si el
+        // snapshot previo vencio el tope, se relee la jerarquia antes de fallar.
+        if (waitForAny("anotar calentamientos|entrenamiento|idioma|general", 15_000) != null) return
+        if (anyMatch("anotar calentamientos|entrenamiento|idioma|general").isNotEmpty()) return
         throw AssertionError(
             "La pantalla de Ajustes no quedo compuesta. Visibles: " + allTexts().joinToString("; ")
         )

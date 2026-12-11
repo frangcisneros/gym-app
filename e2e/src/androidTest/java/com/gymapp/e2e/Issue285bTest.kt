@@ -465,7 +465,14 @@ class Issue285bTest : E2EBase() {
             }
             if (attempt % 2 == 0) swipeCarouselRight() else swipeCarouselLeft()
         }
-        throw AssertionError("No se encontro ni enfoco el ejercicio $pattern tras agregarlo")
+        val scrollables = runCatching {
+            device.findObjects(androidx.test.uiautomator.By.scrollable(true))
+                .map { it.visibleBounds.toString() }
+        }.getOrDefault(emptyList())
+        throw AssertionError(
+            "No se encontro ni enfoco el ejercicio $pattern tras agregarlo. " +
+                "scrollables=$scrollables | visibles=" + allTexts().joinToString("; ")
+        )
     }
 
     private fun assertInputsEmpty() {
