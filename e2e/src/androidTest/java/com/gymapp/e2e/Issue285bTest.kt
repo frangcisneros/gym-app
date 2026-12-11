@@ -177,9 +177,11 @@ class Issue285bTest : E2EBase() {
     private fun openSettings() {
         goHome()
         ensureAppFocused()
-        if (anyMatch(Sel.HERO_TODAY).isEmpty()) {
+        // Pantalla ACTIVA, no presencia de nodos: el Home oculto sigue en el arbol.
+        if (!isHomeActive()) {
             throw AssertionError(
-                "No se llego a Home antes de abrir Ajustes. Visibles: " + allTexts().joinToString("; ")
+                "No hay Home activo antes de abrir Ajustes (subpantalla o dialogo). Visibles: " +
+                    allTexts().joinToString("; ")
             )
         }
         val entry = waitForAny("^ajustes$|^settings$", 10_000)
@@ -194,6 +196,14 @@ class Issue285bTest : E2EBase() {
             hops++
         }
         val box = target.visibleBounds
+        // El ancestro clickable tiene que estar en la pantalla activa: si el nodo existe pero
+        // estamos en otra pantalla, es falso positivo y se falla con ese mensaje.
+        if (isSubscreen() || box.top < 0 || box.bottom > device.displayHeight) {
+            throw AssertionError(
+                "El acceso a Ajustes no esta en la pantalla activa (bounds=$box). Visibles: " +
+                    allTexts().joinToString("; ")
+            )
+        }
         device.click(box.centerX(), box.centerY())
         sleep(300)
         // Estado real: la pantalla de Ajustes esta compuesta (titulo + una fila propia).

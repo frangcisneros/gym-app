@@ -128,35 +128,36 @@ abstract class E2EBase {
         throw AssertionError("El foco no es $pkg (es '$last'): se leeria una ventana ajena")
     }
 
+    /** Huella del contenido visible: sirve para verificar que un Back cambio de pantalla. */
+    protected fun screenSignature(): Int = allTexts().joinToString("|").hashCode()
+
+    protected fun isSubscreen(): Boolean = anyMatch("^volver$|^back$").isNotEmpty()
+
+    /** Home activo: sin barra Volver (subpantalla) y con la rutina de hoy en la pantalla. */
+    protected fun isHomeActive(): Boolean = !isSubscreen() && anyMatch(Sel.HERO_TODAY).isNotEmpty()
+
     protected fun goHome() {
-        repeat(8) {
-            // Back sobre Home sale de la app y deja el launcher con foco: nunca retroceder
-            // a ciegas. Si se perdio el foco, se relanza la actividad.
-            val pkgNow = runCatching { device.currentPackageName }.getOrDefault("")
-            if (pkgNow != pkg) {
-                shell("am start -W -n $mainActivity")
-                waitAppWindow()
-                sleep(300)
-                return@repeat
-            }
-            // Una subpantalla tiene "Volver" en la barra: el Home sigue compuesto detras y
-            // By.text lo encuentra igual, asi que el hero solo no alcanza como senal.
-            if (anyMatch("^volver$|^back$").isNotEmpty()) {
+        ensureAppFocused()
+        var backs = 0
+        while (backs < 3 && !isHomeActive()) {
+            val before = screenSignature()
+            if (!tapIfAny(Sel.ACCEPT, 500)) {
                 device.pressBack()
-                sleep(300)
-                return@repeat
+                backs++
             }
-            if (anyMatch(Sel.HERO_TODAY).isNotEmpty()) return
-            if (tapIfAny(Sel.ACCEPT, 600)) { sleep(600); return@repeat }
-            device.pressBack()
-            sleep(300)
+            sleep(350)
+            if (screenSignature() == before && !isHomeActive()) {
+                throw AssertionError(
+                    "Back no cambio de pantalla y no es Home activo. Visibles: " +
+                        allTexts().joinToString("; ")
+                )
+            }
         }
-        if (anyMatch(Sel.HERO_TODAY).isEmpty()) {
-            // Puede haber quedado en otra pantalla (p. ej. Rutinas y Agenda): relanzar la
-            // actividad deja HOME de verdad, y se espera el hero por estado.
-            shell("am start -W -n $mainActivity")
-            waitAppWindow()
-            waitForAny(Sel.HERO_TODAY, 15_000)
+        if (!isHomeActive()) {
+            throw AssertionError(
+                "No se llego a Home activo (queda subpantalla o dialogo). Visibles: " +
+                    allTexts().joinToString("; ")
+            )
         }
     }
 
