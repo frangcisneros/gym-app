@@ -70,6 +70,35 @@ class Issue35WarmupTest : E2EBase() {
 
     private fun isChecked(nodo: Nodo): Boolean = runCatching { nodo.obj.isChecked }.getOrDefault(false)
 
+    /**
+     * Etiqueta central de la serie ya cargada y estable en dos lecturas. Tras iniciar el entreno
+     * la card se dibuja antes de que Room entregue la lista de series: [awaitWorkoutCard] puede
+     * volver con el label aun vacio y la siguiente lectura (marcar calentamiento) leeria la card
+     * a medio componer. Esperar dos lecturas iguales ata la espera al estado real, no a un reloj.
+     */
+    private fun awaitStableSetLabel(timeoutMs: Long = 15_000): String {
+        var prev = ""
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val label = (anyMatch(posWarmup) + anyMatch(posWorking))
+                .firstOrNull()?.let { it.text.ifBlank { it.desc } } ?: ""
+            if (label.isNotBlank() && label == prev) return label
+            prev = label
+            sleep(250)
+        }
+        throw AssertionError("Card sin etiqueta de serie estable. Estado: " + allTexts().joinToString("; "))
+    }
+
+    /** Flecha 'Serie siguiente' compuesta; se espera en vez de leerla en el mismo frame del tap. */
+    private fun waitNextNav(timeoutMs: Long = 4_000): Nodo? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            nodes().firstOrNull { Regex(nextSet, RegexOption.IGNORE_CASE).containsMatchIn(it.desc) }?.let { return it }
+            sleep(200)
+        }
+        return null
+    }
+
 
     /** Desplaza ~35% de pantalla sin fling: un swipe rapido saltea el bloque de Entrenamiento. */
     private fun scrollStep(down: Boolean) {
@@ -258,6 +287,9 @@ class Issue35WarmupTest : E2EBase() {
         tapAny(Sel.HERO_START)
         // La hoja "Antes de arrancar" aparece con delay: esperar card o hoja.
         awaitWorkoutCard(15_000)
+        // La card se dibuja antes de que Room entregue las series; sin esto el toque del toggle
+        // puede caer con currentSet nulo y no reescribir el set actual.
+        awaitStableSetLabel()
 
         // 1) La serie actual debe ser calentamiento (la rutina sembrada trae una).
         if (!currentIsWarmup()) tapAny(warmupPill)
@@ -315,19 +347,20 @@ class Issue35WarmupTest : E2EBase() {
         val modeOff = anyMatch(Sel.WARMUP_OFF)
         if (modeOff.isNotEmpty()) {
             tap(modeOff[0])
-            sleep(600)
         }
 
         for (i in 0 until 4) {
-            if (anyMatch(posWorking).isNotEmpty()) break
-            val nexts = nodes().filter { Regex(nextSet, RegexOption.IGNORE_CASE).containsMatchIn(it.desc) }
-            assertTrue("No se pudo avanzar a una serie efectiva pendiente", nexts.isNotEmpty())
-            tap(nexts[0])
-            sleep(600)
+            // El toggle y el avance reescriben el set en Room y recomponen la card con latencia
+            // variable: esperar el estado objetivo en vez de un sleep fijo.
+            if (waitForAny(posWorking, 2_500) != null) break
+            // La flecha se recompone un frame despues del tap: esperarla en vez de leer vacio.
+            val next = waitNextNav()
+            assertTrue("No se pudo avanzar a una serie efectiva pendiente", next != null)
+            tap(next!!)
         }
         assertTrue(
             "Tras el descanso no se encontro una serie efectiva pendiente",
-            anyMatch(posWorking).isNotEmpty()
+            waitForAny(posWorking, 8_000) != null
         )
 
         // Marcar la serie efectiva actual como calentamiento PENDIENTE: es la que el toggle

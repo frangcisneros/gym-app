@@ -163,8 +163,30 @@ abstract class E2EBase {
     /** Unico lugar donde se traduce un patron a By.text/By.desc. By.* matchea el texto
      *  completo, asi que un patron no anclado se envuelve para conservar re.search.
      *  Si el patron ya viene anclado (^...$), se respeta tal cual. */
+    private fun topLevelBranches(re: String): List<String> {
+        val out = mutableListOf<String>()
+        val cur = StringBuilder()
+        var depth = 0
+        for (ch in re) {
+            when (ch) {
+                '(' -> { if (depth > 0) cur.append(ch); depth++ }
+                ')' -> { depth--; if (depth > 0) cur.append(ch) }
+                '|' -> if (depth == 0) { out.add(cur.toString()); cur.clear() } else cur.append(ch)
+                else -> cur.append(ch)
+            }
+        }
+        out.add(cur.toString())
+        return out
+    }
+
     protected fun patternFor(re: String): java.util.regex.Pattern {
-        val body = if (re.contains("^") || re.contains("$")) re else ".*?(?:$re).*"
+        // By.text/By.desc matchean el texto completo. Si TODAS las ramas de primer nivel estan
+        // ancladas (^...$), se respeta el patron; si no, se envuelve para conservar re.search.
+        // Un patron mixto como "^guardar$|guardar rutina|guardar" no puede quedar anclado.
+        val allAnchored = topLevelBranches(re).all {
+            it.trim().startsWith("^") && it.trim().endsWith("$")
+        }
+        val body = if (allAnchored) re else ".*?(?:$re).*"
         return java.util.regex.Pattern.compile(
             body,
             java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.DOTALL
