@@ -232,9 +232,10 @@ class Issue34Test : E2EBase() {
 
     private fun finishAndHome() {
         tapAny(Sel.FINISH_WORKOUT)
-        if (anyMatch(saveBtn).isNotEmpty()) tapAny(saveBtn)
-        waitAny(Sel.SESSION_SUMMARY, 8_000)
-        if (anyMatch(closeBtn).isNotEmpty()) tapAny(closeBtn)
+        // El dialogo de confirmacion aparece con delay: un chequeo inmediato lo pierde y la
+        // sesion queda sin finishedAt (Historial vacio). Se espera el boton, no el reloj.
+        if (waitForAny(saveBtn, 6_000) != null) tapAny(saveBtn)
+        if (waitForAny(closeBtn, 10_000) != null) tapAny(closeBtn)
         for (step in 0 until 4) {
             if (anyMatch(howYouLoaded).isNotEmpty()) {
                 if (tapIfAny("^aplicar$")) continue
@@ -245,6 +246,11 @@ class Issue34Test : E2EBase() {
             break
         }
         goHomeFlow()
+        // Persistencia real: la sesion tiene que haber quedado finalizada en la DB.
+        assertTrue(
+            "La sesion no quedo finalizada (Historial vacio): finishedAt nulo",
+            dbQueryInt("select count(*) from workouts where finishedAt is not null", 0) >= 1
+        )
     }
 
     @Test
