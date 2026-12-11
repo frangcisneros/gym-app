@@ -24,7 +24,7 @@ Ruta: `app\build\outputs\apk\prod\debug\app-prod-debug.apk`.
 E2E de regresiones W8 (los casos de `tools/e2e/cases/`):
 
 ```powershell
-python tools/e2e/adb_e2e_verify.py --flow workout --cases
+./gradlew.bat :e2e:connectedDebugAndroidTest   # suite Kotlin (11 casos)
 ```
 
 Los artefactos de fallo van a `tools/e2e/artifacts/` (ignorado por git). `--cases` no falla si no hay casos.

@@ -301,7 +301,7 @@ class Issue35WarmupTest : E2EBase() {
                 tapIfAny(warmupPill, 3_000)
             }
         }
-        waitAny(posWarmup, 12_000)
+        waitAny(posWarmup, 20_000) // medido >12 s en corrida completa (Room bajo carga)
 
         // Guardar un plan real en la serie y recomponer la card: el estado inicial vuelve
         // a leer la serie con peso/reps > 0; el fantasma debe vivir solo en content-desc.

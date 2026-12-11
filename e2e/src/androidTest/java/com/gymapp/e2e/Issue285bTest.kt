@@ -451,7 +451,11 @@ class Issue285bTest : E2EBase() {
                 return
             }
             // Solo la fila del carrusel: el titulo de la card esta arriba y es clickable.
-            val hits = anyMatch(pattern).filter { centerYFraction(it) in 0.75f..1.0f }
+            // Carrusel: cualquier nodo por debajo de la card (0.55+) que entre en pantalla.
+            val hits = anyMatch(pattern).filter {
+                centerYFraction(it) >= 0.55f && it.bounds.height() > 0 &&
+                    it.bounds.bottom > 0 && it.bounds.top < device.displayHeight
+            }
             if (hits.isNotEmpty()) {
                 tap(hits.maxBy { it.bounds.centerY() })
                 sleep(500)
