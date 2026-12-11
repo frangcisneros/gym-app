@@ -57,7 +57,9 @@ abstract class E2EBase {
     val artifacts: TestWatcher = object : TestWatcher() {
         override fun failed(e: Throwable, description: Description) {
             try {
-                val dir = File(instrumentation.targetContext.filesDir, "fallos").apply { mkdirs() }
+                // context (no targetContext): el proceso de test corre en com.gymapp.e2e y no
+                // puede escribir en el sandbox de com.gymapp, por eso files/fallos nunca existia.
+                val dir = File(instrumentation.context.filesDir, "fallos").apply { mkdirs() }
                 device.takeScreenshot(File(dir, "${description.methodName}.png"))
                 File(dir, "${description.methodName}.txt").writeText(
                     nodes().joinToString("\n") { "${it.text} | ${it.desc} | ${it.bounds}" }
@@ -225,11 +227,22 @@ abstract class E2EBase {
     }
 
     protected fun anyMatch(re: String): List<Nodo> {
-        // Consulta por evento de accesibilidad (By.text/By.desc), sin traer todo el arbol.
+        // Enumera y compara en proceso: los selectores By.text/By.desc matchean contra la copia
+        // cacheada del nodo y devuelven 0 aunque el label nuevo ya este en pantalla (medido:
+        // nodo con "Calent. 1 de 1" enumerado y By.text anclado en 0 durante 20 s).
+        val pattern = patternFor(re)
+        return nodes().filter { pattern.matcher(it.text).matches() || pattern.matcher(it.desc).matches() }
+            .distinctBy { it.bounds.toString() + "|" + it.text + "|" + it.desc }
+    }
+
+    /**
+     * Busca el patron en TODAS las ventanas: los dialogos del sistema (permiso de
+     * notificaciones, "no responde") no son de com.gymapp y [anyMatch] filtra por paquete.
+     * Usa los matchers de UiAutomator, que alcanzan esas ventanas.
+     */
+    protected fun anyMatchGlobal(re: String): List<Nodo> {
         val pattern = patternFor(re)
         val hits = device.findObjects(By.text(pattern)) + device.findObjects(By.desc(pattern))
-        // La card se recompone entre findObjects y la lectura de bounds: un nodo puede quedar
-        // stale. Se descarta ese nodo en vez de tumbar el caso con StaleObjectException.
         return hits.mapNotNull { obj ->
             runCatching { Nodo(obj, obj.text ?: "", obj.contentDescription ?: "", obj.visibleBounds) }.getOrNull()
         }.distinctBy { it.bounds.toString() + "|" + it.text + "|" + it.desc }
@@ -238,22 +251,14 @@ abstract class E2EBase {
     protected fun hasAny(re: String, timeoutMs: Long = 0): Boolean = waitForAny(re, timeoutMs) != null
 
     protected fun waitForAny(re: String, timeoutMs: Long = 8_000): Nodo? {
-        val pattern = patternFor(re)
-        // Deadline unico y ventanas cortas alternando texto y content-desc: si el nodo expone
-        // solo desc, no se quema todo el timeout esperando texto.
+        // Poll sobre el arbol enumerado: Until.findObject/By.text matchean contra la copia
+        // cacheada del nodo y pueden no ver un texto nuevo durante decenas de segundos (medido:
+        // "Calent. 1 de 1" en pantalla y el finder sin verlo 20 s).
         val deadline = System.currentTimeMillis() + timeoutMs
-        val windowMs = 150L
         while (true) {
-            // El nodo puede quedar stale entre encontrarlo y leerlo (recomposicion de Compose):
-            // se descarta y se reintenta dentro del mismo deadline, sin propagar la excepcion.
-            val hit = runCatching {
-                device.wait(androidx.test.uiautomator.Until.findObject(By.text(pattern)), windowMs)
-                    ?.let { Nodo(it, it.text ?: "", it.contentDescription ?: "", it.visibleBounds) }
-                    ?: device.wait(androidx.test.uiautomator.Until.findObject(By.desc(pattern)), windowMs)
-                        ?.let { Nodo(it, it.text ?: "", it.contentDescription ?: "", it.visibleBounds) }
-            }.getOrNull()
-            if (hit != null) return hit
+            anyMatch(re).firstOrNull()?.let { return it }
             if (System.currentTimeMillis() >= deadline) return null
+            sleep(200)
         }
     }
 

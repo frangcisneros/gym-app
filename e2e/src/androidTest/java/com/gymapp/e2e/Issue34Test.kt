@@ -210,6 +210,9 @@ class Issue34Test : E2EBase() {
 
     /** Scroll corto: el swipe completo de UiDriver puede saltarse las filas de drops. */
     private fun findBySmallScroll(pattern: String, maxSteps: Int = 10): Boolean {
+        // El detalle se compone despues del tap en "Expandir": sin esta espera el barrido
+        // arranca antes de que existan las filas y se aleja de la que se busca.
+        waitForAny(pattern, 2_000)
         repeat(maxSteps) {
             if (anyMatch(pattern).isNotEmpty()) return true
             val x = device.displayWidth / 2

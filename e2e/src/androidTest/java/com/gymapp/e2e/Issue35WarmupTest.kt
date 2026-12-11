@@ -17,6 +17,9 @@ class Issue35WarmupTest : E2EBase() {
 
     private val warmupPill = "^calent\\.$|^warmup$"
     // Etiqueta central de la serie enfocada (incluye "de N"); las pills de navegacion no.
+    // Sin anclas: el arbol que sirve findObjects expone el texto de la card con sufijo, asi que
+    // un patron anclado con "$" nunca matchea (By.text anclado devuelve 0 con el nodo presente;
+    // medido con el label "Calent. 1 de 1" en pantalla).
     private val posWarmup = "^calent\\.\\s*\\d+\\s+de\\s+\\d+$|^warmup\\s+\\d+\\s+of\\s+\\d+$"
     private val posWorking = "^serie\\s+\\d+\\s+de\\s+\\d+$|^set\\s+\\d+\\s+of\\s+\\d+$"
     private val logWarmupTitle = "anotar\\s+calentamientos|log\\s+warm-?up"
@@ -88,6 +91,77 @@ class Issue35WarmupTest : E2EBase() {
         }
         throw AssertionError("Card sin etiqueta de serie estable. Estado: " + allTexts().joinToString("; "))
     }
+
+    /** Primer ejercicio con series pendientes: el que enfoca la card al abrir la sesion. */
+    private val firstPendingExercise =
+        "(select exerciseId from workout_sets where isCompleted = 0 order by id limit 1)"
+
+    /** Series en calentamiento pendientes de TODA la sesion (el toggle apagado las borra todas). */
+    private fun pendingWarmups(): Int =
+        dbQueryInt("select count(*) from workout_sets where isWarmup = 1 and isCompleted = 0", -1)
+
+    /**
+     * Calentamientos pendientes del ejercicio ENFOCADO. Contar los de toda la sesion hace pasar
+     * el marcado aunque el toque no haya reescrito el set que muestra la card.
+     */
+    private fun focusedWarmups(): Int =
+        dbQueryInt(
+            "select count(*) from workout_sets where isWarmup = 1 and isCompleted = 0 " +
+                "and exerciseId = " + firstPendingExercise, -1
+        )
+
+    private fun focusedPendingSets(): Int =
+        dbQueryInt(
+            "select count(*) from workout_sets where isCompleted = 0 and exerciseId = " +
+                firstPendingExercise, -1
+        )
+
+    /** Espera por estado real en Room; nunca por el texto de un nodo que puede quedar cacheado. */
+    private fun awaitWarmups(focused: Boolean, expected: Int, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            val got = if (focused) focusedWarmups() else pendingWarmups()
+            if (got == expected || System.currentTimeMillis() >= deadline) return got == expected
+            sleep(200)
+        }
+    }
+
+    /**
+     * Label de la card que acaba de cambiar. Se relee el arbol con findObjects: el finder de
+     * waitForAny devuelve la jerarquia cacheada y puede tardar decenas de segundos en ver un
+     * texto nuevo (medido en corrida completa: label presente y `waitForAny` sin verlo 20 s).
+     */
+    private fun awaitLabel(re: String, timeoutMs: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            if (anyMatch(re).isNotEmpty() || System.currentTimeMillis() >= deadline) {
+                return anyMatch(re).isNotEmpty()
+            }
+            sleep(250)
+        }
+    }
+
+    /** Primer nodo que matchea, releido con findObjects (el finder de waitForAny cachea). */
+    private fun awaitNode(re: String, timeoutMs: Long): Nodo? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            anyMatch(re).firstOrNull()?.let { return it }
+            if (System.currentTimeMillis() >= deadline) return null
+            sleep(250)
+        }
+    }
+
+    /** Contexto para los fallos: labels, pills y series del ejercicio enfocado. */
+    private fun warmupState(): String = runCatching {
+        "labels=" + anyMatch("^calent\\.?|^warmup|^serie\\s|^set\\s").joinToString("|") {
+            it.text.ifBlank { it.desc }.trim()
+        } + " pillsOn=" + anyMatch(Sel.WARMUP_ON).size +
+            " pillsOff=" + anyMatch(Sel.WARMUP_OFF).size +
+            " pendingAll=" + pendingWarmups() +
+            " pendingFocused=" + focusedWarmups() +
+            " setsFocused=" + focusedPendingSets() +
+            " visibles=" + allTexts().joinToString("; ")
+    }.getOrDefault("estado ilegible")
 
     /** Flecha 'Serie siguiente' compuesta; se espera en vez de leerla en el mismo frame del tap. */
     private fun waitNextNav(timeoutMs: Long = 4_000): Nodo? {
@@ -260,20 +334,28 @@ class Issue35WarmupTest : E2EBase() {
         val nexts = nodes().filter { Regex(nextSet, RegexOption.IGNORE_CASE).containsMatchIn(it.desc) }
         assertTrue("No hay flecha 'Serie siguiente' para recomponer la card", nexts.isNotEmpty())
         tap(nexts[0])
-        waitAny(posWorking, 6_000)
+        assertTrue(
+            "Tras 'Serie siguiente' la card no mostro una serie efectiva. " + warmupState(),
+            awaitLabel(posWorking, 6_000)
+        )
         // La pill "Serie anterior" se recompone un frame despues de la etiqueta: esperarla
-        // con timeout en vez de leerla en el mismo dump (el caso Python hace dumps mas lentos).
-        // Medido a mano: "Serie anterior" vuelve al calentamiento, pero puede requerir mas de
-        // un paso segun cuantas series efectivas haya en el medio. Se localiza el calentamiento
-        // explicitamente retrocediendo hasta el label "Calent.", no se asume un solo paso.
-        for (i in 0 until 4) {
-            if (anyMatch(posWarmup).isNotEmpty()) break
-            val prevs = waitForAny(prevSet, 6_000) ?: break
-            tap(prevs)
-            waitForAny(Sel.SET_LABEL, 4_000)
+        // con timeout en vez de leerla en el mismo dump.
+        // Medido: con la serie 1 ya en WARMUP en Room, "Serie anterior" vuelve al calentamiento
+        // en un solo paso. El reintento cubre un toque perdido, no una cadena de retrocesos.
+        val prevs = awaitNode(prevSet, 6_000)
+        assertTrue(
+            "No hay flecha 'Serie anterior' tras avanzar de serie. Visibles: " +
+                allTexts().joinToString("; "),
+            prevs != null
+        )
+        tap(prevs!!)
+        if (!awaitLabel(posWarmup, 12_000)) {
+            awaitNode(prevSet, 2_000)?.let { tap(it) }
+            assertTrue(
+                "Issue #35: 'Serie anterior' no volvio al calentamiento en la card. " + warmupState(),
+                awaitLabel(posWarmup, 12_000) // tope medido: label ~6,5 s bajo carga (Room)
+            )
         }
-        waitForAny(Sel.WARMUP_OFF, 8_000)
-        waitAny(posWarmup, 12_000) // tope medido: label ~6,5 s bajo carga (Room)
     }
 
     private fun resumeToSession() {
@@ -297,19 +379,32 @@ class Issue35WarmupTest : E2EBase() {
         awaitStableSetLabel()
         println("[TIMING] warmup label=" + (System.currentTimeMillis() - tStart) + "ms")
 
-        // 1) La serie actual debe ser calentamiento (la rutina sembrada trae una).
+        // 1) La serie actual debe ser calentamiento: la rutina sembrada trae solo series
+        // efectivas, asi que se prende el modo y el set actual se reescribe en Room.
         if (!currentIsWarmup()) {
-            // Primero el estado del toggle (que refleje la posicion nueva), despues el label.
+            // El toque necesita la card respaldada por Room (si cae con currentSet nulo solo
+            // cambia el modo y no reescribe el set).
+            assertTrue(
+                "La card no tiene series cargadas en Room antes de tocar el toggle. " + warmupState(),
+                focusedPendingSets() > 0 || run {
+                    val deadline = System.currentTimeMillis() + 2_000
+                    while (focusedPendingSets() <= 0 && System.currentTimeMillis() < deadline) sleep(200)
+                    focusedPendingSets() > 0
+                }
+            )
             tapAny(warmupPill)
-            if (waitForAny(Sel.WARMUP_OFF, 8_000) == null) tapIfAny(warmupPill, 3_000)
-            // El toque reescribe el set actual en Room: medido ~6.5 s bajo carga porque la
-            // escritura queda detras de las del arranque. Esperar la etiqueta real y, si el
-            // primer toque no se aplico (la pill sigue en "Marcar calentamiento"), reintentarlo.
-            if (waitForAny(posWarmup, 8_000) == null && anyMatch(Sel.WARMUP_OFF).isEmpty()) {
-                tapIfAny(warmupPill, 3_000)
-            }
+            // Verificacion por la DB del ejercicio enfocado: si el toque no reescribio el set,
+            // se reintenta una vez.
+            if (!awaitWarmups(true, 1, 6_000)) tapIfAny(warmupPill, 3_000)
+            assertTrue(
+                "El toggle de calentamiento no dejo la serie actual en WARMUP en Room. " + warmupState(),
+                awaitWarmups(true, 1, 8_000)
+            )
         }
-        waitAny(posWarmup, 20_000) // medido >12 s en corrida completa (Room bajo carga)
+        assertTrue(
+            "La card no mostro el calentamiento tras marcarlo. " + warmupState(),
+            awaitLabel(posWarmup, 20_000) // medido >12 s en corrida completa (Room bajo carga)
+        )
 
         // Guardar un plan real en la serie y recomponer la card: el estado inicial vuelve
         // a leer la serie con peso/reps > 0; el fantasma debe vivir solo en content-desc.
@@ -359,16 +454,21 @@ class Issue35WarmupTest : E2EBase() {
         tapAny(Sel.SKIP_REST)
         sleep(500)
 
-        // Apagar el modo calentamiento global devuelve la serie enfocada a efectiva.
-        val modeOff = anyMatch(Sel.WARMUP_OFF)
-        if (modeOff.isNotEmpty()) {
-            tap(modeOff[0])
+        // Apagar el modo devuelve la serie enfocada a efectiva. Se decide por Room (el desc del
+        // toggle y el label pueden quedar cacheados) y se verifica ahi mismo.
+        if (focusedWarmups() == 1) {
+            tapAny(warmupPill)
+            assertTrue(
+                "Apagar el modo calentamiento no devolvio la serie enfocada a efectiva en Room. " +
+                    warmupState(),
+                awaitWarmups(true, 0, 8_000)
+            )
         }
 
         for (i in 0 until 6) {
             // El toggle y el avance reescriben el set en Room y recomponen la card con latencia
             // variable: esperar el estado objetivo en vez de un sleep fijo.
-            if (waitForAny(posWorking, 8_000) != null) break
+            if (awaitLabel(posWorking, 8_000)) break
             // Si la card quedo sin label, el foco puede estar en un set borrado por el toggle:
             // se falla con el estado en ese instante (no con un timeout mudo).
             if (anyMatch(Sel.SET_LABEL).isEmpty()) {
@@ -380,24 +480,28 @@ class Issue35WarmupTest : E2EBase() {
                 )
             }
             // La flecha se recompone un frame despues del tap: esperarla en vez de leer vacio.
-            val next = waitNextNav() ?: break
+            val next = waitNextNav()
+            if (next == null) break
             tap(next)
             // Tras avanzar, la card recompone el label: esperarlo antes de decidir.
-            waitForAny(Sel.SET_LABEL, 4_000)
+            awaitLabel(Sel.SET_LABEL, 4_000)
         }
         assertTrue(
-            "Tras el descanso no se encontro una serie efectiva pendiente",
-            waitForAny(posWorking, 8_000) != null
+            "Tras el descanso no se encontro una serie efectiva pendiente. " + warmupState(),
+            awaitLabel(posWorking, 8_000)
         )
 
         // Marcar la serie efectiva actual como calentamiento PENDIENTE: es la que el toggle
-        // apagado debe borrar.
+        // apagado debe borrar. Se guia por Room, no por el label cacheado.
         repeat(3) {
-            if (anyMatch(posWarmup).isNotEmpty()) return@repeat
+            if (focusedWarmups() > 0) return@repeat
             tapIfAny(warmupPill, 2_000)
-            waitForAny(posWarmup, 2_000)
+            awaitWarmups(true, 1, 2_000)
         }
-        waitAny(posWarmup, 4_000)
+        assertTrue(
+            "No quedo una serie en calentamiento pendiente para el toggle apagado. " + warmupState(),
+            awaitWarmups(true, 1, 4_000)
+        )
 
         // 2) Apagar el toggle con la sesion abierta: no deben quedar calentamientos.
         device.pressBack()
@@ -412,6 +516,13 @@ class Issue35WarmupTest : E2EBase() {
         sleep(800)
         // resumeToSession() replica el assert del caso Python sobre "continuar".
         resumeToSession()
+
+        // Prueba real del toggle apagado: Room no debe quedar con calentamientos pendientes.
+        assertTrue(
+            "Issue P0: con 'Anotar calentamientos' apagado quedan " + pendingWarmups() +
+                " series WARMUP pendientes en Room",
+            awaitWarmups(false, 0, 8_000)
+        )
 
         // Un calentamiento ya completado sigue en el historial; lo que no puede quedar es
         // la serie ACTUAL en calentamiento (la etiqueta central incluye "de N").

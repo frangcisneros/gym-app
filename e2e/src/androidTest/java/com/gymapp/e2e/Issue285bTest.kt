@@ -304,8 +304,9 @@ class Issue285bTest : E2EBase() {
     }
 
     private fun leaveDialogs() {
+        // El dialogo de permisos es del sistema, no de com.gymapp: se busca en todas las ventanas.
         for (pattern in listOf("""^permitir$|^allow$""", """^esperar$|^wait$""")) {
-            val hits = anyMatch(pattern)
+            val hits = anyMatchGlobal(pattern)
             if (hits.isNotEmpty()) {
                 tap(hits.first())
                 sleep(400)
