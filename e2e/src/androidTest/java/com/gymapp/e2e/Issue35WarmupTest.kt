@@ -265,7 +265,8 @@ class Issue35WarmupTest : E2EBase() {
         // con timeout en vez de leerla en el mismo dump (el caso Python hace dumps mas lentos).
         val prevs = waitAny(prevSet, 6_000)
         tap(prevs)
-        waitAny(posWarmup, 6_000)
+        waitForAny(Sel.WARMUP_OFF, 8_000)
+        waitAny(posWarmup, 12_000) // tope medido: label ~6,5 s bajo carga (Room)
     }
 
     private fun resumeToSession() {
@@ -361,6 +362,16 @@ class Issue35WarmupTest : E2EBase() {
             // El toggle y el avance reescriben el set en Room y recomponen la card con latencia
             // variable: esperar el estado objetivo en vez de un sleep fijo.
             if (waitForAny(posWorking, 8_000) != null) break
+            // Si la card quedo sin label, el foco puede estar en un set borrado por el toggle:
+            // se falla con el estado en ese instante (no con un timeout mudo).
+            if (anyMatch(Sel.SET_LABEL).isEmpty()) {
+                throw AssertionError(
+                    "Card sin label tras apagar el modo calentamiento. " +
+                        "warmupOff=" + anyMatch(Sel.WARMUP_OFF).size +
+                        " warmupOn=" + anyMatch(Sel.WARMUP_ON).size +
+                        " visibles=" + allTexts().joinToString("; ")
+                )
+            }
             // La flecha se recompone un frame despues del tap: esperarla en vez de leer vacio.
             val next = waitNextNav() ?: break
             tap(next)
