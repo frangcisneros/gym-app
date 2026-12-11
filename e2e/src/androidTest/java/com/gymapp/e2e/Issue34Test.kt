@@ -56,25 +56,16 @@ class Issue34Test : E2EBase() {
     }
 
     private fun goHomeFlow() {
-        repeat(8) {
-            if (anyMatch(Sel.HERO_TODAY).isNotEmpty()) return
-            // El resumen de sesion se cierra con su propio boton, no con Back.
-            if (tapIfAny("^listo$|^cerrar$|^volver$|^hecho$|^close$|^done$", 700)) return@repeat
-            if (discardActiveWorkout()) return@repeat
-            device.pressBack()
-            sleep(300)
-        }
-        waitAny(Sel.HERO_TODAY, 8_000)
+        // Estado real de Home (base): cierra el entreno activo y navega con la barra Volver.
+        discardActiveWorkout()
+        goHome()
     }
-
     private fun startSession() {
         goHomeFlow()
         resumeAndDiscardIfNeeded()
         tapAny(Sel.HERO_START)
-        sleep(600)
-        if (anyMatch(preStartSheet).isNotEmpty()) tapAny(preWorkoutSkip)
-        // "volumen|kg|series" también aparece en HOME: esperar el control de la card activa.
-        waitAny(Sel.COMPLETE_SET, 15_000)
+        // La hoja "Antes de arrancar" aparece con delay: esperar card o hoja por estado.
+        awaitWorkoutCard(15_000)
         if (anyMatch(skipWarmups).isNotEmpty()) {
             tapAny(skipWarmups)
             waitAny(Sel.COMPLETE_SET, 12_000)

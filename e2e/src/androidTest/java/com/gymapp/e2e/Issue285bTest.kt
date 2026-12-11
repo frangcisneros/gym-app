@@ -183,6 +183,7 @@ class Issue285bTest : E2EBase() {
         shell("am force-stop com.gymapp")
         shell("am start -W -n com.gymapp/.MainActivity")
         waitAppWindow()
+        waitAppContent(12_000)
         if (!isHomeActive()) {
             throw AssertionError("Tras el hook no se llego a Home. Visibles: " + allTexts().joinToString("; "))
         }
@@ -422,6 +423,22 @@ class Issue285bTest : E2EBase() {
 
     /** Enfoca el ejercicio agregado. Nunca toca el titulo de la card (abre el detalle). */
     private fun focusExercise(pattern: String) {
+        // Si la app no lo enfoco sola, barrer el carrusel hasta que aparezca EN el carrusel,
+        // verificando viewport y que cada swipe cambie algo (sin reintentos ciegos).
+        if (anyMatch(pattern).none { centerYFraction(it) in 0.75f..1.0f }) {
+            var swipe = 0
+            while (swipe < 8) {
+                val before = screenSignature()
+                if (swipe % 2 == 0) swipeCarouselLeft() else swipeCarouselRight()
+                val visible = anyMatch(pattern).filter {
+                    centerYFraction(it) in 0.75f..1.0f &&
+                        it.bounds.height() > 0 && it.bounds.bottom > 0 && it.bounds.top < device.displayHeight
+                }
+                if (visible.isNotEmpty()) break
+                if (screenSignature() == before) break
+                swipe++
+            }
+        }
         for (attempt in 0 until 6) {
             if (anyMatch(DETAIL_CLOSE).isNotEmpty()) {
                 closeOverlay()

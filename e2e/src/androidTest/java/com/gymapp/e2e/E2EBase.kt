@@ -139,6 +139,18 @@ abstract class E2EBase {
     /** Home activo: sin barra Volver (subpantalla) y con la rutina de hoy en la pantalla. */
     protected fun isHomeActive(): Boolean = !isSubscreen() && anyMatch(Sel.HERO_TODAY).isNotEmpty()
 
+    /** La app tiene que estar en foco y exponer contenido antes de leer estado. */
+    protected fun waitAppContent(timeoutMs: Long = 10_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val focused = runCatching { device.currentPackageName }.getOrDefault("?")
+            if (focused == pkg && allTexts().isNotEmpty()) return
+            sleep(200)
+        }
+        val focus = shell("dumpsys window | grep -m3 -E 'mCurrentFocus|mFocusedApp'").trim()
+        throw AssertionError("La app no expuso contenido (foco/vacio). $focus")
+    }
+
     protected fun goHome() {
         ensureAppFocused()
         var backs = 0
