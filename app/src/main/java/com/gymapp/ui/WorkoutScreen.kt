@@ -305,6 +305,17 @@ private fun ActiveWorkoutView(
         state.sessionOrder.filter { groupedSets.containsKey(it) } +
             groupedSets.keys.filterNot { it in state.sessionOrder }
     }
+    if (com.gymapp.BuildConfig.DEBUG) {
+        // Traza de alta de ejercicio: que ve el render vs lo que hay en DB.
+        androidx.compose.runtime.LaunchedEffect(state.activeSets.size, orderedIds) {
+            println(
+                "[DBG285] sets=" + state.activeSets.size +
+                    " exIds=" + state.activeSets.map { it.exerciseId }.distinct() +
+                    " ordered=" + orderedIds +
+                    " exMap=" + state.exerciseMap.size
+            )
+        }
+    }
     val currentExerciseId = orderedIds.firstOrNull { exerciseId ->
         groupedSets[exerciseId].orEmpty().any { !it.isCompleted }
     } ?: orderedIds.lastOrNull()
