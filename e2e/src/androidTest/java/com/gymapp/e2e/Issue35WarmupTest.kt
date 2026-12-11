@@ -263,8 +263,15 @@ class Issue35WarmupTest : E2EBase() {
         waitAny(posWorking, 6_000)
         // La pill "Serie anterior" se recompone un frame despues de la etiqueta: esperarla
         // con timeout en vez de leerla en el mismo dump (el caso Python hace dumps mas lentos).
-        val prevs = waitAny(prevSet, 6_000)
-        tap(prevs)
+        // Medido a mano: "Serie anterior" vuelve al calentamiento, pero puede requerir mas de
+        // un paso segun cuantas series efectivas haya en el medio. Se localiza el calentamiento
+        // explicitamente retrocediendo hasta el label "Calent.", no se asume un solo paso.
+        for (i in 0 until 4) {
+            if (anyMatch(posWarmup).isNotEmpty()) break
+            val prevs = waitForAny(prevSet, 6_000) ?: break
+            tap(prevs)
+            waitForAny(Sel.SET_LABEL, 4_000)
+        }
         waitForAny(Sel.WARMUP_OFF, 8_000)
         waitAny(posWarmup, 12_000) // tope medido: label ~6,5 s bajo carga (Room)
     }
