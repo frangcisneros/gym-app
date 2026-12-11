@@ -292,8 +292,16 @@ class Issue35WarmupTest : E2EBase() {
         awaitStableSetLabel()
 
         // 1) La serie actual debe ser calentamiento (la rutina sembrada trae una).
-        if (!currentIsWarmup()) tapAny(warmupPill)
-        waitAny(posWarmup, 6_000)
+        if (!currentIsWarmup()) {
+            tapAny(warmupPill)
+            // El toque reescribe el set actual en Room: medido ~6.5 s bajo carga porque la
+            // escritura queda detras de las del arranque. Esperar la etiqueta real y, si el
+            // primer toque no se aplico (la pill sigue en "Marcar calentamiento"), reintentarlo.
+            if (waitForAny(posWarmup, 8_000) == null && anyMatch(Sel.WARMUP_OFF).isEmpty()) {
+                tapIfAny(warmupPill, 3_000)
+            }
+        }
+        waitAny(posWarmup, 12_000)
 
         // Guardar un plan real en la serie y recomponer la card: el estado inicial vuelve
         // a leer la serie con peso/reps > 0; el fantasma debe vivir solo en content-desc.

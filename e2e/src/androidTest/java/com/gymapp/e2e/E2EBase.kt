@@ -197,8 +197,11 @@ abstract class E2EBase {
         // Consulta por evento de accesibilidad (By.text/By.desc), sin traer todo el arbol.
         val pattern = patternFor(re)
         val hits = device.findObjects(By.text(pattern)) + device.findObjects(By.desc(pattern))
-        return hits.distinctBy { it.visibleBounds.toString() + "|" + (it.text ?: "") + (it.contentDescription ?: "") }
-            .map { Nodo(it, it.text ?: "", it.contentDescription ?: "", it.visibleBounds) }
+        // La card se recompone entre findObjects y la lectura de bounds: un nodo puede quedar
+        // stale. Se descarta ese nodo en vez de tumbar el caso con StaleObjectException.
+        return hits.mapNotNull { obj ->
+            runCatching { Nodo(obj, obj.text ?: "", obj.contentDescription ?: "", obj.visibleBounds) }.getOrNull()
+        }.distinctBy { it.bounds.toString() + "|" + it.text + "|" + it.desc }
     }
 
     protected fun hasAny(re: String, timeoutMs: Long = 0): Boolean = waitForAny(re, timeoutMs) != null

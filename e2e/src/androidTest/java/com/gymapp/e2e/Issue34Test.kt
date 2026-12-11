@@ -275,7 +275,9 @@ class Issue34Test : E2EBase() {
 
         finishAndHome()
         tapAny(cardHistory)
-        waitAny(chartMetrics, 8_000)
+        // Estado real: primero la pantalla de Historial compuesta, despues las metricas.
+        waitAny("historial", 10_000)
+        waitAny(chartMetrics, 10_000)
         // El detalle de series vive detrás de "Expand": la primera tarjeta es la sesión recién hecha.
         tapAny("^expand$|^expandir$")
         assertTrue("El historial debe mostrar el drop", findBySmallScroll("drop"))

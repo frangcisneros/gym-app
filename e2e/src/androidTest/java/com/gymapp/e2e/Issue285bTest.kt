@@ -188,7 +188,22 @@ class Issue285bTest : E2EBase() {
             ) break
             sleep(250)
         }
-        scrollToFind(LOG_WARMUP_TITLE, 20)
+        // Estado real: subir al tope (Ajustes puede quedar scrolleado) y bajar paso a paso
+        // chequeando en cada paso; sin barridos largos a ciegas.
+        repeat(8) { swipeContentDown() }
+        var found = anyMatch(LOG_WARMUP_TITLE)
+        var steps = 0
+        while (found.isEmpty() && steps < 20) {
+            swipeContentUp()
+            found = anyMatch(LOG_WARMUP_TITLE)
+            steps++
+        }
+        if (found.isEmpty()) {
+            throw AssertionError(
+                "No se encontro 'Anotar calentamientos' tras 20 pasos. Visibles: " +
+                    allTexts().joinToString("; ")
+            )
+        }
     }
 
     private fun readLogWarmups(): Boolean {
