@@ -168,12 +168,22 @@ data class GymUiState(
 )
 
 /** CSV del orden manual del workout; null cuando está vacío (usar orden derivado). */
-private fun parseExerciseOrderCsv(csv: String?): List<Long>? {
+internal fun parseExerciseOrderCsv(csv: String?): List<Long>? {
     if (csv.isNullOrBlank()) return null
     return csv.split(',')
         .mapNotNull { it.trim().toLongOrNull() }
         .distinct()
         .takeIf { it.isNotEmpty() }
+}
+
+/**
+ * CSV del orden al que hay que agregar el ejercicio recien insertado en la sesion.
+ * null si el workout no tiene orden manual (la lista se deriva de las series).
+ */
+internal fun appendExerciseToOrderCsv(csv: String?, exerciseId: Long): String? {
+    val order = parseExerciseOrderCsv(csv) ?: return null
+    if (exerciseId in order) return csv
+    return (order + exerciseId).joinToString(",")
 }
 
 class GymViewModel(
@@ -1163,6 +1173,11 @@ class GymViewModel(
                 )
             }
             dao.insertSets(newSets)
+            // El orden manual persistido alimenta la lista de la sesion: sin actualizarlo el
+            // ejercicio insertado no aparece en el carrusel aunque sus series existan.
+            appendExerciseToOrderCsv(workout.exerciseOrderCsv, exerciseId)?.let { nuevoOrden ->
+                dao.updateWorkoutExerciseOrder(workout.id, nuevoOrden)
+            }
         }
     }
 
