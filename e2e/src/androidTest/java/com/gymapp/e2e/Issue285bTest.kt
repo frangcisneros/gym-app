@@ -173,9 +173,22 @@ class Issue285bTest : E2EBase() {
         return title to switches.maxBy { it.bounds.width() * it.bounds.height() }
     }
 
+    /** Ajustes se abre por el acceso de la barra superior (content-desc), no barriendo la Home. */
     private fun openSettings() {
-        tapText(CARD_SETTINGS, scrollIfNeeded = true)
-        scrollToFind(LOG_WARMUP_TITLE, 10)
+        goHome()
+        ensureAppFocused()
+        val entry = waitForAny("^ajustes$|^settings$", 10_000)
+            ?: throw AssertionError("No hay acceso a Ajustes. Visibles: " + allTexts().joinToString("; "))
+        tap(entry)
+        // Estado real: la pantalla de Ajustes esta compuesta (titulo + una fila propia).
+        val ready = System.currentTimeMillis() + 15_000
+        while (System.currentTimeMillis() < ready) {
+            if (anyMatch("^ajustes$|^settings$").isNotEmpty() &&
+                anyMatch("feedback|backup|datos y privacidad|entreno").isNotEmpty()
+            ) break
+            sleep(250)
+        }
+        scrollToFind(LOG_WARMUP_TITLE, 20)
     }
 
     private fun readLogWarmups(): Boolean {
