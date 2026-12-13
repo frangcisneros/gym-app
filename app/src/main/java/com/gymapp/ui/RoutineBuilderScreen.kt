@@ -209,6 +209,13 @@ fun RoutineBuilderScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
+                        // La acción de alta va antes de la lista: con muchos ejercicios o
+                        // tipografía grande quedaba debajo del fold y sin scroll visible.
+                        TextButton(onClick = { showCreateExerciseDialog = true }) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (isEs) "+ Crear ejercicio" else "+ Create exercise")
+                        }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             matching.forEach { ex ->
                                 val alreadyAdded = draftItems.any { it.exerciseId == ex.id }
@@ -238,11 +245,6 @@ fun RoutineBuilderScreen(
                                     label = { Text(ex.displayName(lang)) }
                                 )
                             }
-                        }
-                        TextButton(onClick = { showCreateExerciseDialog = true }) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (isEs) "+ Crear ejercicio" else "+ Create exercise")
                         }
                     }
                 }

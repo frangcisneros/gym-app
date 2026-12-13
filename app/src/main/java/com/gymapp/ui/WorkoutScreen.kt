@@ -132,6 +132,7 @@ import com.gymapp.domain.WorkoutMath
 import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -486,8 +487,12 @@ private fun ActiveWorkoutView(
                 }
             }
 
-            // PR Achievement Banner
+            // PR Achievement Banner: se va solo para no comerse el alto de la card.
             state.recentPrAlert?.let { pr ->
+                LaunchedEffect(pr) {
+                    delay(4_000)
+                    viewModel.dismissPrAlert()
+                }
                 val exName = state.exerciseMap[pr.exerciseId]?.displayName(lang) ?: ""
                 ElevatedCard(
                     onClick = { viewModel.dismissPrAlert() },
@@ -1728,11 +1733,12 @@ private fun FocusedExerciseCard(
  * Fila declarada de la card activa: sólo el mapeo a Compose.
  * El reparto de alto vive en CardRowPlan.kt (Kotlin puro, sin dependencias de UI).
  *
- * [priority] es el orden de descarte cuando el alto no alcanza:
+ * [priority] es el orden de descarte cuando el alto no alcanza (el plan lo ordena
+ * por prioridad creciente, no por el número solo):
  *  0 = núcleo (nunca se oculta): título, PESO/REPS, extras y RIR.
  *  1 = textos secundarios: total efectivo, serie/sesión anterior, tip de músculo chico.
+ *  3 = variantes de carga: se descartan antes que el aviso de sugerencia.
  *  2 = banners opcionales: comparación, sugerencia, calentamientos pendientes, ejercicio terminado.
- *  3 = variantes de carga.
  *  4 = navegación de series (último recurso, sólo con el teclado abierto).
  */
 private class CardRowSpec(
@@ -1961,6 +1967,15 @@ private fun NavPill(
             .fillMaxHeight()
             .clip(RoundedCornerShape(50))
             .background(GymColors.SurfaceVariant)
+            // Con tipografia grande la etiqueta come el ancho y el icono de la flecha
+            // puede quedar recortado: la direccion se anuncia desde la fila entera.
+            .semantics {
+                contentDescription = label + if (left) {
+                    if (isEs) ", serie anterior" else ", previous set"
+                } else {
+                    if (isEs) ", serie siguiente" else ", next set"
+                }
+            }
             .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 2.dp),
         horizontalArrangement = Arrangement.Center,
@@ -2035,11 +2050,13 @@ private fun RirChipsRow(
     onSelect: (Int?) -> Unit
 ) {
     val options = listOf("0" to 0, "1" to 1, "2" to 2, "3" to 3, "4+" to 4, "—" to null)
+    // Chips de ancho fijo: el grupo se centra y cada target queda en 48 dp de lado.
+    // Repartirlos con weight los estiraba hasta casi todo el ancho de la card.
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .fillMaxHeight(),
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -2064,7 +2081,7 @@ private fun RirChipsRow(
             }
             Box(
                 modifier = Modifier
-                    .weight(1f)
+                    .width(48.dp)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(50))
                     .background(if (selected) GymColors.Primary.copy(alpha = 0.22f) else GymColors.SurfaceVariant)

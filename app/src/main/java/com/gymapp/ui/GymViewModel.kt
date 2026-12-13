@@ -588,7 +588,9 @@ class GymViewModel(
             restPendingNextExerciseId = restPendingNextExerciseId,
             rirHabits = rirHabits,
             globalRirHabitEnabled = globalRirHabitEnabled,
-            pendingPreWorkoutCheckIn = pendingCheckIn && core.activeWorkout != null,
+            // Se muestra apenas se pide arrancar: esperar la carga de la DB retrasaba la hoja
+            // y la interaccion del usuario (o de un E2E) podia caer en la card de atras.
+            pendingPreWorkoutCheckIn = pendingCheckIn,
             weightModeMigrationVisible = weightModeMigrationVisible,
             previousSetsByExercise = previousByExercise,
             completedWorkouts = completedWorkouts,

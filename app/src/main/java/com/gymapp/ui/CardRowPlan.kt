@@ -84,8 +84,9 @@ private fun allocateStretchHeightsDp(
  *  1. se ocultan textos secundarios (priority 1).
  *  2. gap base -> 6 -> 4.
  *  3. se compactan los pesos del nucleo: titulo x0.55, PESO/REPS x0.85.
- *  4. se ocultan banners opcionales (priority 2).
- *  5. se ocultan variantes de carga (priority 3).
+ *  4. se ocultan las variantes de carga (priority 3): son un selector de modo, no
+ *     el aviso que el usuario necesita para decidir peso/reps.
+ *  5. se ocultan banners opcionales (priority 2).
  *  6. ultimo recurso: se oculta la navegacion de series (priority 4).
  *
  * Una fila tactil nunca baja de [MIN_TOUCH_ROW_DP]. Si ni los minimos entran, se
@@ -138,17 +139,17 @@ internal fun planCardRows(demands: List<RowDemand>, availableDp: Float, baseGapD
     val tightGap = minOf(baseGap, 6f)
     val minGap = minOf(tightGap, 4f)
     val noTexts = dropPriority(demands, 1)
-    val noBanners = dropPriority(noTexts, 2)
-    val noVariants = dropPriority(noBanners, 3)
-    val essentials = dropPriority(noVariants, 4)
+    val withoutVariants = dropPriority(noTexts, 3)
+    val noBanners = dropPriority(withoutVariants, 2)
+    val essentials = dropPriority(noBanners, 4)
     val attempts = listOf(
         Triple(demands, baseGap, false),
         Triple(noTexts, baseGap, false),
         Triple(noTexts, tightGap, false),
         Triple(noTexts, minGap, false),
         Triple(noTexts, minGap, true),
+        Triple(withoutVariants, minGap, true),
         Triple(noBanners, minGap, true),
-        Triple(noVariants, minGap, true),
         Triple(essentials, minGap, true)
     )
     val chosen = attempts.firstOrNull { (kept, gap, _) -> fits(kept, gap) } ?: attempts.last()

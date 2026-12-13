@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location (Resolve-Path "$PSScriptRoot\..\..")
 
-$e2eCount = 11
+$e2eCount = 12
 
 # 1) Unitarios + APK debug que instala el harness E2E.
 .\gradlew.bat :app:testProdDebugUnitTest :app:assembleProdDebug :e2e:assembleDebug :e2e:assembleDebugAndroidTest
@@ -62,7 +62,7 @@ function Install-Apk {
     }
 }
 
-# Sharding nativo del runner: 11 tests repartidos por -e numShards/-e shardIndex.
+# Sharding nativo del runner: 12 tests (11 casos + SmokeTest) repartidos por -e numShards/-e shardIndex.
 $shardCount = [Math]::Min(3, $deviceSerials.Count)
 
 function Start-E2EKotlin {
