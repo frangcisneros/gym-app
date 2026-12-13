@@ -1,0 +1,118 @@
+package com.gymapp.ui
+
+/** Fila declarada de la card: el alto no se fija aca, se reparte por [weight]. */
+internal class RowDemand(val key: String, val weight: Float, val touchable: Boolean, val priority: Int)
+
+/** Fila ya repartida, en unidades de densidad. */
+internal class RowSlot(val key: String, val weight: Float, val heightDp: Float)
+
+internal class RowPlan(val slots: List<RowSlot>, val gapDp: Float)
+
+internal const val MIN_TOUCH_ROW_DP = 48f
+internal const val MIN_TEXT_ROW_DP = 26f
+
+/**
+ * Da a cada fila su minimo y reparte el sobrante en proporcion a [weights].
+ * Cuando los minimos entran, la suma de los altos es exactamente [spaceDp].
+ * Si no entran, escala proporcionalmente: el llamador que tenga filas tactiles
+ * debe haber quitado antes filas de texto para no pasar por esta rama.
+ */
+internal fun allocateHeightsDp(weights: List<Float>, mins: List<Float>, spaceDp: Float): List<Float> {
+    require(weights.size == mins.size) { "weights y mins deben tener el mismo tamano" }
+    if (mins.isEmpty()) return emptyList()
+    val space = spaceDp.coerceAtLeast(0f)
+    val sumMin = mins.sum()
+    if (sumMin > space) {
+        if (sumMin <= 0f) return mins
+        val scale = space / sumMin
+        return mins.map { it * scale }
+    }
+    val leftover = space - sumMin
+    val extras = if (weights.sum() > 0f) {
+        weights.map { leftover * it / weights.sum() }
+    } else {
+        List(mins.size) { leftover / mins.size }
+    }
+    val out = mins.mapIndexed { index, min -> min + extras[index] }.toMutableList()
+    // Ajuste de redondeo: la suma queda exacta.
+    out[out.lastIndex] = out.last() + (space - out.sum())
+    return out
+}
+
+/**
+ * Reparte el alto disponible entre las filas declaradas y devuelve el primer intento que entra.
+ *
+ * Orden de reduccion (se para en el primero que deja todas las filas >= su minimo):
+ *  0. todas las filas, gap base, pesos completos.
+ *  1. se ocultan textos secundarios (priority 1).
+ *  2. gap base -> 6 -> 4.
+ *  3. se compactan los pesos del nucleo: titulo x0.55, PESO/REPS x0.85.
+ *  4. se ocultan banners opcionales (priority 2).
+ *  5. se ocultan variantes de carga (priority 3).
+ *  6. ultimo recurso: se oculta la navegacion de series (priority 4).
+ *
+ * Una fila tactil nunca baja de [MIN_TOUCH_ROW_DP]. Si ni los minimos entran, se
+ * devuelven los minimos (la card desborda antes que encoger un control).
+ */
+internal fun planCardRows(demands: List<RowDemand>, availableDp: Float, baseGapDp: Float): RowPlan {
+    val baseGap = baseGapDp.coerceAtLeast(0f)
+    if (demands.isEmpty()) return RowPlan(emptyList(), baseGap)
+
+    fun minOfRow(demand: RowDemand): Float =
+        if (demand.touchable) MIN_TOUCH_ROW_DP else MIN_TEXT_ROW_DP
+
+    fun spaceFor(count: Int, gap: Float): Float =
+        (availableDp - gap * (count - 1).coerceAtLeast(0)).coerceAtLeast(0f)
+
+    fun fits(kept: List<RowDemand>, gap: Float): Boolean {
+        val need = kept.fold(0f) { acc, demand -> acc + minOfRow(demand) }
+        return need <= spaceFor(kept.size, gap) + 0.01f
+    }
+
+    fun dropPriority(rows: List<RowDemand>, priority: Int): List<RowDemand> {
+        val kept = rows.filter { it.priority != priority }
+        return kept.ifEmpty { rows }
+    }
+
+    fun compute(kept: List<RowDemand>, gap: Float, shrinkCore: Boolean): RowPlan {
+        val weights = kept.map { demand ->
+            demand.weight * if (!shrinkCore) 1f else when (demand.key) {
+                "title" -> 0.55f
+                "values" -> 0.85f
+                else -> 1f
+            }
+        }
+        val space = spaceFor(kept.size, gap)
+        val mins = kept.map(::minOfRow)
+        val heights = if (mins.sum() <= space + 0.01f) {
+            allocateHeightsDp(weights, mins, space)
+        } else {
+            mins
+        }
+        return RowPlan(
+            slots = kept.mapIndexed { index, demand ->
+                RowSlot(demand.key, weights[index], heights[index])
+            },
+            gapDp = gap
+        )
+    }
+
+    val tightGap = minOf(baseGap, 6f)
+    val minGap = minOf(tightGap, 4f)
+    val noTexts = dropPriority(demands, 1)
+    val noBanners = dropPriority(noTexts, 2)
+    val noVariants = dropPriority(noBanners, 3)
+    val essentials = dropPriority(noVariants, 4)
+    val attempts = listOf(
+        Triple(demands, baseGap, false),
+        Triple(noTexts, baseGap, false),
+        Triple(noTexts, tightGap, false),
+        Triple(noTexts, minGap, false),
+        Triple(noTexts, minGap, true),
+        Triple(noBanners, minGap, true),
+        Triple(noVariants, minGap, true),
+        Triple(essentials, minGap, true)
+    )
+    val chosen = attempts.firstOrNull { (kept, gap, _) -> fits(kept, gap) } ?: attempts.last()
+    return compute(chosen.first, chosen.second, chosen.third)
+}
