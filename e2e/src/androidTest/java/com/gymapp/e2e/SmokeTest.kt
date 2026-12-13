@@ -6,7 +6,6 @@ import org.junit.Test
 /** Smoke de la infraestructura: reset real (pm clear + onboarding) y Home visible. */
 class SmokeTest : E2EBase() {
     @Test
-    @Smoke
     fun resetLlegaAHome() {
         assertTrue("Home sin rutina de hoy: " + allTexts().joinToString("; "), hasAny(Sel.HERO_TODAY, 5_000))
         assertTextsLegible("home", allowEllipsis = true)
