@@ -151,7 +151,8 @@ fun ExerciseDetailDialog(
                         text = "${exercise.displayMuscle(language)} • ${exercise.displayEquipment(language)}",
                         color = GymColors.Primary,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp
+                        fontSize = 13.sp,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     if (bestPr != null && bestPr > 0.0) {
                         Text(

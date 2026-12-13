@@ -178,7 +178,8 @@ fun GymApp(viewModel: GymViewModel) {
                         text = if (isEs) "Entreno en curso: ${active.title}" else "Active: ${active.title}",
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
                     )
                     Text(
                         text = WorkoutMath.formatDuration(elapsedSeconds),

@@ -93,9 +93,14 @@ fun HistoryScreen(state: GymUiState) {
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(exercise.displayName(lang), fontSize = 12.sp)
+                                Text(
+                                    exercise.displayName(lang),
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 Text(
                                     text = "1RM " + WorkoutMath.formatWeight(rm) + " kg",
+                                    modifier = Modifier.padding(start = 8.dp),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = GymColors.CompletedGreen
@@ -291,7 +296,8 @@ private fun HistoryWorkoutCard(
                             text = name,
                             color = GymColors.TextPrimary,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f)
                         )
                         if (best1Rm > 0.0) {
                             Text(

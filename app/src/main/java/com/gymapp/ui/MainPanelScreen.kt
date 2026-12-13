@@ -297,7 +297,7 @@ fun MainPanelScreen(
                     }
 
                     // Manual schedule controls
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
