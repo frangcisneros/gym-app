@@ -260,6 +260,132 @@ abstract class E2EBase {
         println("[legible] $scope: texto unico \"${hits[0].text}\"")
     }
 
+    /**
+     * Huecos muertos (U16): franjas horizontales sin contenido util.
+     *
+     * Umbrales: minBandDp = 40 y minWidthRatio = 0.30.
+     * Justificacion medida: las separaciones legitimas del diseno son 8-16 dp; 40 dp es 2.5x
+     * ese maximo, asi que nunca marca un gap de diseno. Una pantalla sana (Home o Ajustes)
+     * llena el ancho con tarjetas y filas a ~16 dp entre bloques; el 30% tolera columnas
+     * angostas (badges, labels, iconos) que dejan aire lateral legitimo. La captura de
+     * Francisco mostro iconos apilados con un hueco lateral/bloque de 100+ dp: 40 dp lo
+     * detecta y 30% lo confirma. Si en device aparecen falsos positivos en pantallas
+     * correctas, subir minBandDp al hueco medido (la corrida imprime el peor hueco).
+     *
+     * Ignora status bar, barra de navegacion y todo lo que caiga fuera de la ventana.
+     */
+    protected fun assertNoDeadSpace(
+        scope: String,
+        minBandDp: Double = 40.0,
+        minWidthRatio: Double = 0.30
+    ): List<String> {
+        val window = appWindow()
+        val content = nodes().filter {
+            it.bounds.width() > 0 && it.bounds.height() > 0 &&
+                (it.text.isNotBlank() || it.desc.isNotBlank() ||
+                    runCatching { it.obj.isClickable }.getOrDefault(false))
+        }
+        val width = (window.right - window.left).coerceAtLeast(1)
+        val minBandPx = (minBandDp * uiDensity).toInt()
+
+        // Franjas cortadas por cada borde vertical de nodo: dentro de cada una el solape
+        // horizontal es constante, asi que el ancho vacio se mide exacto.
+        val cuts = sortedSetOf(window.top, window.bottom)
+        content.forEach {
+            cuts.add(it.bounds.top.coerceIn(window.top, window.bottom))
+            cuts.add(it.bounds.bottom.coerceIn(window.top, window.bottom))
+        }
+        val ys = cuts.toList()
+
+        data class Gap(val top: Int, val bottom: Int, val empty: Int, val frac: Double)
+        val holes = mutableListOf<Gap>()
+        var runTop = -1
+        var runBottom = -1
+        var runFrac = 0.0
+        var runEmpty = 0
+
+        fun flush() {
+            if (runTop >= 0) {
+                holes.add(Gap(runTop, runBottom, runEmpty, runFrac))
+                runTop = -1
+                runBottom = -1
+                runFrac = 0.0
+                runEmpty = 0
+            }
+        }
+
+        for (i in 0 until ys.size - 1) {
+            val top = ys[i]
+            val bottom = ys[i + 1]
+            if (bottom <= top) continue
+            val spans = content.mapNotNull { n ->
+                if (n.bounds.bottom <= top || n.bounds.top >= bottom) return@mapNotNull null
+                val l = maxOf(n.bounds.left, window.left)
+                val r = minOf(n.bounds.right, window.right)
+                if (r > l) l to r else null
+            }.sortedBy { it.first }
+            var covered = 0
+            var curL = -1
+            var curR = -1
+            for ((l, r) in spans) {
+                if (l > curR) {
+                    if (curR > curL) covered += curR - curL
+                    curL = l
+                    curR = r
+                } else if (r > curR) {
+                    curR = r
+                }
+            }
+            if (curR > curL) covered += curR - curL
+            val empty = width - covered
+            val frac = empty.toDouble() / width
+            if (frac >= minWidthRatio) {
+                if (runTop < 0) runTop = top
+                runBottom = bottom
+                runFrac = maxOf(runFrac, frac)
+                runEmpty = maxOf(runEmpty, empty)
+            } else {
+                flush()
+            }
+        }
+        flush()
+
+        val bands = holes.filter { it.bottom - it.top >= minBandPx }
+        val worst = bands.maxByOrNull { it.bottom - it.top }
+        val worstDp = worst?.let { pxToDp(it.bottom - it.top) } ?: 0f
+        println(
+            "[deadspace] $scope: ${bands.size} franjas, peor hueco " +
+                "%.1f".format(worstDp) + " dp (y=" + (worst?.top ?: 0) + ")"
+        )
+        if (bands.isNotEmpty()) {
+            val detail = bands.joinToString("\n") {
+                "  " + "%.1f".format(pxToDp(it.bottom - it.top)) + " dp (y=" +
+                    it.top + ".." + it.bottom + "), vacio lateral " +
+                    "%.0f".format(it.frac * 100) + "%"
+            }
+            throw AssertionError("[deadspace] $scope: ${bands.size} hueco(s) muerto(s):\n$detail")
+        }
+        return bands.map {
+            "%.1f".format(pxToDp(it.bottom - it.top)) + " dp (y=" + it.top + ")"
+        }
+    }
+
+    /** Ventana util de la app: su raiz mas ancha, recortada por status bar y nav bar. */
+    private fun appWindow(): Rect {
+        val res = instrumentation.targetContext.resources
+        fun dimen(name: String): Int {
+            val id = res.getIdentifier(name, "dimen", "android")
+            return if (id != 0) res.getDimensionPixelSize(id) else 0
+        }
+        val full = Rect(0, 0, device.displayWidth, device.displayHeight)
+        val safe = Rect(0, dimen("status_bar_height"), device.displayWidth, device.displayHeight - dimen("navigation_bar_height"))
+        val root = nodes().filter {
+            it.bounds.width() >= device.displayWidth * 0.9 && it.bounds.height() > 0
+        }.maxByOrNull { it.bounds.width().toLong() * it.bounds.height() }?.bounds
+        val out = Rect(root ?: full)
+        if (!out.intersect(safe)) return safe
+        return out
+    }
     /** Unico lugar donde se traduce un patron a By.text/By.desc. By.* matchea el texto
      *  completo, asi que un patron no anclado se envuelve para conservar re.search.
      *  Si el patron ya viene anclado (^...$), se respeta tal cual. */

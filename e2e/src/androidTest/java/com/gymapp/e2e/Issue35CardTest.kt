@@ -202,6 +202,7 @@ class Issue35CardTest : E2EBase() {
         settle()
         startSession()
         assertTextsLegible("sesion/card")
+        assertNoDeadSpace("sesion/card")
         assertWmSizeMatchesScreen()
         val density = density()
 

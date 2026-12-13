@@ -70,5 +70,6 @@ class IssueHome19Test : E2EBase() {
         )
 
         assertTextsLegible("home", allowEllipsis = true)
+        assertNoDeadSpace("home")
     }
 }

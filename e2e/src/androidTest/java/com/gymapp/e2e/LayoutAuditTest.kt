@@ -4,6 +4,7 @@ import android.graphics.Rect
 import androidx.test.uiautomator.UiObject2
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /**
  * U13: auditoria de legibilidad y layouts en ES y EN.
@@ -117,11 +118,13 @@ class LayoutAuditTest : E2EBase() {
     private fun auditHome(tag: String) {
         backToHome()
         assertTextsLegible("home/$tag", allowEllipsis = true)
+        assertNoDeadSpace("home/$tag")
     }
 
     private fun auditSettings(es: Boolean, tag: String) {
         tapHomeEntry(settingsEntry, "general")
         assertTextsLegible("ajustes/$tag")
+        assertNoDeadSpace("ajustes/$tag")
         val sections = if (es) {
             listOf("Entrenamiento", "Descanso", "Equipamiento y cargas", "Datos y proyecto")
         } else {
@@ -131,10 +134,12 @@ class LayoutAuditTest : E2EBase() {
             val found = scrollToText(Regex.escape(section))
             assertTrue("Ajustes: no se encontro la seccion '$section'", found)
             assertTextsLegible("ajustes/$tag/" + section.replace(' ', '_'))
+            assertNoDeadSpace("ajustes/$tag/" + section.replace(' ', '_'))
         }
         // Telemetria y calentamientos viven dentro de Entrenamiento / Datos y proyecto.
         if (anyMatch("datos de uso y diagn[oó]stico|usage & diagnostics").isNotEmpty()) {
             assertTextsLegible("ajustes/$tag/telemetria")
+            assertNoDeadSpace("ajustes/$tag/telemetria")
         }
         repeat(8) { scrollUp() }
     }
@@ -143,6 +148,7 @@ class LayoutAuditTest : E2EBase() {
         val search = if (es) "buscar en español o inglés" else "search in english or spanish"
         tapHomeEntry("^ejercicios$|^exercises$", search)
         assertTextsLegible("ejercicios/$tag")
+        assertNoDeadSpace("ejercicios/$tag")
 
         val rows = nodes().filter { n ->
             runCatching { n.obj.isClickable }.getOrDefault(false) &&
@@ -154,6 +160,7 @@ class LayoutAuditTest : E2EBase() {
         tap(row)
         requireAny("^cerrar$|^close$", 8_000, "cerrar detalle")
         assertTextsLegible("ejercicios/$tag/detalle")
+        assertNoDeadSpace("ejercicios/$tag/detalle")
         tapAny("^cerrar$|^close$")
         backToHome()
     }
@@ -161,9 +168,11 @@ class LayoutAuditTest : E2EBase() {
     private fun auditRoutines(es: Boolean, tag: String) {
         tapHomeEntry("rutinas y agenda|routines & schedule", "nueva rutina|new routine")
         assertTextsLegible("rutinas/$tag", allowEllipsis = true)
+        assertNoDeadSpace("rutinas/$tag")
         tapAny("nueva rutina|new routine")
         requireAny("nombre de la rutina|routine name", 12_000, "builder")
         assertTextsLegible("rutinas/$tag/builder", allowEllipsis = true)
+        assertNoDeadSpace("rutinas/$tag/builder")
         backToHome()
     }
 
@@ -173,10 +182,12 @@ class LayoutAuditTest : E2EBase() {
             "historial y gr[áa]ficos|history & charts"
         )
         assertTextsLegible("historial/$tag", allowEllipsis = true)
+        assertNoDeadSpace("historial/$tag")
 
         val empty = anyMatch("todav[íi]a no hay entrenamientos|no completed workouts yet").isNotEmpty()
         if (empty) {
             assertTextsLegible("historial/$tag/vacio")
+            assertNoDeadSpace("historial/$tag/vacio")
             backToHome()
             return
         }
@@ -189,6 +200,7 @@ class LayoutAuditTest : E2EBase() {
         tap(summaries.maxBy { it.bounds.top })
         sleep(600)
         assertTextsLegible("historial/$tag/detalle", allowEllipsis = true)
+        assertNoDeadSpace("historial/$tag/detalle")
         backToHome()
     }
 
@@ -201,10 +213,12 @@ class LayoutAuditTest : E2EBase() {
             awaitWorkoutCard(20_000)
         }
         assertTextsLegible("sesion/$tag", allowEllipsis = true)
+        assertNoDeadSpace("sesion/$tag")
         auditHeader(es, tag)
         auditPicker(es, tag)
         auditSupersetDialog(es, tag)
         auditLongestCarouselName(es, tag)
+        assertNoDeadSpace("sesion/$tag/carrusel")
         logOneSet()
         auditRest(tag)
         finishAndSave(es, tag)
@@ -234,6 +248,40 @@ class LayoutAuditTest : E2EBase() {
             "[legible] header/$tag: ancho=" + "%.1f".format(wDp) + "dp alto=" + "%.1f".format(hDp) + "dp " +
                 "texto=\"" + header.text + "\" (peor caso 1:23:45 · 10 series · 120 kg: ancho a medir en device)"
         )
+        auditHeaderSpacing(tag)
+        assertNoDeadSpace("sesion/$tag/header")
+    }
+
+    /** El header no deja un hueco entre iconos y Descartar, ni Finalizar pegado al borde. */
+    private fun auditHeaderSpacing(tag: String) {
+        val discard = anyMatch("^descartar$|^discard$").firstOrNull()
+            ?: throw AssertionError("Header: no se encontro Descartar")
+        val finish = anyMatch("^finalizar$|^finish$").firstOrNull()
+            ?: throw AssertionError("Header: no se encontro Finalizar")
+        val rowTol = (40 * uiDensity).toInt()
+        val iconRe = Regex("estad[ií]sticas|stats|feedback|nota|note", RegexOption.IGNORE_CASE)
+        val icons = nodes().filter { n ->
+            n.desc.isNotBlank() && iconRe.matches(n.desc.trim()) &&
+                abs(n.bounds.centerY() - discard.bounds.centerY()) <= rowTol &&
+                n.bounds.right <= discard.bounds.left
+        }
+        if (icons.isNotEmpty()) {
+            val lastIcon = icons.maxByOrNull { it.bounds.right }!!
+            val gapDp = pxToDp(discard.bounds.left - lastIcon.bounds.right)
+            assertTrue(
+                "Header: hueco de " + "%.1f".format(gapDp) + " dp entre el ultimo icono y Descartar (max 24 dp)",
+                gapDp <= 24.0
+            )
+            println("[deadspace] header/$tag: gap iconos-Descartar=" + "%.1f".format(gapDp) + "dp")
+        }
+        val rightDp = pxToDp(finish.bounds.right)
+        val limitDp = pxToDp(device.displayWidth) - 8.0
+        assertTrue(
+            "Header: Finalizar toca el borde derecho (right=" + "%.1f".format(rightDp) +
+                " dp, limite " + "%.1f".format(limitDp) + " dp)",
+            rightDp < limitDp
+        )
+        println("[deadspace] header/$tag: Finalizar right=" + "%.1f".format(rightDp) + "dp")
     }
 
     private fun auditPicker(es: Boolean, tag: String) {
@@ -248,6 +296,7 @@ class LayoutAuditTest : E2EBase() {
         val search = if (es) "buscar en español o inglés" else "search in english or spanish"
         requireAny(search, 10_000, "picker")
         assertTextsLegible("picker/$tag")
+        assertNoDeadSpace("picker/$tag")
         device.pressBack()
         sleep(500)
         if (anyMatch(search).isNotEmpty()) tapIfAny("^cancelar$|^cancel$|^cerrar$|^close$", 2_000)
@@ -261,6 +310,7 @@ class LayoutAuditTest : E2EBase() {
         val title = if (es) "crear superserie" else "create superset"
         if (waitForAny(title, 6_000) != null) {
             assertTextsLegible("dialogo/superserie/$tag")
+            assertNoDeadSpace("dialogo/superserie/$tag")
             device.pressBack()
             sleep(400)
             if (anyMatch(title).isNotEmpty()) tapIfAny("^cancelar$|^cancel$", 2_000)
@@ -347,6 +397,7 @@ class LayoutAuditTest : E2EBase() {
     private fun auditRest(tag: String) {
         requireAny(Sel.SKIP_REST, 10_000, "saltar descanso")
         assertTextsLegible("descanso/$tag")
+        assertNoDeadSpace("descanso/$tag")
         tapAny(Sel.SKIP_REST)
     }
 
@@ -354,13 +405,16 @@ class LayoutAuditTest : E2EBase() {
         tapAny("^finalizar$|^finish$")
         requireAny("finalizar entreno|finish workout|guardar entreno|save workout", 10_000, "dialogo finalizar")
         assertTextsLegible("dialogo/finalizar/$tag", allowEllipsis = true)
+        assertNoDeadSpace("dialogo/finalizar/$tag")
         tapAny("^guardar entreno$|^save workout$")
         if (waitForAny("guardar rutina|save routine", 4_000) != null) {
             assertTextsLegible("dialogo/guardar_rutina/$tag", allowEllipsis = true)
+            assertNoDeadSpace("dialogo/guardar_rutina/$tag")
             tapAny("^ahora no$|^not now$")
         }
         requireAny("resumen de sesi[oó]n|session summary", 12_000, "resumen")
         assertTextsLegible("resumen/$tag", allowEllipsis = true)
+        assertNoDeadSpace("resumen/$tag")
         tapAny("^cerrar$|^done$")
         backToHome()
     }
