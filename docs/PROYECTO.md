@@ -854,7 +854,7 @@ La card de la serie activa declara sus filas desde el estado (`title`, `nav`, `v
 - Cada fila pide un `weight`; el alto se reparte **proporcional** sobre el alto real disponible (sin alturas fijas por fila, sin suponer cuántas filas hay). Agregar o quitar una fila reacomoda todo.
 - Piso duro: 48 dp en toda fila táctil (`MIN_TOUCH_ROW_DP`), 26 dp en filas sólo de texto. Ningún intento devuelve un control por debajo de 48 dp.
 - El sobrante va a las filas que estiran (`stretch`), nunca a los gaps: el gap es fijo (10/8/6/4 dp según espacio) y `sum(altos) + gap·(n-1) = disponible`.
-- Si los mínimos no entran, se compacta por prioridad documentada: textos secundarios (1) → banners (2) → variantes (3) → navegación de series (4). Núcleo (título, PESO/REPS, extras, RIR) nunca se oculta y el texto principal no se recorta.
+- Si los mínimos no entran, se compacta por prioridad documentada: textos secundarios (1) → variantes de carga (3) → banners (2) → navegación de series (4). Núcleo (título, PESO/REPS, extras, RIR) nunca se oculta y el texto principal no se recorta.
 - Sin scroll interno y sin `SpaceBetween` (la mutación 8 lo reintroduce y el E2E la mata).
 
 ### Medición 1080x2400 / 420 dpi, fuente 1.3x, navegación por gestos
