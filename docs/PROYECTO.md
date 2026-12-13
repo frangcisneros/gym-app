@@ -858,26 +858,35 @@ La card de la serie activa declara sus filas desde el estado (`title`, `nav`, `v
 - Sin scroll interno y sin `SpaceBetween` (la mutación 8 lo reintroduce y el E2E la mata).
 
 ### Medición 1080x2400 / 420 dpi, fuente 1.3x, navegación por gestos
-Bandas verticales medidas por `Issue35CardTest` (densidad real de `wm density`):
 
-| Fila | Antes 0.3.9 (dp) | Después 0.3.10 (dp) | Gap previo antes | Gap previo después |
-|---|---|---|---|---|
-| 1 título | 48,4 | 55,2 | 4,6 | 6,1 |
-| 2 navegación de series | 48,4 | 53,7 | 19,0 | 8,0 |
-| 3 variantes de carga | 48,0 | 53,7 | 11,4 | 8,0 |
-| 4 texto (PESO/REPS) | 22,5 | 21,7 | 20,6 | 9,9 |
-| 5 extras (Fallo/RM/+Serie/Quitar) | 48,0 | 102,1 | 0,0 | 0,0 |
-| 6 RIR | 48,0 | 54,5 | 13,3 | 8,0 |
-| 7 (banda extra del layout viejo) | 48,0 | — | 7,6 | — |
+Bandas verticales medidas por `Issue35CardTest` con la densidad real de `wm density`. Una banda puede agrupar más de un nodo de la misma fila (etiqueta + campo), por eso la tabla compara "alto asignado por el plan" con "banda medida":
+
+| Fila (0.3.10) | Alto asignado (dp) | Banda medida (dp) | Gap previo (dp) |
+|---|---|---|---|
+| `title` | 55,1 | 55,2 | 6,1 (borde superior) |
+| `nav` | 53,9 | 53,7 | 8,0 |
+| `variants` | 53,9 | 53,7 | 8,0 |
+| `values` (PESO/REPS) | 63,3 | 21,7 (etiquetas) + 48,0 (campos) | 9,9 / 0,0 |
+| `extras` (Fallo/RM/+Serie/Quitar) | 54,5 | 54,5 | -0,4 |
+| `rir` | 54,5 | 54,5 | 8,0 |
+
+Card: y=953..1969 px (387 dp), `available` 375,0 dp, gap del plan 8,0 dp, sobrante 12,2 dp, `min_alto_tactil` 48,0 dp. Con el teclado abierto (modo lean) el plan deja `title=48,0; values=48,0; extras=48,0; rir=48,0`: antes de esta iteración el título bajaba a 26 dp aunque su nombre es tocable.
+
+Antes (0.3.9, mismas bandas, 7 filas): 48,4 / 48,4 / 48,0 / 22,5 / 48,0 / 48,0 / 48,0 con gaps 4,6 / 19,0 / 11,4 / 20,6 / 0,0 / 13,3 / 7,6.
 
 - Huecos inter-fila: 76,5 dp en total antes (máximo 20,6) contra 39,9 dp después (máximo 9,9).
-- Filas táctiles: 48 dp de piso y hasta 102,1 dp la de extras (absorbe el sobrante).
+- Filas táctiles: 48 dp de piso y hasta 63,3 dp (`values`, el mayor peso) absorbiendo el sobrante.
 - Sobrante dentro de la card: 3,8 dp antes, 12,2 dp después (tope 20 dp).
 - Gaps externos: arriba 19,8 dp, abajo 14,1 dp, interno 6,1 dp (topes 26/20/14).
 
+Capturas del primer corte del layout (rama `wip/botones-card`, antes del ajuste de sobrante y del orden de compactación):
+
+![Card por filas altas](img/card-filas-altas.png)
+
+![Card por filas altas, fuente 1.3x](img/card-filas-altas-1.3x.png)
+
 ### Fila extra (reparto dinámico)
 Experimento con una fila `probe` inyectada a propósito (revertida antes de commitear, `app/**` sin cambios): 7 filas, todas las táctiles >= 48 dp (48,0-87,2 dp), huecos <= 8,0 dp, sobrante 11,8 dp. El reparto se reacomodó solo, sin tocar pesos ni constantes.
-
 ### Tests
 - `CardRowPlanTest` (JVM, 7 tests): reparto exacto, N vs N+1, compactación por prioridad, piso de 48 dp en el extremo, fila sin estiramiento en su mínimo y `allocateHeightsDp` con floats no redondos.
 - `Issue35CardTest` (E2E): mantiene los tres gaps y agrega bandas por fila (piso táctil 48 dp, hueco entre bandas <= 12 dp, aire en bordes <= 14 dp, sobrante <= 20 dp) sin asumir posiciones ni cantidad de filas.
