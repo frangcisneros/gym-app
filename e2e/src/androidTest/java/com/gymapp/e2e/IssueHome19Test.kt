@@ -68,5 +68,7 @@ class IssueHome19Test : E2EBase() {
             "Issue #19: el hero no muestra CTA de inicio/entreno libre",
             anyMatch(Sel.HERO_START).isNotEmpty()
         )
+
+        assertTextsLegible("home", allowEllipsis = true)
     }
 }

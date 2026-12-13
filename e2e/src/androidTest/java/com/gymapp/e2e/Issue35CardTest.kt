@@ -201,6 +201,7 @@ class Issue35CardTest : E2EBase() {
     fun flowIssue35Card() {
         settle()
         startSession()
+        assertTextsLegible("sesion/card")
         assertWmSizeMatchesScreen()
         val density = density()
 

@@ -12,6 +12,8 @@ import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 import org.junit.runner.RunWith
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Selectores ES/EN, portados 1:1 de tools/e2e/adb_e2e_verify.py (SELECTORS). */
 object Sel {
@@ -193,6 +195,71 @@ abstract class E2EBase {
 
     protected fun allTexts(): List<String> = nodes().flatMap { listOf(it.text, it.desc) }.filter { it.isNotBlank() }
 
+    // ---------- legibilidad (U13) ----------
+    protected val uiDensity: Float
+        get() = instrumentation.targetContext.resources.displayMetrics.density
+
+    protected fun pxToDp(px: Int): Float = px / uiDensity
+
+    // Navegacion y estado del sistema: pueden tocar el borde sin ser contenido cortado.
+    private val navOrSystem = Regex(
+        "^\\s*(volver|back|cerrar|close|cancelar|cancel|aceptar|accept|omitir|skip|" +
+            "descartar|discard|finalizar|finish|guardar|save|iniciar|start|siguiente|next|" +
+            "anterior|previous|men[uú]|menu|ajustes|settings|ejercicios|exercises|buscar|search|" +
+            "agregar|add|editar|edit|borrar|delete|m[aá]s|more|expandir|expand|collapse|" +
+            "compartir|share|nota|note|estad[ií]sticas|stats|feedback|abrir|open|" +
+            "cerrar sesi[oó]n|end session)\\s*$",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Audita la legibilidad del arbol vivo. Falla (AssertionError con el detalle) si:
+     *  1. el texto tiene ellipsis ("…" o "...") y no se permite (texto libre);
+     *  2. el nodo esta apilado por caracter (alto > 1.6 * ancho, p.ej. header 31x243 dp);
+     *  3. el bloque de texto desborda (> 35% del alto de pantalla);
+     *  4. un nodo de contenido toca el borde lateral de pantalla.
+     * Devuelve la lista de problemas (vacia si todo esta ok) y registra el conteo.
+     */
+    protected fun assertTextsLegible(scope: String, allowEllipsis: Boolean = false): List<String> {
+        val visibles = nodes().filter {
+            (it.text.isNotBlank() || it.desc.isNotBlank()) && it.bounds.width() > 0 && it.bounds.height() > 0
+        }
+        val problems = mutableListOf<String>()
+        for (n in visibles) {
+            val label = n.text.ifBlank { n.desc }
+            val wDp = pxToDp(n.bounds.width())
+            val hDp = pxToDp(n.bounds.height())
+            val where = "\"${label.take(60)}\" ${"%.1f".format(wDp)}x${"%.1f".format(hDp)} dp"
+            if (!allowEllipsis && (n.text.contains("…") || n.text.contains("..."))) {
+                problems.add("ellipsis: $where")
+            }
+            if (hDp > 1.6 * wDp) problems.add("apilado: $where")
+            if (n.bounds.height() > device.displayHeight * 0.35) problems.add("desbordado: $where")
+            val atEdge = n.bounds.left <= 1 || n.bounds.right >= device.displayWidth - 1
+            if (atEdge && !navOrSystem.matches(label.trim())) problems.add("borde: $where")
+        }
+        println("[legible] $scope: ${visibles.size - problems.size} nodos ok")
+        if (problems.isNotEmpty()) {
+            throw AssertionError(
+                "[legible] $scope: ${problems.size} problema(s):\n" + problems.joinToString("\n")
+            )
+        }
+        return problems
+    }
+
+    /** Exige que el texto exista en UN solo nodo cuyo texto matchee completo (header, totales). */
+    protected fun assertTextUnico(patron: String, scope: String) {
+        val re = Regex(patron, RegexOption.IGNORE_CASE)
+        val hits = nodes().filter { it.text.trim().isNotEmpty() && re.matches(it.text.trim()) }
+        if (hits.size != 1) {
+            val seen = hits.joinToString("; ") { "\"${it.text}\" ${it.bounds}" }
+            throw AssertionError(
+                "[legible] $scope: /$patron/ debe vivir en un solo nodo, hay ${hits.size}: $seen"
+            )
+        }
+        println("[legible] $scope: texto unico \"${hits[0].text}\"")
+    }
+
     /** Unico lugar donde se traduce un patron a By.text/By.desc. By.* matchea el texto
      *  completo, asi que un patron no anclado se envuelve para conservar re.search.
      *  Si el patron ya viene anclado (^...$), se respeta tal cual. */
@@ -270,8 +337,7 @@ abstract class E2EBase {
     // ---------- acciones ----------
     protected fun tapAny(re: String, timeoutMs: Long = 8_000): Nodo {
         val nodo = requireAny(re, timeoutMs)
-        clickableTargetOf(nodo.obj).click()
-        sleep(250)
+        tapResilient(nodo, re)
         return nodo
     }
 
@@ -294,8 +360,46 @@ abstract class E2EBase {
     }
 
     protected fun tap(nodo: Nodo) {
-        clickableTargetOf(nodo.obj).click()
+        tapResilient(nodo, null)
+    }
+
+    /**
+     * Hallazgo P0 del gate: entre leer un nodo y tocarlo el arbol puede recomponerse y el
+     * toque cae en otro control. Antes de tocar se re-enumera y se exige el mismo texto/desc
+     * (o, sin texto, el mismo bounds ±2 dp). Si desaparecio, se re-lee por el patron y se
+     * toca ese nodo; si tampoco existe, no se toca nada.
+     */
+    private fun tapResilient(nodo: Nodo, re: String?) {
+        val fresh = freshNodeFor(nodo) ?: run {
+            val pattern = re ?: java.util.regex.Pattern.quote(nodo.text.ifBlank { nodo.desc })
+            anyMatch(pattern).minByOrNull { dist2(it.bounds, nodo.bounds) }
+        } ?: throw AssertionError(
+            "El nodo \"${nodo.text.ifBlank { nodo.desc }}\" ya no esta en pantalla: no se toca a ciegas"
+        )
+        clickableTargetOf(fresh.obj).click()
         sleep(250)
+    }
+
+    private fun freshNodeFor(nodo: Nodo): Nodo? {
+        val fresh = nodes()
+        if (nodo.text.isBlank() && nodo.desc.isBlank()) {
+            return fresh.filter { boundsNear(it.bounds, nodo.bounds, tapTolerancePx) }
+                .minByOrNull { dist2(it.bounds, nodo.bounds) }
+        }
+        return fresh.filter { it.text == nodo.text && it.desc == nodo.desc }
+            .minByOrNull { dist2(it.bounds, nodo.bounds) }
+    }
+
+    private val tapTolerancePx: Int get() = (2 * uiDensity).roundToInt()
+
+    private fun boundsNear(a: Rect, b: Rect, tolerance: Int): Boolean =
+        abs(a.left - b.left) <= tolerance && abs(a.top - b.top) <= tolerance &&
+            abs(a.right - b.right) <= tolerance && abs(a.bottom - b.bottom) <= tolerance
+
+    private fun dist2(a: Rect, b: Rect): Long {
+        val dx = (a.centerX() - b.centerX()).toLong()
+        val dy = (a.centerY() - b.centerY()).toLong()
+        return dx * dx + dy * dy
     }
 
     protected fun swipeUp() = device.swipe(

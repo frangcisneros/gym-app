@@ -1,0 +1,367 @@
+package com.gymapp.e2e
+
+import android.graphics.Rect
+import androidx.test.uiautomator.UiObject2
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * U13: auditoria de legibilidad y layouts en ES y EN.
+ *
+ * Recorre las pantallas con contenido real (Home, Ajustes y subsecciones, Ejercicios,
+ * Rutinas y builder, Historial, sesion activa, descanso, picker, dialogos y un estado
+ * vacio) y aplica [assertTextsLegible]. El texto libre (titulo de rutina, nota) permite
+ * ellipsis; el contenido de catalogo no.
+ *
+ * Casos concretos obligatorios:
+ *  a. header de sesion: el bloque de stats es UN nodo y no una columna.
+ *  b. carrusel: el nombre mas largo del catalogo entra en su card y no pisa el subtitulo.
+ *  c. peor caso de ancho del header: se mide el nodo real; el reloj 1:23:45 no es forzable,
+ *     asi que se exige alto <= 2 lineas (<= 60 dp) y se registra el ancho medido.
+ */
+class LayoutAuditTest : E2EBase() {
+
+    private val homeHero = Sel.HERO_TODAY + "|today's routine"
+    private val settingsEntry = "^ajustes$|^settings$"
+    private val startEntry = Sel.HERO_START + "|start(?:\\s+quick\\s+workout)?"
+    private val summaryStats = "\\d{1,2}:\\d{2} .* (series?|sets?) .* kg"
+
+    @Test
+    fun auditaLayoutsEsYEn() {
+        auditRound(es = true)
+        setLanguage(es = false)
+        auditRound(es = false)
+        // Deja el idioma como lo encontro el reset del siguiente caso.
+        setLanguage(es = true)
+    }
+
+    private fun auditRound(es: Boolean) {
+        val tag = if (es) "ES" else "EN"
+        auditHome(tag)
+        auditSettings(es, tag)
+        auditExercises(es, tag)
+        auditRoutines(es, tag)
+        auditHistory(es, tag)
+        auditSession(es, tag)
+        // Ya hay una sesion guardada: lista + detalle del Historial.
+        auditHistory(es, tag)
+    }
+
+    // ---------- navegacion ----------
+
+    private fun onHome(): Boolean = !isSubscreen() && anyMatch(homeHero).isNotEmpty()
+
+    /** Home activo en el idioma que sea; no usa goHome() porque ese selector es solo ES. */
+    private fun backToHome() {
+        ensureAppFocused()
+        repeat(4) {
+            if (onHome()) return
+            if (!tapIfAny("^aceptar$|^accept$|^seguir$|^keep lifting$", 400)) device.pressBack()
+            sleep(350)
+        }
+        if (!onHome()) {
+            throw AssertionError("No se volvio a Home. Visibles: " + allTexts().joinToString("; "))
+        }
+    }
+
+    private fun scrollDown() {
+        val x = device.displayWidth / 2
+        device.swipe(x, (device.displayHeight * 0.78).toInt(), x, (device.displayHeight * 0.25).toInt(), 30)
+        sleep(250)
+    }
+
+    private fun scrollUp() {
+        val x = device.displayWidth / 2
+        device.swipe(x, (device.displayHeight * 0.28).toInt(), x, (device.displayHeight * 0.78).toInt(), 30)
+        sleep(250)
+    }
+
+    private fun swipeCarouselLeft() {
+        val y = (device.displayHeight * 0.88).toInt()
+        device.swipe((device.displayWidth * 0.85).toInt(), y, (device.displayWidth * 0.15).toInt(), y, 25)
+        sleep(350)
+    }
+
+    private fun swipeCarouselRight() {
+        val y = (device.displayHeight * 0.88).toInt()
+        device.swipe((device.displayWidth * 0.15).toInt(), y, (device.displayWidth * 0.85).toInt(), y, 25)
+        sleep(350)
+    }
+
+    private fun scrollToText(pattern: String, maxSwipes: Int = 10): Boolean {
+        repeat(maxSwipes + 1) { i ->
+            if (anyMatch(pattern).isNotEmpty()) return true
+            if (i < maxSwipes) scrollDown()
+        }
+        return anyMatch(pattern).isNotEmpty()
+    }
+
+    private fun tapHomeEntry(entry: String, ready: String) {
+        backToHome()
+        tapAny(entry)
+        requireAny(ready, 15_000, ready)
+    }
+
+    private fun setLanguage(es: Boolean) {
+        if (!onHome()) backToHome()
+        tapAny(settingsEntry)
+        requireAny(settingsEntry, 10_000, "ajustes")
+        repeat(10) { scrollUp() }
+        tapAny(if (es) "^español$|^espanol$" else "^english$")
+        sleep(800)
+        backToHome()
+    }
+
+    // ---------- pantallas ----------
+
+    private fun auditHome(tag: String) {
+        backToHome()
+        assertTextsLegible("home/$tag", allowEllipsis = true)
+    }
+
+    private fun auditSettings(es: Boolean, tag: String) {
+        tapHomeEntry(settingsEntry, "general")
+        assertTextsLegible("ajustes/$tag")
+        val sections = if (es) {
+            listOf("Entrenamiento", "Descanso", "Equipamiento y cargas", "Datos y proyecto")
+        } else {
+            listOf("Training", "Rest", "Equipment & loads", "Data & project")
+        }
+        for (section in sections) {
+            val found = scrollToText(Regex.escape(section))
+            assertTrue("Ajustes: no se encontro la seccion '$section'", found)
+            assertTextsLegible("ajustes/$tag/" + section.replace(' ', '_'))
+        }
+        // Telemetria y calentamientos viven dentro de Entrenamiento / Datos y proyecto.
+        if (anyMatch("datos de uso y diagn[oó]stico|usage & diagnostics").isNotEmpty()) {
+            assertTextsLegible("ajustes/$tag/telemetria")
+        }
+        repeat(8) { scrollUp() }
+    }
+
+    private fun auditExercises(es: Boolean, tag: String) {
+        val search = if (es) "buscar en español o inglés" else "search in english or spanish"
+        tapHomeEntry("^ejercicios$|^exercises$", search)
+        assertTextsLegible("ejercicios/$tag")
+
+        val rows = nodes().filter { n ->
+            runCatching { n.obj.isClickable }.getOrDefault(false) &&
+                n.bounds.width() >= (device.displayWidth * 0.8).toInt() &&
+                n.bounds.height() >= (48 * uiDensity).toInt()
+        }
+        val row = rows.minByOrNull { it.bounds.top }
+            ?: throw AssertionError("Ejercicios: la lista no expone filas clickable")
+        tap(row)
+        requireAny("^cerrar$|^close$", 8_000, "cerrar detalle")
+        assertTextsLegible("ejercicios/$tag/detalle")
+        tapAny("^cerrar$|^close$")
+        backToHome()
+    }
+
+    private fun auditRoutines(es: Boolean, tag: String) {
+        tapHomeEntry("rutinas y agenda|routines & schedule", "nueva rutina|new routine")
+        assertTextsLegible("rutinas/$tag", allowEllipsis = true)
+        tapAny("nueva rutina|new routine")
+        requireAny("nombre de la rutina|routine name", 12_000, "builder")
+        assertTextsLegible("rutinas/$tag/builder", allowEllipsis = true)
+        backToHome()
+    }
+
+    private fun auditHistory(es: Boolean, tag: String) {
+        tapHomeEntry(
+            "historial, volumen y gr[áa]ficos|history, volume & charts",
+            "historial y gr[áa]ficos|history & charts"
+        )
+        assertTextsLegible("historial/$tag", allowEllipsis = true)
+
+        val empty = anyMatch("todav[íi]a no hay entrenamientos|no completed workouts yet").isNotEmpty()
+        if (empty) {
+            assertTextsLegible("historial/$tag/vacio")
+            backToHome()
+            return
+        }
+
+        val summaries = anyMatch(summaryStats).filter { it.bounds.top > device.displayHeight * 0.1 }
+        assertTrue(
+            "Historial sin tarjetas ni estado vacio. Visibles: " + allTexts().joinToString("; "),
+            summaries.isNotEmpty()
+        )
+        tap(summaries.maxBy { it.bounds.top })
+        sleep(600)
+        assertTextsLegible("historial/$tag/detalle", allowEllipsis = true)
+        backToHome()
+    }
+
+    // ---------- sesion ----------
+
+    private fun auditSession(es: Boolean, tag: String) {
+        backToHome()
+        if (anyMatch(Sel.COMPLETE_SET).isEmpty()) {
+            tapAny(startEntry)
+            awaitWorkoutCard(20_000)
+        }
+        assertTextsLegible("sesion/$tag", allowEllipsis = true)
+        auditHeader(es, tag)
+        auditPicker(es, tag)
+        auditSupersetDialog(es, tag)
+        auditLongestCarouselName(es, tag)
+        logOneSet()
+        auditRest(tag)
+        finishAndSave(es, tag)
+    }
+
+    private fun auditHeader(es: Boolean, tag: String) {
+        // Patron obligatorio; en EN el contador dice "sets".
+        val re = if (es) "\\d{1,2}:\\d{2} .* series? .* kg" else "\\d{1,2}:\\d{2} .* sets? .* kg"
+        val header = waitForAny(re, 10_000)
+            ?: throw AssertionError("Sesion: no aparecio el bloque de stats. Visibles: " + allTexts().joinToString("; "))
+        assertTextUnico(re, "header/$tag")
+        val wDp = pxToDp(header.bounds.width())
+        val hDp = pxToDp(header.bounds.height())
+        // (a) Una linea mide ~20 dp; 40 dp admite 2 lineas y descarta cualquier columna.
+        assertTrue(
+            "Header apilado en columna: " + "%.1f".format(hDp) + " dp de alto (max 40)",
+            hDp <= 40.0
+        )
+        // (c) Peor caso de ancho no forzable (el reloj lo controla la app). Con
+        // "1:23:45 · 10 series · 120 kg" el ancho medido se registra en la corrida en device;
+        // aqui se exige que nunca pase de 2 lineas.
+        assertTrue(
+            "Header paso de 2 lineas: " + "%.1f".format(hDp) + " dp (max 60)",
+            hDp <= 60.0
+        )
+        println(
+            "[legible] header/$tag: ancho=" + "%.1f".format(wDp) + "dp alto=" + "%.1f".format(hDp) + "dp " +
+                "texto=\"" + header.text + "\" (peor caso 1:23:45 · 10 series · 120 kg: ancho a medir en device)"
+        )
+    }
+
+    private fun auditPicker(es: Boolean, tag: String) {
+        val addRe = "agregar ejercicio|add exercise"
+        var add: Nodo? = null
+        repeat(10) {
+            add = anyMatch(addRe).firstOrNull { it.bounds.top > 0 && it.bounds.bottom < device.displayHeight }
+            if (add == null) swipeCarouselLeft()
+        }
+        val target = add ?: throw AssertionError("No se encontro 'Agregar ejercicio' en el carrusel")
+        tap(target)
+        val search = if (es) "buscar en español o inglés" else "search in english or spanish"
+        requireAny(search, 10_000, "picker")
+        assertTextsLegible("picker/$tag")
+        device.pressBack()
+        sleep(500)
+        if (anyMatch(search).isNotEmpty()) tapIfAny("^cancelar$|^cancel$|^cerrar$|^close$", 2_000)
+        requireAny(Sel.COMPLETE_SET, 8_000, "completar serie")
+    }
+
+    private fun auditSupersetDialog(es: Boolean, tag: String) {
+        val chip = anyMatch("superserie|superset").firstOrNull()
+            ?: throw AssertionError("La card no muestra el chip Superserie")
+        tap(chip)
+        val title = if (es) "crear superserie" else "create superset"
+        if (waitForAny(title, 6_000) != null) {
+            assertTextsLegible("dialogo/superserie/$tag")
+            device.pressBack()
+            sleep(400)
+            if (anyMatch(title).isNotEmpty()) tapIfAny("^cancelar$|^cancel$", 2_000)
+        } else {
+            // La app puede ofrecer una sugerencia en vez del builder; se deja evidencia.
+            println("[legible] superserie/$tag: sin dialogo visible; " + allTexts().joinToString("; "))
+        }
+    }
+
+    private fun auditLongestCarouselName(es: Boolean, tag: String) {
+        val name = if (es) "Extensión de Tríceps sobre la Cabeza (Soga)" else "Overhead Rope Triceps Extension"
+        val node = revealInCarousel(Regex.escape(name))
+        val card = cardBoundsOf(node)
+        val subtitle = nodes().firstOrNull { n ->
+            n.obj !== node.obj && card.contains(n.bounds.centerX(), n.bounds.centerY()) &&
+                (n.text.matches(Regex("^\\d+\\s*/\\s*\\d+$")) ||
+                    n.text.startsWith("tiempo ") || n.text.startsWith("time "))
+        }
+        val lineH = subtitle?.bounds?.height() ?: (16 * uiDensity).toInt()
+        val hDp = pxToDp(node.bounds.height())
+        val maxDp = 4 * pxToDp(lineH)
+        assertTrue(
+            "Carrusel: '" + name + "' mide " + "%.1f".format(hDp) + " dp (> 4 lineas de " +
+                "%.1f".format(pxToDp(lineH)) + " dp)",
+            hDp <= maxDp + 1
+        )
+        assertTrue(
+            "Carrusel: '" + name + "' (" + node.bounds + ") excede su card " + card,
+            node.bounds.height() <= card.height() && node.bounds.bottom <= card.bottom
+        )
+        if (subtitle != null) {
+            val overlap = minOf(node.bounds.bottom, subtitle.bounds.bottom) -
+                maxOf(node.bounds.top, subtitle.bounds.top)
+            assertTrue(
+                "Carrusel: '" + name + "' se solapa " + overlap + "px con el subtitulo '" + subtitle.text + "'",
+                overlap <= 0
+            )
+        }
+        println(
+            "[legible] carrusel/$tag: '" + name + "' " +
+                "%.1f".format(pxToDp(node.bounds.width())) + "x" + "%.1f".format(hDp) + " dp, " +
+                "card " + card.height() + "px, lineas<=4"
+        )
+    }
+
+    private fun revealInCarousel(pattern: String): Nodo {
+        fun hit(): Nodo? = anyMatch(pattern)
+            .filter {
+                it.bounds.height() > 0 && it.bounds.top > 0 &&
+                    it.bounds.centerY() > device.displayHeight * 0.55
+            }
+            .maxByOrNull { it.bounds.centerY() }
+        hit()?.let { return it }
+        repeat(10) { swipeCarouselLeft(); hit()?.let { return it } }
+        repeat(12) { swipeCarouselRight(); hit()?.let { return it } }
+        throw AssertionError(
+            "El ejercicio del peor nombre no esta en el carrusel. Visibles: " + allTexts().joinToString("; ")
+        )
+    }
+
+    private fun cardBoundsOf(node: Nodo): Rect {
+        var cur: UiObject2? = node.obj
+        var guard = 0
+        while (cur != null && guard++ < 8) {
+            val current = cur!!
+            if (runCatching { current.isClickable }.getOrDefault(false)) return current.visibleBounds
+            cur = runCatching { current.parent }.getOrNull()
+        }
+        return node.bounds
+    }
+
+    private fun logOneSet() {
+        val fields = nodes().filter { it.obj.isEditable && it.obj.isEnabled && it.bounds.width() > 0 }
+        if (fields.size >= 2) {
+            fields[0].obj.click()
+            fields[0].obj.text = "40"
+            fields[1].obj.click()
+            fields[1].obj.text = "10"
+            if (shell("dumpsys input_method").contains("mInputShown=true")) device.pressBack()
+        }
+        tapAny(Sel.COMPLETE_SET)
+    }
+
+    private fun auditRest(tag: String) {
+        requireAny(Sel.SKIP_REST, 10_000, "saltar descanso")
+        assertTextsLegible("descanso/$tag")
+        tapAny(Sel.SKIP_REST)
+    }
+
+    private fun finishAndSave(es: Boolean, tag: String) {
+        tapAny("^finalizar$|^finish$")
+        requireAny("finalizar entreno|finish workout|guardar entreno|save workout", 10_000, "dialogo finalizar")
+        assertTextsLegible("dialogo/finalizar/$tag", allowEllipsis = true)
+        tapAny("^guardar entreno$|^save workout$")
+        if (waitForAny("guardar rutina|save routine", 4_000) != null) {
+            assertTextsLegible("dialogo/guardar_rutina/$tag", allowEllipsis = true)
+            tapAny("^ahora no$|^not now$")
+        }
+        requireAny("resumen de sesi[oó]n|session summary", 12_000, "resumen")
+        assertTextsLegible("resumen/$tag", allowEllipsis = true)
+        tapAny("^cerrar$|^done$")
+        backToHome()
+    }
+}

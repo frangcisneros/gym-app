@@ -8,5 +8,6 @@ class SmokeTest : E2EBase() {
     @Test
     fun resetLlegaAHome() {
         assertTrue("Home sin rutina de hoy: " + allTexts().joinToString("; "), hasAny(Sel.HERO_TODAY, 5_000))
+        assertTextsLegible("home", allowEllipsis = true)
     }
 }
