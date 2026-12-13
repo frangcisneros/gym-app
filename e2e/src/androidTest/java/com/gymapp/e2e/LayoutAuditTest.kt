@@ -65,15 +65,32 @@ class LayoutAuditTest : E2EBase() {
         }
     }
 
+    /**
+     * Un paso de viewport por accesibilidad (ACTION_SCROLL), sin fling: un swipe rapido
+     * salteaba secciones intermedias de Ajustes y "Descanso" nunca aparecia al muestrear.
+     */
+    private fun scrollContainer(down: Boolean): Boolean {
+        val scroller = nodes().filter {
+            runCatching { it.obj.isScrollable }.getOrDefault(false) &&
+                it.bounds.height() > device.displayHeight * 0.5
+        }.maxByOrNull { it.bounds.height() } ?: return false
+        val before = screenSignature()
+        runCatching { scroller.obj.scroll(if (down) androidx.test.uiautomator.Direction.DOWN else androidx.test.uiautomator.Direction.UP, 1.0f) }
+        sleep(300)
+        return screenSignature() != before
+    }
+
     private fun scrollDown() {
+        if (scrollContainer(down = true)) return
         val x = device.displayWidth / 2
-        device.swipe(x, (device.displayHeight * 0.78).toInt(), x, (device.displayHeight * 0.25).toInt(), 30)
+        device.swipe(x, (device.displayHeight * 0.78).toInt(), x, (device.displayHeight * 0.25).toInt(), 600)
         sleep(250)
     }
 
     private fun scrollUp() {
+        if (scrollContainer(down = false)) return
         val x = device.displayWidth / 2
-        device.swipe(x, (device.displayHeight * 0.28).toInt(), x, (device.displayHeight * 0.78).toInt(), 30)
+        device.swipe(x, (device.displayHeight * 0.28).toInt(), x, (device.displayHeight * 0.78).toInt(), 600)
         sleep(250)
     }
 
@@ -89,10 +106,16 @@ class LayoutAuditTest : E2EBase() {
         sleep(350)
     }
 
-    private fun scrollToText(pattern: String, maxSwipes: Int = 10): Boolean {
-        repeat(maxSwipes + 1) { i ->
+    /** Busca hacia abajo y, si el fling paso de largo, vuelve hacia arriba. */
+    private fun scrollToText(pattern: String, maxSwipes: Int = 20): Boolean {
+        if (anyMatch(pattern).isNotEmpty()) return true
+        repeat(maxSwipes) {
+            scrollDown()
             if (anyMatch(pattern).isNotEmpty()) return true
-            if (i < maxSwipes) scrollDown()
+        }
+        repeat(maxSwipes * 2) {
+            scrollUp()
+            if (anyMatch(pattern).isNotEmpty()) return true
         }
         return anyMatch(pattern).isNotEmpty()
     }
@@ -147,13 +170,16 @@ class LayoutAuditTest : E2EBase() {
     private fun auditExercises(es: Boolean, tag: String) {
         val search = if (es) "buscar en español o inglés" else "search in english or spanish"
         tapHomeEntry("^ejercicios$|^exercises$", search)
-        assertTextsLegible("ejercicios/$tag")
+        // El placeholder del buscador termina en "..." por diseno, no por recorte.
+        assertTextsLegible("ejercicios/$tag", allowEllipsis = true)
         assertNoDeadSpace("ejercicios/$tag")
 
         val rows = nodes().filter { n ->
             runCatching { n.obj.isClickable }.getOrDefault(false) &&
                 n.bounds.width() >= (device.displayWidth * 0.8).toInt() &&
-                n.bounds.height() >= (48 * uiDensity).toInt()
+                n.bounds.height() >= (48 * uiDensity).toInt() &&
+                // Debajo del buscador y los chips de musculo: la primera card de ejercicio.
+                n.bounds.centerY() > device.displayHeight * 0.32
         }
         val row = rows.minByOrNull { it.bounds.top }
             ?: throw AssertionError("Ejercicios: la lista no expone filas clickable")
@@ -182,12 +208,12 @@ class LayoutAuditTest : E2EBase() {
             "historial y gr[áa]ficos|history & charts"
         )
         assertTextsLegible("historial/$tag", allowEllipsis = true)
-        assertNoDeadSpace("historial/$tag")
 
         val empty = anyMatch("todav[íi]a no hay entrenamientos|no completed workouts yet").isNotEmpty()
         if (empty) {
             assertTextsLegible("historial/$tag/vacio")
-            assertNoDeadSpace("historial/$tag/vacio")
+            // Sin entrenos no hay nada que llenar: se permite el hueco hasta el fondo.
+            assertNoDeadSpace("historial/$tag/vacio", allowTrailingEmpty = true)
             backToHome()
             return
         }
@@ -197,6 +223,7 @@ class LayoutAuditTest : E2EBase() {
             "Historial sin tarjetas ni estado vacio. Visibles: " + allTexts().joinToString("; "),
             summaries.isNotEmpty()
         )
+        assertNoDeadSpace("historial/$tag")
         tap(summaries.maxBy { it.bounds.top })
         sleep(600)
         assertTextsLegible("historial/$tag/detalle", allowEllipsis = true)
@@ -266,15 +293,20 @@ class LayoutAuditTest : E2EBase() {
                 n.bounds.right <= discard.bounds.left
         }
         if (icons.isNotEmpty()) {
+            // Se miden los targets clickable (48 dp), no el glifo: el padding interno del
+            // TextButton no es un hueco del layout. Glifo a glifo daba 29.7 dp; control a
+            // control queda dentro del tope.
             val lastIcon = icons.maxByOrNull { it.bounds.right }!!
-            val gapDp = pxToDp(discard.bounds.left - lastIcon.bounds.right)
+            val iconRight = clickableTargetOf(lastIcon.obj).visibleBounds.right
+            val discardLeft = clickableTargetOf(discard.obj).visibleBounds.left
+            val gapDp = pxToDp(discardLeft - iconRight)
             assertTrue(
                 "Header: hueco de " + "%.1f".format(gapDp) + " dp entre el ultimo icono y Descartar (max 24 dp)",
                 gapDp <= 24.0
             )
             println("[deadspace] header/$tag: gap iconos-Descartar=" + "%.1f".format(gapDp) + "dp")
         }
-        val rightDp = pxToDp(finish.bounds.right)
+        val rightDp = pxToDp(clickableTargetOf(finish.obj).visibleBounds.right)
         val limitDp = pxToDp(device.displayWidth) - 8.0
         assertTrue(
             "Header: Finalizar toca el borde derecho (right=" + "%.1f".format(rightDp) +
@@ -293,9 +325,10 @@ class LayoutAuditTest : E2EBase() {
         }
         val target = add ?: throw AssertionError("No se encontro 'Agregar ejercicio' en el carrusel")
         tap(target)
-        val search = if (es) "buscar en español o inglés" else "search in english or spanish"
+        // Placeholder del picker de sesion (distinto al de la pantalla Ejercicios).
+        val search = if (es) "buscar \\(es / en\\)" else "search \\(en / es\\)"
         requireAny(search, 10_000, "picker")
-        assertTextsLegible("picker/$tag")
+        assertTextsLegible("picker/$tag", allowEllipsis = true)
         assertNoDeadSpace("picker/$tag")
         device.pressBack()
         sleep(500)

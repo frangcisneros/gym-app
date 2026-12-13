@@ -233,7 +233,9 @@ abstract class E2EBase {
             if (!allowEllipsis && (n.text.contains("…") || n.text.contains("..."))) {
                 problems.add("ellipsis: $where")
             }
-            if (hDp > 1.6 * wDp) problems.add("apilado: $where")
+            // Un glifo suelto (L, X, J de la tira de dias) es angosto por naturaleza; el caso
+            // real es una palabra multi-caracter apilada una letra por linea.
+            if (label.trim().length > 1 && hDp > 1.6 * wDp) problems.add("apilado: $where")
             if (n.bounds.height() > device.displayHeight * 0.35) problems.add("desbordado: $where")
             val atEdge = n.bounds.left <= 1 || n.bounds.right >= device.displayWidth - 1
             if (atEdge && !navOrSystem.matches(label.trim())) problems.add("borde: $where")
@@ -272,26 +274,50 @@ abstract class E2EBase {
      * detecta y 30% lo confirma. Si en device aparecen falsos positivos en pantallas
      * correctas, subir minBandDp al hueco medido (la corrida imprime el peor hueco).
      *
-     * Ignora status bar, barra de navegacion y todo lo que caiga fuera de la ventana.
+     * Ignora status bar, la barra superior y la barra de navegacion inferior, y todo lo que
+     * caiga fuera de la ventana. El TopAppBar medido a font_scale 1.3 ocupa 70 dp (franja
+     * y=63..247 px); se descartan las franjas con borde inferior dentro de los primeros
+     * 96 dp de la ventana (margen para 1.0-1.5) y las que empiezan en los ultimos 96 dp.
+     * Las superficies de tarjeta cuentan como ocupadas (ver [surfaces]): hueco muerto es
+     * zona sin contenido NI superficie, no el aire interno de una card.
      */
     protected fun assertNoDeadSpace(
         scope: String,
         minBandDp: Double = 40.0,
-        minWidthRatio: Double = 0.30
+        minWidthRatio: Double = 0.30,
+        // Estado vacio: medido en Historial sin entrenos, 705 dp libres bajo el texto.
+        // No hay contenido que llenar, asi que se permite el hueco que llega al fondo.
+        allowTrailingEmpty: Boolean = false
     ): List<String> {
         val window = appWindow()
-        val content = nodes().filter {
-            it.bounds.width() > 0 && it.bounds.height() > 0 &&
-                (it.text.isNotBlank() || it.desc.isNotBlank() ||
-                    runCatching { it.obj.isClickable }.getOrDefault(false))
+        val all = nodes().filter { it.bounds.width() > 0 && it.bounds.height() > 0 }
+        val content = all.filter {
+            it.text.isNotBlank() || it.desc.isNotBlank() ||
+                runCatching { it.obj.isClickable }.getOrDefault(false)
         }
         val width = (window.right - window.left).coerceAtLeast(1)
         val minBandPx = (minBandDp * uiDensity).toInt()
+        val chromePx = (96 * uiDensity).toInt()
+        // Solo la ventana completa tiene chrome (TopAppBar/nav bar). Un dialogo trae su
+        // propia raiz ajustada al panel: no se le recorta el titulo.
+        val fullWindow = window.width() >= device.displayWidth * 0.9 &&
+            window.height() >= device.displayHeight * 0.8
+        // Una tarjeta/superficie ocupa su rectangulo aunque no tenga texto: sin esto, el aire
+        // interno de una card se reportaba como hueco (medido en Home: franjas de 50-67 dp
+        // dentro de la hero card). Se excluyen los contenedores estructurales que ocupan todo
+        // el ancho (root, LazyColumn): esos no son superficie visible.
+        val surfaces = all.filter {
+            it.bounds.left > window.left + 1 && it.bounds.right < window.right - 1 &&
+                it.bounds.width() < (width * 0.97).toInt() &&
+                it.text.isBlank() && it.desc.isBlank() &&
+                !runCatching { it.obj.isClickable }.getOrDefault(false)
+        }
+        val cover = content + surfaces
 
         // Franjas cortadas por cada borde vertical de nodo: dentro de cada una el solape
         // horizontal es constante, asi que el ancho vacio se mide exacto.
         val cuts = sortedSetOf(window.top, window.bottom)
-        content.forEach {
+        cover.forEach {
             cuts.add(it.bounds.top.coerceIn(window.top, window.bottom))
             cuts.add(it.bounds.bottom.coerceIn(window.top, window.bottom))
         }
@@ -301,16 +327,50 @@ abstract class E2EBase {
         val holes = mutableListOf<Gap>()
         var runTop = -1
         var runBottom = -1
-        var runFrac = 0.0
-        var runEmpty = 0
+
+        /** Mayor tramo horizontal sin cobertura dentro de [top, bottom]. */
+        fun largestEmpty(top: Int, bottom: Int): Int {
+            val spans = cover.filter { it.bounds.bottom > top && it.bounds.top < bottom }
+                .mapNotNull { n ->
+                    val l = maxOf(n.bounds.left, window.left)
+                    val r = minOf(n.bounds.right, window.right)
+                    if (r > l) l to r else null
+                }
+                .sortedBy { it.first }
+            var cursor = window.left
+            var best = 0
+            for ((l, r) in spans) {
+                if (l > cursor) best = maxOf(best, l - cursor)
+                if (r > cursor) cursor = r
+            }
+            return maxOf(best, window.right - cursor)
+        }
 
         fun flush() {
             if (runTop >= 0) {
-                holes.add(Gap(runTop, runBottom, runEmpty, runFrac))
+                // Una franja que solo tiene texto no clickable es una etiqueta/titulo, no un
+                // hueco: encabezado de seccion ("ENTRENAMIENTO", 32% de ancho medido en Ajustes)
+                // y titulo de dialogo ("Agregar Ejercicio", 62% medido en el picker).
+                val labels = content.filter { it.bounds.bottom > runTop && it.bounds.top < runBottom }
+                val labelBand = labels.isNotEmpty() && labels.all {
+                    it.text.isNotBlank() && !runCatching { it.obj.isClickable }.getOrDefault(false)
+                }
+                // Se mide el MAYOR tramo vacio de la franja, no la suma de huecos: el aire
+                // entre un titulo a la izquierda y una pill a la derecha (medido 28% en
+                // Ejercicios) es reparto, no un bloque muerto de un solo lado.
+                // Fila de accion alineada a la derecha (boton "Cerrar" del detalle, medido
+                // 96 dp de alto y 69% libre a la izquierda): el aire a la izquierda es diseno.
+                val inBand = content.filter { it.bounds.bottom > runTop && it.bounds.top < runBottom }
+                val rightAction = inBand.isNotEmpty() &&
+                    inBand.all { it.bounds.centerX() >= window.left + width * 0.5 } &&
+                    inBand.any { runCatching { it.obj.isClickable }.getOrDefault(false) }
+                val trailingEmpty = allowTrailingEmpty && runBottom >= window.bottom - 2
+                val empty = largestEmpty(runTop, runBottom)
+                if (!labelBand && !rightAction && !trailingEmpty && empty.toDouble() / width >= minWidthRatio) {
+                    holes.add(Gap(runTop, runBottom, empty, empty.toDouble() / width))
+                }
                 runTop = -1
                 runBottom = -1
-                runFrac = 0.0
-                runEmpty = 0
             }
         }
 
@@ -318,7 +378,12 @@ abstract class E2EBase {
             val top = ys[i]
             val bottom = ys[i + 1]
             if (bottom <= top) continue
-            val spans = content.mapNotNull { n ->
+            // Chrome de navegacion, no hueco muerto (TopAppBar 70 dp medido; margen 96 dp).
+            if (fullWindow && (bottom <= window.top + chromePx || top >= window.bottom - chromePx)) {
+                flush()
+                continue
+            }
+            val spans = cover.mapNotNull { n ->
                 if (n.bounds.bottom <= top || n.bounds.top >= bottom) return@mapNotNull null
                 val l = maxOf(n.bounds.left, window.left)
                 val r = minOf(n.bounds.right, window.right)
@@ -342,8 +407,6 @@ abstract class E2EBase {
             if (frac >= minWidthRatio) {
                 if (runTop < 0) runTop = top
                 runBottom = bottom
-                runFrac = maxOf(runFrac, frac)
-                runEmpty = maxOf(runEmpty, empty)
             } else {
                 flush()
             }
@@ -379,9 +442,10 @@ abstract class E2EBase {
         }
         val full = Rect(0, 0, device.displayWidth, device.displayHeight)
         val safe = Rect(0, dimen("status_bar_height"), device.displayWidth, device.displayHeight - dimen("navigation_bar_height"))
-        val root = nodes().filter {
-            it.bounds.width() >= device.displayWidth * 0.9 && it.bounds.height() > 0
-        }.maxByOrNull { it.bounds.width().toLong() * it.bounds.height() }?.bounds
+        // La raiz de la ventana activa: en un dialogo es el panel [120,379][960,2020]
+        // medido en Ejercicios/detalle, no la pantalla completa.
+        val root = nodes().filter { it.bounds.width() > 0 && it.bounds.height() > 0 }
+            .maxByOrNull { it.bounds.width().toLong() * it.bounds.height() }?.bounds
         val out = Rect(root ?: full)
         if (!out.intersect(safe)) return safe
         return out

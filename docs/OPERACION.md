@@ -73,6 +73,19 @@ Arranca con el catálogo de 38 ejercicios, las 6 rutinas y los grupos 4/5 días,
 3. Capturas nuevas en `docs/img/` y actualizar `PROYECTO.md` (bitácora) y `ROADMAP.md`.
 4. Si tocaste prod: `adb install -r` y verificar que el historial sigue (contar filas con `tools/e2e/check_db.py`).
 
+### Verificación de UI antes de publicar
+
+- `LayoutAuditTest` verde en **ES y EN**: audita los textos visibles con fuente normal, 1.0x, 1.3x y 1.5x; ningún texto del contenido real se trunca ni se parte por carácter.
+- `E2EBase.assertNoDeadSpace(40 dp, 30%)` en Home, card de sesión e historial: ningún hueco vacío grande dentro de un contenedor.
+- Mutaciones de legibilidad y espacios (9 a 13) rojas por el motivo esperado.
+- Matriz de escalas: **1080x2400/420dpi** con fuente 1.0x, 1.3x y 1.5x y navegación por gestos.
+
+```powershell
+adb shell am instrument -w -e class com.gymapp.e2e.LayoutAuditTest com.gymapp.e2e.test/androidx.test.runner.AndroidJUnitRunner
+adb shell settings put system font_scale 1.3   # repetir con 1.0 y 1.5
+.\tools\e2e\mutaciones.ps1 -Only 9,10,11,12,13
+```
+
 ## 8. Estado funcional (resumen)
 
 Sesión por serie con una sola card, OK como único avance, descanso a pantalla completa con saltar, calentamiento como modo + saltar, placeholders grises, RIR aprendido, RM auto/manual, doble progresión, calentamiento automático, día perdido con planes, memoria de orden, sustitutos por defecto, cobertura, récords con festejo, volumen semanal/descarga, sesión corta, notificación de descanso, rutinas editables/vaciables/borrables, semanas 3/4/5 días, entreno libre que se puede guardar como rutina, backup JSON e historial con gráficos. En W8 se suman carrusel reordenable por long-press, toggle *Anotar calentamientos*, sugerencia anclada a la sesión, card compacta sobre el teclado y dropset completo (Drop 1/2 sin descanso, visible en historial).
