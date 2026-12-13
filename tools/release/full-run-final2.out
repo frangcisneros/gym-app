@@ -1,0 +1,45 @@
+[GATE] stage=full tests-en-catalogo=12
+[GATE] fast: unit + APKs OK en 7 s
+[GATE] emulator-5554 shard 0/1: ROJO
+com.gymapp.e2e.Issue2629Test:.
+com.gymapp.e2e.Issue27Test:.
+com.gymapp.e2e.Issue285bTest:.
+com.gymapp.e2e.Issue3032Test:
+Error in flowIssue3032(com.gymapp.e2e.Issue3032Test):
+java.lang.NoSuchMethodError: No virtual method swipeUp()V in class Lcom/gymapp/e2e/Issue3032Test; or its super classes (declaration of 'com.gymapp.e2e.Issue3032Test' appears in /data/app/~~3IXEEL6gEtIznTvakaOE9w==/com.gymapp.e2e.test-74ZsNlSV-JMISzVIqWr8yA==/base.apk!classes3.dex)
+	at com.gymapp.e2e.Issue3032Test.flowIssue3032(Issue3032Test.kt:86)
+
+com.gymapp.e2e.Issue31Test:.
+com.gymapp.e2e.Issue33Test:
+Error in supersetRoundReturnsFocusToFirstExercise(com.gymapp.e2e.Issue33Test):
+java.lang.AssertionError: El foco no volviA3 a "Curl de BA-ceps en Polea" (issue #33). Visto: [Serie 1 de 3, Serie 1 de 3, Serie 1 de 3, Serie 1 de 3, Serie 1 de 3]
+	at com.gymapp.e2e.Issue33Test.waitFocused(Issue33Test.kt:93)
+	at com.gymapp.e2e.Issue33Test.waitFocused$default(Issue33Test.kt:83)
+	at com.gymapp.e2e.Issue33Test.supersetRoundReturnsFocusToFirstExercise(Issue33Test.kt:174)
+
+com.gymapp.e2e.Issue34Test:.
+com.gymapp.e2e.Issue35CardTest:.
+com.gymapp.e2e.Issue35WarmupTest:.
+com.gymapp.e2e.IssueHome19Test:.
+com.gymapp.e2e.IssueRestAlarmTest:.
+com.gymapp.e2e.LayoutAuditTest:
+com.gymapp.e2e.LayoutAuditTest:
+com.gymapp.e2e.SmokeTest:.
+
+Time: 592.914
+There were 2 failures:
+1) flowIssue3032(com.gymapp.e2e.Issue3032Test)
+java.lang.NoSuchMethodError: No virtual method swipeUp()V in class Lcom/gymapp/e2e/Issue3032Test; or its super classes (declaration of 'com.gymapp.e2e.Issue3032Test' appears in /data/app/~~3IXEEL6gEtIznTvakaOE9w==/com.gymapp.e2e.test-74ZsNlSV-JMISzVIqWr8yA==/base.apk!classes3.dex)
+	at com.gymapp.e2e.Issue3032Test.flowIssue3032(Issue3032Test.kt:86)
+2) supersetRoundReturnsFocusToFirstExercise(com.gymapp.e2e.Issue33Test)
+java.lang.AssertionError: El foco no volviA3 a "Curl de BA-ceps en Polea" (issue #33). Visto: [Serie 1 de 3, Serie 1 de 3, Serie 1 de 3, Serie 1 de 3, Serie 1 de 3]
+	at com.gymapp.e2e.Issue33Test.waitFocused(Issue33Test.kt:93)
+	at com.gymapp.e2e.Issue33Test.waitFocused$default(Issue33Test.kt:83)
+	at com.gymapp.e2e.Issue33Test.supersetRoundReturnsFocusToFirstExercise(Issue33Test.kt:174)
+
+FAILURES!!!
+Tests run: 12,  Failures: 2
+
+
+[GATE] ROJO: E2E Kotlin rojo: no se publica.
+[GATE] 2026-12-13T07:45:57 stage=full casos=ALL wall=603s ROJO

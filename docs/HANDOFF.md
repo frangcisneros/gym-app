@@ -5,6 +5,11 @@
 - Link permanente: `https://github.com/frangcisneros/gym-app/releases/latest/download/GymApp.apk` → 0.3.10 (302 → 200).
 - Entró: card de sesión con reparto dinámico por filas (piso 48 dp, sobrante a filas, válido a 1.0x/1.3x/1.5x); header legible (stats en un nodo, iconos y botones completos); nombres de ejercicio completos en card y carrusel; `CardRowPlanTest` (7), helpers de legibilidad/huecos y `LayoutAuditTest`.
 
+## Gate completo medido con el flujo nuevo
+- **603 s** (12 tests, 2 fallas): `Issue3032` e `Issue33`. Antes: 693–817 s.
+- El intento de reset por fixture y caché de nodos **empeoró** la suite (1181 s, 5 fallas) y fue revertido.
+- `LayoutAuditTest` queda ignorado hasta calibrar secciones y umbrales.
+
 ## Gate posterior a publicar: rojo (issue #58)
 - `Issue285b`: el hook de debug deja el onboarding en inglés.
 - `Issue3032`: intermitente ("No hay serie incompleta").
