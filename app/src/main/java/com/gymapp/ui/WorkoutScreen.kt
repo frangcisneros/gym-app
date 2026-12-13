@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -1201,7 +1202,7 @@ private fun FocusedExerciseCard(
                     // Siempre tactil: el nombre abre el detalle y los icon buttons exigen 48 dp.
                     // Peso alto a proposito: el sobrante va al nombre (necesita 3 lineas reales) y no
                     // a la fila de valores, donde se lee como aire y rompe el tope de 12 dp del E2E #35.
-                    rows += CardRowSpec("title", 5.2f, touchable = true, priority = 0) {
+                    rows += CardRowSpec("title", 4.0f, touchable = true, priority = 0) {
                         BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1845,10 +1846,11 @@ private fun BigNumberPill(
         val labelSize = (innerHeight * 0.13f / fontScale).coerceIn(9f, 12f)
         val hintSize = (innerHeight * 0.26f / fontScale).coerceIn(11f, 26f)
         val placeholderSize = (innerHeight * 0.15f / fontScale).coerceIn(10f, 14f)
+        // El contenido ocupa el alto de la fila: etiqueta arriba y campo con el resto.
+        // Sin esto el sobrante del plan se ve como aire arriba y abajo del numero.
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = label,
@@ -1863,6 +1865,7 @@ private fun BigNumberPill(
                 // en el campo: el nodo del campo enfocado llega tarde al árbol de accesibilidad.
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f)
                     .semantics {
                         if (value.isEmpty() && hint != null) contentDescription = hint
                     },
@@ -1895,8 +1898,13 @@ private fun BigNumberPill(
                         textAlign = TextAlign.Center
                     ),
                     cursorBrush = SolidColor(GymColors.Primary),
+                    // El texto se centra en el alto que la fila le da al campo.
+                    decorationBox = { inner ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { inner() }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .fillMaxHeight()
                         .bringIntoViewRequester(requester)
                         .onFocusChanged { focusState ->
                             onEditingChanged(focusState.isFocused)
@@ -2012,6 +2020,8 @@ private fun NavPill(
         }
         Text(
             text = label,
+            // La etiqueta cede ancho antes que la flecha: el icono nunca queda aplastado.
+            modifier = Modifier.weight(1f, fill = false),
             color = if (enabled) GymColors.Primary else GymColors.Border,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
@@ -2082,16 +2092,20 @@ private fun RirChipsRow(
     ) {
         Box(
             modifier = Modifier
-                .width(if (compact) 24.dp else 28.dp)
+                .widthIn(min = if (compact) 24.dp else 28.dp)
                 .fillMaxHeight(),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "RIR",
+                // El nodo cubre el ancho de la etiqueta: un texto corto no se lee como columna.
+                modifier = Modifier.widthIn(min = if (compact) 32.dp else 28.dp),
+                textAlign = TextAlign.Center,
                 color = GymColors.TextSecondary,
                 fontSize = if (compact) 9.sp else 11.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
         }
         options.forEach { (label, value) ->
@@ -2112,6 +2126,9 @@ private fun RirChipsRow(
             ) {
                 Text(
                     text = label,
+                    // El nodo cubre el chip: un digito suelto no se lee como columna de texto.
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
                     color = if (selected) GymColors.Primary else GymColors.TextSecondary,
                     fontSize = if (compact) 11.sp else 13.sp,
                     fontWeight = FontWeight.Bold
