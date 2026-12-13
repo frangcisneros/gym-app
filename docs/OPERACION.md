@@ -21,10 +21,38 @@ adb install -r app\build\outputs\apk\prod\debug\app-prod-debug.apk
 
 Ruta: `app\build\outputs\apk\prod\debug\app-prod-debug.apk`.
 
-E2E de regresiones (suite Kotlin, módulo `:e2e`, 11 casos + `SmokeTest` = 12 tests):
+E2E de regresiones: suite Kotlin en el módulo `:e2e`, **13 casos** (13 clases `*Test.kt` con un `@Test` cada una). El total esperado lo deriva `tools/release/gate.ps1` contando `@Test`: nunca está escrito a mano.
+
+### Gate por etapas
+
+Escalera de verificación, de barata a cara. Usá el peldaño más bajo que pruebe el cambio.
+
+| Etapa | Qué hace | Emulador | Wall medido |
+| --- | --- | --- | --- |
+| `fast` | `:app:testProdDebugUnitTest` + `:app:assembleProdDebug` + `:e2e:assembleDebug` + `:e2e:assembleDebugAndroidTest` | no | **45 s** y **48 s** (daemon caliente, todo up-to-date) |
+| `case` | `fast` + instala los 3 APK + corre sólo los casos pedidos | sí | **39-63 s** (1 caso: build incremental + install + `am instrument`) |
+| `full` | `fast` + los 13 casos, shardeado si hay más de un AVD | sí | 340 s (3 AVD) / 820 s (1 AVD) |
 
 ```powershell
-.\gradlew.bat :app:assembleProdDebug :e2e:assembleDebug :e2e:assembleDebugAndroidTest
+.\tools\release\gate.ps1 -Stage fast                      # cambio chico: unitarios + APKs
+.\tools\release\gate.ps1 -Stage case -Cases Issue35Card   # regex sobre las clases *Test.kt
+.\tools\release\gate.ps1 -Stage case                      # casos derivados del diff
+.\tools\release\gate.ps1 -Stage full                      # obligatorio antes de publicar
+```
+
+`-Stage case` sin `-Cases` toma `git diff --name-only --cached` (más `HEAD~1`), lo cruza con `tools/release/cases-map.json` (path → casos, con `-MaxCases 3` por defecto) y corre sólo esos casos. Si ningún archivo del diff está mapeado, corre `fast` y avisa que no hay caso mapeado.
+
+`case` instala con `adb install -r` y corre `am instrument -e class`, no `:e2e:connectedDebugAndroidTest`: esa tarea valida el binario que ya está en el dispositivo (regla en [`reglas-deterministas.md`](reglas-deterministas.md)). Equivalente en Gradle cuando el binario ya es el del repo:
+
+```powershell
+.\gradlew.bat :e2e:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.gymapp.e2e.Issue35CardTest
+```
+
+Cada corrida agrega una línea a `tools/release/gate-runs.log` con fecha, stage, casos, wall y verde/rojo: es la medición real de cuántos gates se corren por cambio.
+
+Manualmente, sin gate:
+
+```powershell
 adb install -r app\build\outputs\apk\prod\debug\app-prod-debug.apk
 adb install -r -t e2e\build\outputs\apk\debug\e2e-debug.apk
 adb install -r -t e2e\build\outputs\apk\androidTest\debug\e2e-debug-androidTest.apk
@@ -33,9 +61,9 @@ adb shell am instrument -w com.gymapp.e2e.test/androidx.test.runner.AndroidJUnit
 # Shards: -e numShards 3 -e shardIndex N (gate con 3 AVD)
 ```
 
-`:e2e:connectedDebugAndroidTest` corre la suite pero **no instala la APK de la app**: valida el binario que ya está en el dispositivo. Instalar siempre el build actual (lo hace `tools/release/gate.ps1`).
+`:e2e:connectedDebugAndroidTest` corre la suite pero **no instala la APK de la app**: valida el binario que ya está en el dispositivo. Instalar siempre el build actual (lo hace `gate.ps1`).
 
-Tiempos medidos (1 AVD `medium_phone`, headless): 12/12 en **816,9 s** con los finders por enumeración (antes 553,7 s con `By.text`); shardeado en 3 AVD ~340 s. Un caso aislado: 40-140 s.
+Tiempos medidos (1 AVD `medium_phone`, headless): `full` 12/12 en **816,9 s** medido antes de que existiera `SmokeTest`; con 13/13 el orden es el mismo (un caso aislado: 40-140 s). Shardeado en 3 AVD ~340 s.
 
 Pruebas de mutación (reintroducir cada bug y exigir rojo real):
 
@@ -67,6 +95,8 @@ Arranca con el catálogo de 38 ejercicios, las 6 rutinas y los grupos 4/5 días,
 - **Dev**: se puede desinstalar/reinstalar sin consecuencias.
 
 ## 7. Verificación de una iteración
+
+Con el gate por etapas alcanza para lo chico: `.\tools\release\gate.ps1 -Stage fast` (45-48 s) y, si tocaste UI de la sesión o el modelo, `-Stage case -Cases <regex>` (1-3 min). `-Stage full` sigue siendo obligatorio antes de publicar.
 
 1. `:app:testProdDebugUnitTest` (hoy **239 tests**) y ambos `assemble`.
 2. E2E en dev (emulador `medium_phone` API 35 headless o el Motorola) siguiendo [`EMULADOR.md`](EMULADOR.md) §8.

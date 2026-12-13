@@ -7,12 +7,20 @@ $tag = "v$version"
 if (git tag --list $tag) { throw "El tag $tag ya existe: subí version.txt antes de publicar." }
 if (git status --porcelain) { throw "Hay cambios sin commitear: la release tiene que salir de un commit limpio." }
 
-# Sin gate verde (unitarios + build debug + E2E) no hay release.
-& "$PSScriptRoot\gate.ps1"
+# El E2E es obligatorio para publicar: chequeo temprano del device para no descubrirlo
+# despues del build. No existe camino silencioso sin E2E.
+$devices = & adb devices 2>&1
+$online = @($devices | Where-Object { "$_" -match '^\S+\s+device$' })
+if ($LASTEXITCODE -ne 0 -or $online.Count -eq 0) {
+    throw "Sin emulador/dispositivo ADB: publish exige la suite E2E completa. Arrancá un emulador (docs/EMULADOR.md) y reintenta. No hay -SkipE2E."
+}
+
+# Sin gate verde (unitarios + build debug + suite E2E completa) no hay release.
+& "$PSScriptRoot\gate.ps1" -Stage full
 if ($LASTEXITCODE -ne 0 -or -not $?) { throw "El gate de publicacion no paso: no se publica." }
 
 # El gate ya corrió los unitarios; acá sólo falta el APK de release.
-.\gradlew.bat :app:assembleProdRelease
+.\gradlew.bat --offline -q :app:assembleProdRelease
 if ($LASTEXITCODE -ne 0) { throw "Falló el build de release: no se publica." }
 
 $apk = "app\build\outputs\apk\prod\release\app-prod-release.apk"
