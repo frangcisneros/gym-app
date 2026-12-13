@@ -1117,7 +1117,9 @@ private fun FocusedExerciseCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(GymColors.SupersetViolet.copy(alpha = 0.16f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            // Piso tactil: cada chip de la superserie mide 48 dp.
+                            .heightIn(min = 48.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -1128,25 +1130,35 @@ private fun FocusedExerciseCard(
                             fontWeight = FontWeight.Bold
                         )
                         LazyRow(
-                            modifier = Modifier.weight(1f),
+                            // Alto fijo: fillMaxHeight de los chips resuelve a estos 48 dp.
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             items(supersetPartnerIds) { pid ->
                                 val selected = pid == exerciseId
                                 Surface(
                                     onClick = { if (!selected) onFocusSupersetPartner(pid) },
+                                    modifier = Modifier.fillMaxHeight(),
                                     color = if (selected) GymColors.SupersetViolet else GymColors.SurfaceVariant,
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
-                                    Text(
-                                        text = exerciseMap[pid]?.displayName(lang) ?: "#$pid",
-                                        fontSize = 10.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (selected) Color.White else GymColors.TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .padding(horizontal = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = exerciseMap[pid]?.displayName(lang) ?: "#$pid",
+                                            fontSize = 10.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (selected) Color.White else GymColors.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1181,8 +1193,8 @@ private fun FocusedExerciseCard(
                     // Filas declaradas desde el estado: agregar/quitar una reacomoda el reparto solo.
                     // weight = proporción del alto; priority = orden de descarte cuando falta alto.
                     val rows = mutableListOf<CardRowSpec>()
-                    // touchable salvo con teclado abierto: los icon buttons del título exigen 48 dp.
-                    rows += CardRowSpec("title", 1.2f, touchable = !lean, priority = 0) {
+                    // Siempre tactil: el nombre abre el detalle y los icon buttons exigen 48 dp.
+                    rows += CardRowSpec("title", 1.2f, touchable = true, priority = 0) {
                         BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1205,7 +1217,8 @@ private fun FocusedExerciseCard(
                                     style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center,
-                                    maxLines = if (compact) 1 else 2,
+                                    // lean siempre es compact: una linea para no crecer con el teclado.
+                                    maxLines = if (compact || lean) 1 else 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 // Con el teclado abierto sólo queda el nombre: la card no puede scrollear.
@@ -1784,7 +1797,8 @@ private fun RestPanel(
             onClick = onSkipRest,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (compact) 44.dp else 56.dp),
+                .heightIn(min = 48.dp)
+                .height(if (compact) 48.dp else 56.dp),
             colors = ButtonDefaults.buttonColors(containerColor = GymColors.Primary)
         ) {
             Text(if (isEs) "Saltar descanso" else "Skip rest", fontWeight = FontWeight.Bold)

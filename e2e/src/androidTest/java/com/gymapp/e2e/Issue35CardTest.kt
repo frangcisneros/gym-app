@@ -167,13 +167,22 @@ class Issue35CardTest : E2EBase() {
         }
     }
 
+    /**
+     * Dos nodos comparten banda solo si el solape vertical es >= 60% del alto del menor.
+     * Tocarse 1-2 px no alcanza: el campo editable y la fila de extras son filas distintas.
+     */
+    private val mergeOverlapRatio = 0.6
+
     private fun groupBands(content: List<Nodo>): List<Band> {
         val sorted = content.sortedWith(compareBy({ it.bounds.top }, { it.bounds.bottom }))
         val bands = mutableListOf<Band>()
         for (n in sorted) {
             val last = bands.lastOrNull()
-            val overlaps = last != null && n.bounds.top < last!!.bottom && n.bounds.bottom > last!!.top
-            if (last != null && overlaps) last.merge(n)
+            val overlap = if (last == null) 0 else
+                minOf(last.bottom, n.bounds.bottom) - maxOf(last.top, n.bounds.top)
+            val smaller = if (last == null) 0 else
+                minOf(last.bottom - last.top, n.bounds.height())
+            if (last != null && smaller > 0 && overlap >= mergeOverlapRatio * smaller) last.merge(n)
             else bands.add(Band(n.bounds.top, n.bounds.bottom).also { it.merge(n) })
         }
         return bands
@@ -299,6 +308,25 @@ class Issue35CardTest : E2EBase() {
                 minTouchDp.roundToInt() + " dp en la card. Infractores: " + infractores.joinToString("; "),
             infractores.isEmpty()
         )
+        // Piso tactil de los campos: el EditText de PESO/REPS es el target principal de la fila.
+        val editTexts = nodes().filter { n ->
+            runCatching { n.obj.className }.getOrNull() == "android.widget.EditText" &&
+                runCatching { n.obj.isEnabled }.getOrDefault(true) &&
+                card.left <= n.bounds.centerX() && n.bounds.centerX() <= card.right &&
+                card.top <= n.bounds.centerY() && n.bounds.centerY() <= card.bottom
+        }
+        assertTrue("La card activa no expone ningun EditText habilitado", editTexts.isNotEmpty())
+        val editInfractores = editTexts.filter { it.bounds.height() / density < minTouchDp - 0.5 }
+            .map { n ->
+                val d = n.desc.trim().ifEmpty { n.text.trim() }.ifEmpty { "(sin texto)" }
+                "desc=\"" + d + "\" alto=" + "%.1f".format(n.bounds.height() / density) + " dp"
+            }
+        assertTrue(
+            "Issue #35 piso tactil: " + editInfractores.size + " EditText habilitado(s) bajo " +
+                minTouchDp.roundToInt() + " dp en la card. Infractores: " + editInfractores.joinToString("; "),
+            editInfractores.isEmpty()
+        )
+
         assertTrue(
             "Issue #35 aire entre filas: huecos fuera de tope " +
                 "(inter-fila<=" + maxGapBetweenBandsDp + " dp, bordes<=" + maxEdgeAirDp + " dp). " +
