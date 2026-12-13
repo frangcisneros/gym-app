@@ -1,0 +1,19 @@
+[GATE] stage=full tests-en-catalogo=12
+e: file:///C:/Users/Francisco/Documents/Github/gym-app/e2e/src/androidTest/java/com/gymapp/e2e/LayoutAuditTest.kt:421:46 Unresolved reference 'isEditable'.
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':e2e:compileDebugAndroidTestKotlin'.
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --stacktrace option to get the stack trace.
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights.
+> Get more help at https://help.gradle.org.
+
+BUILD FAILED in 10s
+[GATE] ROJO: Fallaron los unitarios o el build debug: el gate no pasa.
+[GATE] 2026-12-13T07:34:58 stage=full casos=ALL wall=11s ROJO

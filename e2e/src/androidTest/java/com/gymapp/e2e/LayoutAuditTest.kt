@@ -418,7 +418,7 @@ class LayoutAuditTest : E2EBase() {
     }
 
     private fun logOneSet() {
-        val fields = nodes().filter { it.obj.isEditable && it.obj.isEnabled && it.bounds.width() > 0 }
+        val fields = nodes().filter { it.obj.className?.contains("EditText", ignoreCase = true) == true && it.obj.isEnabled && it.bounds.width() > 0 }
         if (fields.size >= 2) {
             fields[0].obj.click()
             fields[0].obj.text = "40"

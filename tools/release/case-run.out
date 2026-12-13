@@ -1,0 +1,5 @@
+[GATE] stage=case tests-en-catalogo=13
+[GATE] fast: unit + APKs OK en 2 s
+[GATE] case: Issue35CardTest en emulator-5554
+[GATE] case: 1 tests OK en 13 s
+[GATE] 2026-12-13T07:13:47 stage=case casos=Issue35CardTest wall=16s OK

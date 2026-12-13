@@ -1,0 +1,45 @@
+[GATE] stage=full tests-en-catalogo=13
+[GATE] fast: unit + APKs OK en 2 s
+[GATE] emulator-5554 shard 0/1: ROJO
+	at com.gymapp.e2e.LayoutAuditTest.auditRound(LayoutAuditTest.kt:42)
+	at com.gymapp.e2e.LayoutAuditTest.auditaLayoutsEsYEn(LayoutAuditTest.kt:32)
+
+com.gymapp.e2e.SmokeTest:.
+
+Time: 1,176.434
+There were 5 failures:
+1) flowIssue285b(com.gymapp.e2e.Issue285bTest)
+java.lang.AssertionError: No se pudo volver al panel principal
+	at com.gymapp.e2e.Issue285bTest.waitMainPanel(Issue285bTest.kt:146)
+	at com.gymapp.e2e.Issue285bTest.waitMainPanel$default(Issue285bTest.kt:134)
+	at com.gymapp.e2e.Issue285bTest.discardActiveWorkout(Issue285bTest.kt:169)
+	at com.gymapp.e2e.Issue285bTest.flowIssue285b(Issue285bTest.kt:114)
+2) supersetRoundReturnsFocusToFirstExercise(com.gymapp.e2e.Issue33Test)
+java.lang.AssertionError: El foco no volviA3 a "Cruces en Polea" (issue #33). Visto: [Serie 1 de 3, Serie 1 de 3, Serie 1 de 3, Serie 1 de 3, Serie 1 de 3]
+	at com.gymapp.e2e.Issue33Test.waitFocused(Issue33Test.kt:93)
+	at com.gymapp.e2e.Issue33Test.waitFocused$default(Issue33Test.kt:83)
+	at com.gymapp.e2e.Issue33Test.supersetRoundReturnsFocusToFirstExercise(Issue33Test.kt:174)
+3) chainedDropsStayOnParentSetWithoutRest(com.gymapp.e2e.Issue34Test)
+java.lang.AssertionError: Header esperado [760, 1520] kg y 1 serie(s); visto: [00:44 â?¢ 1 series â?¢ 3800 kg]
+	at com.gymapp.e2e.Issue34Test.waitHeader(Issue34Test.kt:208)
+	at com.gymapp.e2e.Issue34Test.waitHeader$default(Issue34Test.kt:195)
+	at com.gymapp.e2e.Issue34Test.chainedDropsStayOnParentSetWithoutRest(Issue34Test.kt:268)
+4) flowIssue35Warmup(com.gymapp.e2e.Issue35WarmupTest)
+java.lang.AssertionError: Could not find tappable node matching /ajustes|configuraci[oA3]n/
+	at com.gymapp.e2e.Issue35WarmupTest.tapTextScrolling(Issue35WarmupTest.kt:69)
+	at com.gymapp.e2e.Issue35WarmupTest.tapTextScrolling$default(Issue35WarmupTest.kt:67)
+	at com.gymapp.e2e.Issue35WarmupTest.flowIssue35Warmup(Issue35WarmupTest.kt:555)
+5) auditaLayoutsEsYEn(com.gymapp.e2e.LayoutAuditTest)
+java.lang.AssertionError: Ajustes: no se encontro la seccion 'Descanso'
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.gymapp.e2e.LayoutAuditTest.auditSettings(LayoutAuditTest.kt:158)
+	at com.gymapp.e2e.LayoutAuditTest.auditRound(LayoutAuditTest.kt:42)
+	at com.gymapp.e2e.LayoutAuditTest.auditaLayoutsEsYEn(LayoutAuditTest.kt:32)
+
+FAILURES!!!
+Tests run: 13,  Failures: 5
+
+
+[GATE] ROJO: E2E Kotlin rojo: no se publica.
+[GATE] 2026-12-13T07:33:37 stage=full casos=ALL wall=1181s ROJO

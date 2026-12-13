@@ -16,3 +16,6 @@
 2026-12-13T06:52:31 stage=fast casos=- wall=73s ROJO
 2026-12-13T06:53:50 stage=fast casos=- wall=21s OK
 2026-12-13T07:05:48 stage=fast casos=- wall=9s OK
+2026-12-13T07:13:47 stage=case casos=Issue35CardTest wall=16s OK
+2026-12-13T07:33:37 stage=full casos=ALL wall=1181s ROJO
+2026-12-13T07:34:58 stage=full casos=ALL wall=11s ROJO
