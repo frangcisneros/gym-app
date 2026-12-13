@@ -841,4 +841,50 @@ Cerrar la intermitencia de `Issue35WarmupTest`, medir una segunda corrida comple
 ### Estado
 - Pendiente: wall shardeado en 3 AVD con los finders nuevos; el costo por lectura subió (694-818 s contra 553,7 s) porque `anyMatch` enumera el árbol, y `awaitWarmups` copia la DB cada 200 ms (optimización obvia: intervalos más largos y una sola copia por muestra).
 - Los patrones de label (`posWarmup`/`posWorking`) volvieron a estar anclados con `^...$`: el problema era el finder, no el texto.
+---
 
+## 21. Iteración 2026-12-13 (card por filas dinámicas y release 0.3.10)
+
+### Pedido
+Francisco: "los botones han quedado todos finitos, tambien deberian ser altos para ocupar todo el espacio vacío, y ser mas faciles de pulsar" y "que esto sea dinamico, asi si agregamos mas cosas no se rompe a futuro el diseño, que dinamicamente rellene bien todo".
+
+### Diseño del reparto
+La card de la serie activa declara sus filas desde el estado (`title`, `nav`, `variants`, `values`, `extras`, `rir`, y las opcionales `comparison`, `suggestion`, `finished`, `pendingWarmups`, `total`, `history`, `tip`). La matemática vive en `app/src/main/java/com/gymapp/ui/CardRowPlan.kt` (Kotlin puro, sin Compose) y el mapeo a UI en `WorkoutScreen.kt`:
+
+- Cada fila pide un `weight`; el alto se reparte **proporcional** sobre el alto real disponible (sin alturas fijas por fila, sin suponer cuántas filas hay). Agregar o quitar una fila reacomoda todo.
+- Piso duro: 48 dp en toda fila táctil (`MIN_TOUCH_ROW_DP`), 26 dp en filas sólo de texto. Ningún intento devuelve un control por debajo de 48 dp.
+- El sobrante va a las filas que estiran (`stretch`), nunca a los gaps: el gap es fijo (10/8/6/4 dp según espacio) y `sum(altos) + gap·(n-1) = disponible`.
+- Si los mínimos no entran, se compacta por prioridad documentada: textos secundarios (1) → banners (2) → variantes (3) → navegación de series (4). Núcleo (título, PESO/REPS, extras, RIR) nunca se oculta y el texto principal no se recorta.
+- Sin scroll interno y sin `SpaceBetween` (la mutación 8 lo reintroduce y el E2E la mata).
+
+### Medición 1080x2400 / 420 dpi, fuente 1.3x, navegación por gestos
+Bandas verticales medidas por `Issue35CardTest` (densidad real de `wm density`):
+
+| Fila | Antes 0.3.9 (dp) | Después 0.3.10 (dp) | Gap previo antes | Gap previo después |
+|---|---|---|---|---|
+| 1 título | 48,4 | 55,2 | 4,6 | 6,1 |
+| 2 navegación de series | 48,4 | 53,7 | 19,0 | 8,0 |
+| 3 variantes de carga | 48,0 | 53,7 | 11,4 | 8,0 |
+| 4 texto (PESO/REPS) | 22,5 | 21,7 | 20,6 | 9,9 |
+| 5 extras (Fallo/RM/+Serie/Quitar) | 48,0 | 102,1 | 0,0 | 0,0 |
+| 6 RIR | 48,0 | 54,5 | 13,3 | 8,0 |
+| 7 (banda extra del layout viejo) | 48,0 | — | 7,6 | — |
+
+- Huecos inter-fila: 76,5 dp en total antes (máximo 20,6) contra 39,9 dp después (máximo 9,9).
+- Filas táctiles: 48 dp de piso y hasta 102,1 dp la de extras (absorbe el sobrante).
+- Sobrante dentro de la card: 3,8 dp antes, 12,2 dp después (tope 20 dp).
+- Gaps externos: arriba 19,8 dp, abajo 14,1 dp, interno 6,1 dp (topes 26/20/14).
+
+### Fila extra (reparto dinámico)
+Experimento con una fila `probe` inyectada a propósito (revertida antes de commitear, `app/**` sin cambios): 7 filas, todas las táctiles >= 48 dp (48,0-87,2 dp), huecos <= 8,0 dp, sobrante 11,8 dp. El reparto se reacomodó solo, sin tocar pesos ni constantes.
+
+### Tests
+- `CardRowPlanTest` (JVM, 7 tests): reparto exacto, N vs N+1, compactación por prioridad, piso de 48 dp en el extremo, fila sin estiramiento en su mínimo y `allocateHeightsDp` con floats no redondos.
+- `Issue35CardTest` (E2E): mantiene los tres gaps y agrega bandas por fila (piso táctil 48 dp, hueco entre bandas <= 12 dp, aire en bordes <= 14 dp, sobrante <= 20 dp) sin asumir posiciones ni cantidad de filas.
+- Mutación 8 (`SpaceBetween` + `.heightIn(max = 44.dp)`): reintroduce el layout finito y el caso queda rojo por el piso táctil.
+
+### Gate
+- `gate.ps1` estaba roto en HEAD: `$apk` y `$e2eCount` nunca se definían, así que el script corría el E2E contra la app ya instalada en el device (build viejo) y moría al final con `$total -ne $null`. Ahora define ambos, valida la existencia de los tres APK antes de tocar el device y corta si un `adb install` devuelve error.
+- Regla nueva en `docs/reglas-deterministas.md` con sus tres chequeos.
+
+### Release 0.3.10
