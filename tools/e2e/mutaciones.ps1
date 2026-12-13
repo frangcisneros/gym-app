@@ -197,7 +197,7 @@ $mutations = @(
                                             .heightIn(max = 44.dp),
 '@
         Class  = 'com.gymapp.e2e.Issue35CardTest'
-        Expect = 'Issue #35 gap interno'
+        Expect = 'Issue #35 piso tactil'
     }
 )
 
