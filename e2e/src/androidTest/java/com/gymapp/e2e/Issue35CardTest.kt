@@ -10,7 +10,8 @@ import kotlin.math.roundToInt
 
 /**
  * E2E issue #35 (card): el hueco del recuadro en la card activa.
- * Port 1:1 de tools/e2e/cases/issue_35_card.py.
+ * Port 1:1 de tools/e2e/cases/issue_35_card.py, extendido para medir
+ * el reparto del alto por filas y el piso tactil de 48 dp.
  */
 @RunWith(AndroidJUnit4::class)
 class Issue35CardTest : E2EBase() {
@@ -25,6 +26,12 @@ class Issue35CardTest : E2EBase() {
     private val maxGapInternalDp = 14.0
     private val minGapInternalDp = -6.0
     private val headerFallbackDp = 4.0
+
+    // Filas y tacto.
+    private val minTouchDp = 48.0
+    private val maxGapBetweenBandsDp = 12.0
+    private val maxEdgeAirDp = 14.0
+    private val maxLeftoverDp = 20.0
 
     // ---------- helpers (mismos pasos que el caso Python) ----------
 
@@ -48,7 +55,7 @@ class Issue35CardTest : E2EBase() {
     private fun density(): Float {
         val out = shell("wm density")
         val matches = Regex("(?:Physical|Override) density:\\s*(\\d+)").findAll(out).toList()
-        assertTrue("No se pudo leer 'wm density' (salida: '$out')", matches.isNotEmpty())
+        assertTrue("No se pudo leer 'wm density' (salida: '" + out + "')", matches.isNotEmpty())
         return matches.last().groupValues[1].toInt() / 160f
     }
 
@@ -56,10 +63,11 @@ class Issue35CardTest : E2EBase() {
     private fun assertWmSizeMatchesScreen() {
         val sizeOut = shell("wm size")
         val sizes = Regex("(?:Physical|Override) size:\\s*(\\d+)x(\\d+)").findAll(sizeOut).toList()
-        assertTrue("No se pudo leer 'wm size' (salida: '$sizeOut')", sizes.isNotEmpty())
+        assertTrue("No se pudo leer 'wm size' (salida: '" + sizeOut + "')", sizes.isNotEmpty())
         val (width, height) = sizes.last().destructured.let { (w, h) -> w.toInt() to h.toInt() }
         assertTrue(
-            "El dump de UI no coincide con 'wm size': dump=${device.displayWidth}x${device.displayHeight} wm=${width}x${height}",
+            "El dump de UI no coincide con 'wm size': dump=" + device.displayWidth + "x" + device.displayHeight +
+                " wm=" + width + "x" + height,
             width == device.displayWidth && height == device.displayHeight
         )
     }
@@ -135,6 +143,51 @@ class Issue35CardTest : E2EBase() {
         return wide.minBy { it.bounds.top }.bounds.top to "contenedor ancho debajo de la card"
     }
 
+    private fun clickable(n: Nodo): Boolean = runCatching { n.obj.isClickable }.getOrDefault(false)
+    private fun scrollable(n: Nodo): Boolean = runCatching { n.obj.isScrollable }.getOrDefault(false)
+
+    /** Nodos de contenido dentro de la card (texto, desc, clickables o scrollers). */
+    private fun contentInside(nodes: List<Nodo>, cardNode: Nodo, card: Rect): List<Nodo> =
+        nodes.filter { n ->
+            n.obj !== cardNode.obj &&
+                n.bounds != card &&
+                card.left <= n.bounds.centerX() && n.bounds.centerX() <= card.right &&
+                card.top <= n.bounds.centerY() && n.bounds.centerY() <= card.bottom &&
+                n.bounds.height() > 0 &&
+                (n.text.trim().isNotEmpty() || n.desc.trim().isNotEmpty() || clickable(n) || scrollable(n))
+        }
+
+    /** Banda vertical de fila: nodos cuyo rango vertical solapa el de la banda. */
+    private class Band(var top: Int, var bottom: Int) {
+        val nodes = mutableListOf<Nodo>()
+        fun merge(n: Nodo) {
+            nodes.add(n)
+            if (n.bounds.top < top) top = n.bounds.top
+            if (n.bounds.bottom > bottom) bottom = n.bounds.bottom
+        }
+    }
+
+    private fun groupBands(content: List<Nodo>): List<Band> {
+        val sorted = content.sortedWith(compareBy({ it.bounds.top }, { it.bounds.bottom }))
+        val bands = mutableListOf<Band>()
+        for (n in sorted) {
+            val last = bands.lastOrNull()
+            val overlaps = last != null && n.bounds.top < last!!.bottom && n.bounds.bottom > last!!.top
+            if (last != null && overlaps) last.merge(n)
+            else bands.add(Band(n.bounds.top, n.bounds.bottom).also { it.merge(n) })
+        }
+        return bands
+    }
+
+    private fun bandLabel(band: Band): String {
+        val parts = band.nodes
+            .flatMap { listOf(it.desc.trim(), it.text.trim()) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val joined = parts.joinToString(" / ")
+        return if (joined.length > 60) joined.substring(0, 57) + "..." else joined
+    }
+
     @Test
     fun flowIssue35Card() {
         settle()
@@ -169,6 +222,99 @@ class Issue35CardTest : E2EBase() {
                 ", carousel_top=" + carouselTop + " [" + carouselSrc + "])"
         )
 
+        // ---------- reparto por filas ----------
+        val content = contentInside(nodes(), cardNode, card)
+        assertTrue("La card activa no tiene nodos de contenido", content.isNotEmpty())
+        val bands = groupBands(content)
+        val cardHeightDp = (card.bottom - card.top).toDouble() / density
+
+        data class Row(val altoDp: Double, val gapPrevDp: Double, val clickable: Boolean, val desc: String)
+
+        val clickableNodes = content.filter { clickable(it) }
+        val rows = bands.mapIndexed { index, band ->
+            val alto = (band.bottom - band.top).toDouble() / density
+            val gapPrev = if (index == 0) (band.top - card.top).toDouble() / density
+            else (band.top - bands[index - 1].bottom).toDouble() / density
+            val isClick = band.nodes.any { clickable(it) } ||
+                clickableNodes.any { c ->
+                    val cy = c.bounds.centerY()
+                    band.top <= cy && cy <= band.bottom
+                }
+            Row(alto, gapPrev, isClick, bandLabel(band))
+        }
+
+        for ((i, row) in rows.withIndex()) {
+            println(
+                "[issue_35_card] fila " + (i + 1) + " alto=" + "%.1f".format(row.altoDp) +
+                    " dp gap_prev=" + "%.1f".format(row.gapPrevDp) +
+                    " dp clickable=" + (if (row.clickable) "si" else "no") +
+                    " desc=\"" + row.desc + "\""
+            )
+        }
+
+        val sumBandsDp = rows.sumOf { it.altoDp }
+        val sumGapsDp = rows.drop(1).sumOf { it.gapPrevDp } // solo huecos entre bandas
+        val sobranteDp = cardHeightDp - (sumBandsDp + sumGapsDp)
+        val minTouch = clickableNodes.minOfOrNull { it.bounds.height() / density } ?: 0.0
+
+        println(
+            "[issue_35_card] filas=" + rows.size +
+                " sobrante=" + "%.1f".format(sobranteDp) +
+                " dp min_alto_tactil=" + "%.1f".format(minTouch) + " dp"
+        )
+        // Tabla completa de bandas para evidencia.
+        for ((i, band) in bands.withIndex()) {
+            println(
+                "[issue_35_card] banda " + (i + 1) + " y=" + band.top + ".." + band.bottom +
+                    " alto=" + "%.1f".format((band.bottom - band.top) / density) +
+                    " dp nodos=" + band.nodes.size
+            )
+        }
+
+        val infractores = clickableNodes.filter { it.bounds.height() / density < minTouchDp - 0.5 }
+            .map { n ->
+                val cy = n.bounds.centerY()
+                val banda = bands.indexOfFirst { it.top <= cy && cy <= it.bottom } + 1
+                val d = n.desc.trim().ifEmpty { n.text.trim() }.ifEmpty { "(sin texto)" }
+                "desc=\"" + d + "\" alto=" + "%.1f".format(n.bounds.height() / density) + " dp banda=" + banda
+            }
+
+        val aireErrores = mutableListOf<String>()
+        for ((i, row) in rows.withIndex()) {
+            if (row.gapPrevDp > maxGapBetweenBandsDp + 0.5) {
+                aireErrores.add("fila " + (i + 1) + " gap_prev=" + "%.1f".format(row.gapPrevDp) + " dp")
+            }
+        }
+        if (rows[0].gapPrevDp > maxEdgeAirDp + 0.5) {
+            aireErrores.add("aire superior=" + "%.1f".format(rows[0].gapPrevDp) + " dp")
+        }
+        val lastBand = bands.last()
+        val aireInferiorDp = (card.bottom - lastBand.bottom).toDouble() / density
+        if (aireInferiorDp > maxEdgeAirDp + 0.5) {
+            aireErrores.add("aire inferior=" + "%.1f".format(aireInferiorDp) + " dp")
+        }
+
+        assertTrue(
+            "Issue #35 piso tactil: " + infractores.size + " control(es) clickable(s) bajo " +
+                minTouchDp.roundToInt() + " dp en la card. Infractores: " + infractores.joinToString("; "),
+            infractores.isEmpty()
+        )
+        assertTrue(
+            "Issue #35 aire entre filas: huecos fuera de tope " +
+                "(inter-fila<=" + maxGapBetweenBandsDp + " dp, bordes<=" + maxEdgeAirDp + " dp). " +
+                "Errores: " + aireErrores.joinToString("; "),
+            aireErrores.isEmpty()
+        )
+        assertTrue(
+            "Issue #35 reparto: sobrante=" + "%.1f".format(sobranteDp) +
+                " dp (alto_card=" + "%.1f".format(cardHeightDp) +
+                " dp, suma_bandas=" + "%.1f".format(sumBandsDp) +
+                " dp, suma_huecos=" + "%.1f".format(sumGapsDp) +
+                " dp). Maximo " + maxLeftoverDp + " dp.",
+            sobranteDp <= maxLeftoverDp + 0.5
+        )
+
+        // ---------- chequeos de gaps originales ----------
         assertTrue(
             "Issue #35 gap interno: %.1f dp entre el ultimo control y el borde " +
                 "inferior de la card (card %s, ultimo contenido hasta y=%d). " +
