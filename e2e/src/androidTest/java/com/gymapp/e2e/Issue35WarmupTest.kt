@@ -96,33 +96,44 @@ class Issue35WarmupTest : E2EBase() {
     private val firstPendingExercise =
         "(select exerciseId from workout_sets where isCompleted = 0 order by id limit 1)"
 
+    /** Los tres conteos en UNA copia de la DB y UNA query: antes eran 3 copias de 3 `run-as`. */
+    private data class WarmupCounts(val all: Int, val focused: Int, val focusedSets: Int)
+
+    private fun warmupCounts(): WarmupCounts = runCatching {
+        withAppDb { db ->
+            db.rawQuery(
+                "select (select count(*) from workout_sets where isWarmup = 1 and isCompleted = 0)," +
+                    " (select count(*) from workout_sets where isWarmup = 1 and isCompleted = 0" +
+                    " and exerciseId = " + firstPendingExercise + ")," +
+                    " (select count(*) from workout_sets where isCompleted = 0" +
+                    " and exerciseId = " + firstPendingExercise + ")",
+                null
+            ).use { c ->
+                if (c.moveToFirst()) WarmupCounts(c.getInt(0), c.getInt(1), c.getInt(2))
+                else WarmupCounts(-1, -1, -1)
+            }
+        }
+    }.getOrDefault(WarmupCounts(-1, -1, -1))
+
     /** Series en calentamiento pendientes de TODA la sesion (el toggle apagado las borra todas). */
-    private fun pendingWarmups(): Int =
-        dbQueryInt("select count(*) from workout_sets where isWarmup = 1 and isCompleted = 0", -1)
+    private fun pendingWarmups(): Int = warmupCounts().all
 
     /**
      * Calentamientos pendientes del ejercicio ENFOCADO. Contar los de toda la sesion hace pasar
      * el marcado aunque el toque no haya reescrito el set que muestra la card.
      */
-    private fun focusedWarmups(): Int =
-        dbQueryInt(
-            "select count(*) from workout_sets where isWarmup = 1 and isCompleted = 0 " +
-                "and exerciseId = " + firstPendingExercise, -1
-        )
+    private fun focusedWarmups(): Int = warmupCounts().focused
 
-    private fun focusedPendingSets(): Int =
-        dbQueryInt(
-            "select count(*) from workout_sets where isCompleted = 0 and exerciseId = " +
-                firstPendingExercise, -1
-        )
+    private fun focusedPendingSets(): Int = warmupCounts().focusedSets
 
     /** Espera por estado real en Room; nunca por el texto de un nodo que puede quedar cacheado. */
     private fun awaitWarmups(focused: Boolean, expected: Int, timeoutMs: Long): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (true) {
-            val got = if (focused) focusedWarmups() else pendingWarmups()
+            val counts = warmupCounts()
+            val got = if (focused) counts.focused else counts.all
             if (got == expected || System.currentTimeMillis() >= deadline) return got == expected
-            sleep(200)
+            sleep(400)
         }
     }
 
@@ -153,13 +164,14 @@ class Issue35WarmupTest : E2EBase() {
 
     /** Contexto para los fallos: labels, pills y series del ejercicio enfocado. */
     private fun warmupState(): String = runCatching {
+        val counts = warmupCounts()
         "labels=" + anyMatch("^calent\\.?|^warmup|^serie\\s|^set\\s").joinToString("|") {
             it.text.ifBlank { it.desc }.trim()
         } + " pillsOn=" + anyMatch(Sel.WARMUP_ON).size +
             " pillsOff=" + anyMatch(Sel.WARMUP_OFF).size +
-            " pendingAll=" + pendingWarmups() +
-            " pendingFocused=" + focusedWarmups() +
-            " setsFocused=" + focusedPendingSets() +
+            " pendingAll=" + counts.all +
+            " pendingFocused=" + counts.focused +
+            " setsFocused=" + counts.focusedSets +
             " visibles=" + allTexts().joinToString("; ")
     }.getOrDefault("estado ilegible")
 

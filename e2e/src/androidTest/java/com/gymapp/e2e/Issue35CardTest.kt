@@ -198,6 +198,7 @@ class Issue35CardTest : E2EBase() {
     }
 
     @Test
+    @Smoke
     fun flowIssue35Card() {
         settle()
         startSession()

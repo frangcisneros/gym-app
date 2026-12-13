@@ -15,6 +15,12 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** Hook de reset por fixture (app/src/debug/java/com/gymapp/debug/E2EStateReceiver.kt). */
+private const val E2E_RESET_ACTION = "com.gymapp.DEBUG_E2E_SET_STATE"
+private const val E2E_RESET_EXTRA = "resetDb"
+private const val E2E_RESET_MARKER = "e2e_reset.txt"
+
+
 /** Selectores ES/EN, portados 1:1 de tools/e2e/adb_e2e_verify.py (SELECTORS). */
 object Sel {
     const val LANG_ES = "espa[nñ]ol"
@@ -55,8 +61,34 @@ abstract class E2EBase {
     protected val pkg: String = "com.gymapp"
     protected val mainActivity: String = "com.gymapp/.MainActivity"
 
+    // --- cache de arbol: una enumeracion por paso (ver nodes()) ---
+    private var nodeCache: List<Nodo>? = null
+    private var nodeCacheAt = 0L
+    private var treeDumps = 0
+    private val NODE_CACHE_TTL_MS = 300L
+
+    // --- reset por fixture ---
+    private var pristine = false
+    private var lastResetAt = 0L
+
+    private fun perf(label: String, since: Long) {
+        println("[perf] " + label + ": " + (System.currentTimeMillis() - since) + " ms")
+    }
+
     @get:Rule
     val artifacts: TestWatcher = object : TestWatcher() {
+        private var startedAt = 0L
+
+        override fun starting(description: Description) {
+            startedAt = System.currentTimeMillis()
+            treeDumps = 0
+        }
+
+        /** Wall del caso y lecturas del arbol que costo: mide reset + finders sin instrumentar. */
+        override fun finished(description: Description) {
+            perf("caso " + description.methodName + " (dumps=" + treeDumps + ")", startedAt)
+        }
+
         override fun failed(e: Throwable, description: Description) {
             try {
                 // context (no targetContext): el proceso de test corre en com.gymapp.e2e y no
@@ -78,35 +110,57 @@ abstract class E2EBase {
 
     // ---------- shell ----------
     protected fun shell(cmd: String): String {
+        invalidateNodes()
+        pristine = false
         val pfd = instrumentation.uiAutomation.executeShellCommand(cmd)
         return pfd.fileDescriptor.let { fd ->
             java.io.FileInputStream(fd).bufferedReader().use { it.readText() }
         }.also { pfd.close() }
     }
 
+    /**
+     * Reset por fixture: el APK de test lleva una DB plantilla ya onboardeada (ES, catalogo
+     * sembrado, cero entrenos) y el reset la escribe con dd. Antes se navegaba el onboarding
+     * (idioma, telemetria, permiso): 9,5-14,7 s medidos por caso.
+     *
+     * `pm clear` sigue adelante a proposito: es lo unico que tira las notificaciones vivas, las
+     * alarmas pendientes y las SharedPreferences. Medido en API 36: la alarma de
+     * RestFinishedReceiver sobrevive a `am force-stop` y el aviso del caso anterior quedaria en
+     * el panel, asi que IssueRestAlarmTest pasaria con el estado de la corrida previa.
+     */
     protected fun resetApp() {
+        if (isAlreadyPristine()) return
+        val t0 = System.currentTimeMillis()
         device.wakeUp()
         // El panel de notificaciones queda abierto tras probar alarmas y tapa la app:
-        // sin cerrarlo, el reset no ve el onboarding y el caso falla a los ~20 s.
+        // sin cerrarlo, el reset no ve Home y el caso falla a los ~20 s.
         shell("cmd statusbar collapse")
         shell("wm dismiss-keyguard")
-        shell("pm clear $pkg")
+        // pm clear borra la DB: si el dd siguiente falla, la app arranca en onboarding y
+        // waitAny(HERO_TODAY) nunca matchea, asi que el reset no puede pasar a medias.
+        val cleared = shell("pm clear $pkg")
+        if (!cleared.contains("Success", ignoreCase = true)) {
+            throw AssertionError("Reset incompleto: 'pm clear $pkg' respondio '" + cleared.trim() + "'")
+        }
+        resetDbFromFixture()
         shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")
         shell("am start -W -n $mainActivity")
-        waitAppWindow()
-        waitAny(Sel.LANG_ES, 25_000)
-        tapAny(Sel.LANG_ES)
-        tapAny(Sel.ONBOARDING_CONTINUE)
-        for (i in 0 until 12) {
-            if (hasAny(Sel.HERO_TODAY)) break
-            if (tapIfAny(Sel.ACCEPT)) sleep(600)
-        }
         waitAny(Sel.HERO_TODAY, 25_000)
-        // El reset tiene que haber corrido de verdad: sin datos previos ni entrenos guardados.
-        val workouts = dbQueryInt("select count(*) from workouts", 0)
-        if (workouts != 0) {
-            throw AssertionError("Reset incompleto: la DB trae $workouts entrenos previos al test")
-        }
+        lastResetAt = System.currentTimeMillis()
+        pristine = true
+        perf("reset", t0)
+    }
+
+    /**
+     * @Before resetea y varios casos vuelven a llamar resetApp() como primer paso del flujo:
+     * si no hubo ninguna accion desde el reset, el segundo es el mismo fixture.
+     */
+    private fun isAlreadyPristine(): Boolean {
+        if (!pristine) return false
+        if (System.currentTimeMillis() - lastResetAt > 8_000) return false
+        if (!isHomeActive()) return false
+        perf("reset-skip (ya en fixture)", System.currentTimeMillis())
+        return true
     }
 
     protected fun relaunchApp() {
@@ -186,12 +240,30 @@ abstract class E2EBase {
     }
 
     // ---------- lectura ----------
-    protected fun nodes(): List<Nodo> =
-        device.findObjects(By.pkg(pkg)).mapNotNull { obj ->
+    /**
+     * Arbol de com.gymapp cacheado por paso: todas las aserciones del mismo paso leen la misma
+     * enumeracion mientras tenga menos de [NODE_CACHE_TTL_MS]. Se sigue enumerando (nunca
+     * By.text/Until: la copia cacheada del nodo devuelve 0 con el texto ya en pantalla) y toda
+     * accion invalida la cache en [invalidateNodes], asi que un paso nunca mezcla dos arboles.
+     */
+    protected fun nodes(): List<Nodo> {
+        val now = System.currentTimeMillis()
+        nodeCache?.let { if (now - nodeCacheAt <= NODE_CACHE_TTL_MS) return it }
+        val fresh = device.findObjects(By.pkg(pkg)).mapNotNull { obj ->
             runCatching {
                 Nodo(obj, obj.text ?: "", obj.contentDescription ?: "", obj.visibleBounds)
             }.getOrNull()
         }
+        nodeCache = fresh
+        nodeCacheAt = now
+        treeDumps++
+        return fresh
+    }
+
+    /** Invalida la cache de arbol: obligatorio tras cualquier accion que cambie la pantalla. */
+    protected fun invalidateNodes() {
+        nodeCache = null
+    }
 
     protected fun allTexts(): List<String> = nodes().flatMap { listOf(it.text, it.desc) }.filter { it.isNotBlank() }
 
@@ -592,19 +664,27 @@ abstract class E2EBase {
         return dx * dx + dy * dy
     }
 
-    protected fun swipeUp() = device.swipe(
-        device.displayWidth / 2, (device.displayHeight * 0.78).toInt(),
-        device.displayWidth / 2, (device.displayHeight * 0.25).toInt(), 30
-    )
+    protected fun swipeUp() {
+        invalidateNodes()
+        device.swipe(
+            device.displayWidth / 2, (device.displayHeight * 0.78).toInt(),
+            device.displayWidth / 2, (device.displayHeight * 0.25).toInt(), 30
+        )
+    }
 
     protected fun typeText(value: String) {
         // Escritura directa por accesibilidad: cero shell("input ...").
         val focused = device.wait(androidx.test.uiautomator.Until.findObject(By.focused(true)), 3_000)
             ?: throw AssertionError("No hay campo enfocado para escribir '$value'")
         focused.text = value
+        invalidateNodes()
+        pristine = false
     }
 
-    protected fun sleep(ms: Long) = Thread.sleep(ms)
+    protected fun sleep(ms: Long) {
+        invalidateNodes()
+        Thread.sleep(ms)
+    }
 
     // ---------- base de datos de la app ----------
     /** Copia databases/gymapp.db (+wal/-shm) al cache del APK de test para consultarla. */
@@ -620,43 +700,66 @@ abstract class E2EBase {
         return out
     }
 
-    protected fun dbQueryInt(sql: String, fallback: Int = 0): Int = runCatching {
+    /**
+     * Una sola copia de la DB por muestra: [copyAppDb] cuesta 3 `run-as cat` (~70 ms cada uno),
+     * asi que las queries de un mismo paso comparten copia en vez de copiar por query.
+     */
+    protected fun <T> withAppDb(block: (android.database.sqlite.SQLiteDatabase) -> T): T =
         android.database.sqlite.SQLiteDatabase
             .openDatabase(copyAppDb().path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY)
-            .use { db -> db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getInt(0) else fallback } }
+            .use(block)
+
+    protected fun dbQueryInt(sql: String, fallback: Int = 0): Int = runCatching {
+        withAppDb { db -> db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getInt(0) else fallback } }
     }.getOrDefault(fallback)
 
     protected fun dbQueryString(sql: String, fallback: String = ""): String = runCatching {
-        android.database.sqlite.SQLiteDatabase
-            .openDatabase(copyAppDb().path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY)
-            .use { db -> db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getString(0) ?: fallback else fallback } }
+        withAppDb { db -> db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getString(0) ?: fallback else fallback } }
     }.getOrDefault(fallback)
 
     protected fun dbQueryFloat(sql: String, fallback: Float = 0f): Float = runCatching {
-        android.database.sqlite.SQLiteDatabase
-            .openDatabase(copyAppDb().path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY)
-            .use { db -> db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getFloat(0) else fallback } }
+        withAppDb { db -> db.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getFloat(0) else fallback } }
     }.getOrDefault(fallback)
 
-    /** Escribe una preferencia booleana en Room con la app detenida y relanza.
-     *  Se usa para SEMBRAR estado que no es el sujeto del caso, sin navegar la UI. */
-    protected fun seedPreferenceBool(column: String, value: Boolean) {
-        shell("am force-stop $pkg")
-        val db = copyAppDb()
-        android.database.sqlite.SQLiteDatabase
-            .openDatabase(db.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)
-            .use { d -> d.execSQL("update user_preferences set $column = " + (if (value) 1 else 0)) }
-        val bytes = db.readBytes()
-        // dd escribe stdin en la DB; "cat >" con sh -c fallaba al cerrar el pipe.
-        val pfds = instrumentation.uiAutomation.executeShellCommandRw("run-as $pkg dd of=databases/gymapp.db")
-        java.io.FileOutputStream(pfds[0].fileDescriptor).use { it.write(bytes) }
-        pfds.forEach { runCatching { it.close() } }
-        shell("run-as $pkg rm -f databases/gymapp.db-wal databases/gymapp.db-shm")
-        shell("am start -W -n $mainActivity")
-        waitAppWindow()
-        if (!isHomeActive()) {
-            throw AssertionError("Tras sembrar $column=$value no se llego a Home. Visibles: " + allTexts().joinToString("; "))
+    // ---------- reset por fixture ----------
+    /**
+     * Reset de la DB por fixture: la app (hook de debug, src/debug) copia su asset
+     * e2e_fixture.db sobre databases/gymapp.db y deja un marcador con el resultado.
+     *
+     * Por que el hook y no el test: el shell de UiAutomation no interpreta comillas, pipes ni
+     * redirecciones (medido: `run-as pkg sh -c 'echo hola'` devuelve vacio y `run-as pkg echo
+     * hola` funciona), y `executeShellCommandRw` + dd tira EBADF, asi que mandar 156 KB de
+     * bytes desde la instrumentacion no era viable.
+     */
+    private fun resetDbFromFixture() {
+        val t0 = System.currentTimeMillis()
+        shell(
+            "am broadcast -a " + E2E_RESET_ACTION + " -n $pkg/com.gymapp.debug.E2EStateReceiver" +
+                " --ez " + E2E_RESET_EXTRA + " true"
+        )
+        // El marcador lo escribe la app despues del rename atomico: su presencia (con el dia de
+        // hoy) es la prueba de que el reset corrio entero, sin abrir la DB desde el test.
+        val today = java.time.LocalDate.now().toEpochDay()
+        val deadline = System.currentTimeMillis() + 6_000
+        var marker = ""
+        while (System.currentTimeMillis() < deadline) {
+            marker = shell("run-as $pkg cat files/" + E2E_RESET_MARKER).trim()
+            if (marker.isNotBlank()) break
+            sleep(50)
         }
+        if (marker.isBlank()) {
+            throw AssertionError("La app no dejo marcador de reset (" + E2E_RESET_MARKER + "): el hook no corrio")
+        }
+        if (marker.startsWith("err")) {
+            throw AssertionError("El hook de reset fallo: " + marker)
+        }
+        val parts = marker.split(" ")
+        val bytes = parts.getOrNull(1)?.toIntOrNull() ?: -1
+        val day = parts.getOrNull(2)?.toLongOrNull() ?: Long.MIN_VALUE
+        if (bytes <= 0 || day != today) {
+            throw AssertionError("Marcador de reset invalido ('" + marker + "'): esperaba bytes>0 y dia " + today)
+        }
+        perf("  reset db (hook)", t0)
     }
 
     // ---------- estados de la app ----------
