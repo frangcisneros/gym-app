@@ -270,6 +270,7 @@ private fun IdleWorkoutView(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActiveWorkoutView(
     workout: WorkoutEntity,
@@ -409,19 +410,20 @@ private fun ActiveWorkoutView(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
+            // Stats en su propia linea: el ancho sale del texto y no del sobrante de los botones.
+            Text(
+                text = "${WorkoutMath.formatDuration(elapsedSeconds)} • ${sessionVol.workingSetsCount} ${if (isEs) "series" else "sets"} • ${WorkoutMath.formatWeight(sessionVol.totalVolumeKg)} kg",
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = GymColors.Primary,
+                maxLines = 2
+            )
+            // Acciones en fila propia; FlowRow las baja de linea si el texto crece.
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${WorkoutMath.formatDuration(elapsedSeconds)} • ${sessionVol.workingSetsCount} ${if (isEs) "series" else "sets"} • ${WorkoutMath.formatWeight(sessionVol.totalVolumeKg)} kg",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = GymColors.Primary
-                    )
-                }
                 IconButton(onClick = { showWorkoutCharts = true }) {
                     Icon(Icons.Default.ShowChart, contentDescription = if (isEs) "Estadísticas" else "Stats")
                 }
@@ -431,13 +433,18 @@ private fun ActiveWorkoutView(
                 IconButton(onClick = { showNoteDialog = true }) {
                     Icon(Icons.Default.EditNote, contentDescription = if (isEs) "Nota" else "Note")
                 }
-                TextButton(onClick = { viewModel.discardWorkout() }) {
+                TextButton(
+                    onClick = { viewModel.discardWorkout() },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                ) {
                     Text(if (isEs) "Descartar" else "Discard", color = GymColors.DangerRed)
                 }
                 Button(
                     onClick = { showFinishDialog = true },
+                    modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = GymColors.CompletedGreen),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(if (isEs) "Finalizar" else "Finish", fontWeight = FontWeight.Bold)
                 }
@@ -1130,24 +1137,22 @@ private fun FocusedExerciseCard(
                             fontWeight = FontWeight.Bold
                         )
                         LazyRow(
-                            // Alto fijo: fillMaxHeight de los chips resuelve a estos 48 dp.
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
+                            // Alto por contenido: el chip crece si el nombre necesita 2 lineas.
+                            modifier = Modifier.weight(1f),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             items(supersetPartnerIds) { pid ->
                                 val selected = pid == exerciseId
                                 Surface(
                                     onClick = { if (!selected) onFocusSupersetPartner(pid) },
-                                    modifier = Modifier.fillMaxHeight(),
+                                    modifier = Modifier.heightIn(min = 48.dp),
                                     color = if (selected) GymColors.SupersetViolet else GymColors.SurfaceVariant,
                                     shape = RoundedCornerShape(6.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxHeight()
-                                            .padding(horizontal = 6.dp),
+                                            .heightIn(min = 48.dp)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
@@ -1155,8 +1160,8 @@ private fun FocusedExerciseCard(
                                             fontSize = 10.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                             color = if (selected) Color.White else GymColors.TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Clip
                                         )
                                     }
                                 }
@@ -1194,7 +1199,9 @@ private fun FocusedExerciseCard(
                     // weight = proporción del alto; priority = orden de descarte cuando falta alto.
                     val rows = mutableListOf<CardRowSpec>()
                     // Siempre tactil: el nombre abre el detalle y los icon buttons exigen 48 dp.
-                    rows += CardRowSpec("title", 1.2f, touchable = true, priority = 0) {
+                    // Peso alto a proposito: el sobrante va al nombre (necesita 3 lineas reales) y no
+                    // a la fila de valores, donde se lee como aire y rompe el tope de 12 dp del E2E #35.
+                    rows += CardRowSpec("title", 5.2f, touchable = true, priority = 0) {
                         BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1217,9 +1224,9 @@ private fun FocusedExerciseCard(
                                     style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center,
-                                    // lean siempre es compact: una linea para no crecer con el teclado.
-                                    maxLines = if (compact || lean) 1 else 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    // Nombre completo: 3 lineas si hace falta (la fila crece con el plan).
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Clip
                                 )
                                 // Con el teclado abierto sólo queda el nombre: la card no puede scrollear.
                                 if (!lean) {
@@ -2238,7 +2245,7 @@ private fun ExerciseCarousel(
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val density = LocalDensity.current
-        val cardWidth = 112.dp
+        val cardWidth = 136.dp
         val addWidth = 72.dp
         val gap = 4.dp
         val sidePadding = ((maxWidth - cardWidth) / 2).coerceAtLeast(0.dp)
@@ -2286,7 +2293,8 @@ private fun ExerciseCarousel(
                 Card(
                     modifier = Modifier
                         .width(cardWidth)
-                        .height(120.dp)
+                        // Sin alto fijo: la card crece para que el nombre entre completo.
+                        .heightIn(min = 120.dp)
                         .zIndex(if (isDragging) 1f else 0f)
                         .graphicsLayer {
                             translationX = if (isDragging) dragOffsetX else 0f
@@ -2344,7 +2352,7 @@ private fun ExerciseCarousel(
                 ) {
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
                             .padding(6.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
@@ -2384,8 +2392,8 @@ private fun ExerciseCarousel(
                             color = if (isFocused) GymColors.Primary else GymColors.TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 3,
+                            overflow = TextOverflow.Clip
                         )
                         if (isCurrent && !isCompleted) {
                             Text(
@@ -2409,14 +2417,16 @@ private fun ExerciseCarousel(
             Card(
                 modifier = Modifier
                     .width(addWidth)
-                    .height(120.dp)
+                    .heightIn(min = 120.dp)
                     .clickable { onAddExercise() },
                 colors = CardDefaults.cardColors(containerColor = GymColors.Surface),
                 border = BorderStroke(1.dp, GymColors.Primary),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Column(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 40.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
