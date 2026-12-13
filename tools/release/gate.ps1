@@ -5,6 +5,8 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location (Resolve-Path "$PSScriptRoot\..\..")
 
+$e2eCount = 11
+
 # 1) Unitarios + APK debug que instala el harness E2E.
 .\gradlew.bat :app:testProdDebugUnitTest :app:assembleProdDebug :e2e:assembleDebug :e2e:assembleDebugAndroidTest
 if ($LASTEXITCODE -ne 0) { throw "Fallaron los unitarios o el build debug: el gate no pasa." }
@@ -15,7 +17,13 @@ if ($SkipE2E) {
     exit 0
 }
 
-# 2) Tiene que haber al menos un device ADB. Nunca se salta en silencio.
+# 2) APKs del harness: sin todos no se corre nada. Falla cerrado.
+$apk = "app/build/outputs/apk/prod/debug/app-prod-debug.apk"
+$e2eApp = "e2e/build/outputs/apk/debug/e2e-debug.apk"
+$e2eTest = "e2e/build/outputs/apk/androidTest/debug/e2e-debug-androidTest.apk"
+foreach ($p in @($apk, $e2eApp, $e2eTest)) { if (-not (Test-Path $p)) { throw "Falta $p`: no se publica sin suite E2E Kotlin." } }
+
+# 3) Tiene que haber al menos un device ADB. Nunca se salta en silencio.
 $devicesOut = $null
 try {
     $devicesOut = & $AdbPath devices 2>&1
@@ -46,9 +54,13 @@ foreach ($serial in $deviceSerials) {
     if (-not $pmReady) { throw "El package manager de $serial no responde: no se publica sin E2E." }
 }
 
-$e2eApp = "e2e/build/outputs/apk/debug/e2e-debug.apk"
-$e2eTest = "e2e/build/outputs/apk/androidTest/debug/e2e-debug-androidTest.apk"
-foreach ($p in @($e2eApp, $e2eTest)) { if (-not (Test-Path $p)) { throw "Falta $p`: no se publica sin suite E2E Kotlin." } }
+function Install-Apk {
+    param([string]$Serial, [string]$Path)
+    & $AdbPath -s $Serial install -r -t $Path | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "Fallo adb install en $Serial del paquete $Path (exit $LASTEXITCODE): no se publica sin E2E."
+    }
+}
 
 # Sharding nativo del runner: 11 tests repartidos por -e numShards/-e shardIndex.
 $shardCount = [Math]::Min(3, $deviceSerials.Count)
@@ -56,9 +68,9 @@ $shardCount = [Math]::Min(3, $deviceSerials.Count)
 function Start-E2EKotlin {
     param([string]$Serial, [int]$ShardIndex, [int]$Shards)
     $outLog = Join-Path $env:TEMP "gym_gate_kotlin_$ShardIndex.log"
-    & $AdbPath -s $Serial install -r -t $e2eApp | Out-Null
-    & $AdbPath -s $Serial install -r -t $e2eTest | Out-Null
-    & $AdbPath -s $Serial install -r -t $apk | Out-Null
+    Install-Apk -Serial $Serial -Path $e2eApp
+    Install-Apk -Serial $Serial -Path $e2eTest
+    Install-Apk -Serial $Serial -Path $apk
     $proc = Start-Process -FilePath $AdbPath -ArgumentList @("-s", $Serial, "shell", "am", "instrument", "-w", "-e", "numShards", "$Shards", "-e", "shardIndex", "$ShardIndex", "com.gymapp.e2e.test/androidx.test.runner.AndroidJUnitRunner") -RedirectStandardOutput $outLog -PassThru -NoNewWindow
     [pscustomobject]@{ Proc = $proc; Out = $outLog; Serial = $Serial; Shard = $ShardIndex }
 }
@@ -85,8 +97,6 @@ foreach ($run in $runs) {
     }
 }
 if ($failed) { throw "E2E Kotlin rojo: no se publica." }
-if ($total -ne 11) { throw "E2E Kotlin corrio $total de 11 casos entre los shards: no se publica." }
-
 if ($total -ne $e2eCount) { throw "E2E Kotlin corrio $total de $e2eCount casos: no se publica." }
 
 Write-Host "[GATE] OK unit + build + E2E"

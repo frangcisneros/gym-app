@@ -1,7 +1,7 @@
 # Pruebas de mutacion de la suite E2E Kotlin: reintroduce cada bug conocido, corre el caso
 # que lo cubre y exige ROJO por el motivo esperado. Restaura el codigo con git checkout.
 #
-# Uso:  .\tools\e2e\mutaciones.ps1            (las 7)
+# Uso:  .\tools\e2e\mutaciones.ps1            (las 8)
 #       .\tools\e2e\mutaciones.ps1 -Only 2,3  (solo esas)
 #       .\tools\e2e\mutaciones.ps1 -DryRun   (solo valida que cada bloque exista una vez)
 #
@@ -66,22 +66,22 @@ $mutations = @(
         Id = 1; Name = 'aire externo de la card'
         File = 'app/src/main/java/com/gymapp/ui/WorkoutScreen.kt'
         Old  = @'
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
+                                key(slot.key) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(slot.heightDp.dp),
 '@
         New  = @'
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(vertical = 40.dp)
-                ) {
+                                key(slot.key) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(slot.heightDp.dp)
+                                            .padding(vertical = 40.dp),
 '@
         Class  = 'com.gymapp.e2e.Issue35CardTest'
-        Expect = 'Issue #35 gap'
+        Expect = 'Issue #35 gap interno'
     },
     @{
         Id = 2; Name = 'prefill solido del plan'
@@ -168,6 +168,36 @@ $mutations = @(
 '@
         Class  = 'com.gymapp.e2e.IssueHome19Test'
         Expect = 'no debe ver deficit/sesiones faltantes'
+    },
+    @{
+        Id = 8; Name = 'SpaceBetween con filas finitas'
+        File = 'app/src/main/java/com/gymapp/ui/WorkoutScreen.kt'
+        Old  = @'
+                            verticalArrangement = Arrangement.spacedBy(plan.gapDp.dp)
+                        ) {
+                            plan.slots.forEach { slot ->
+                                // La key preserva el estado/foco de cada fila cuando el plan
+                                // agrega o quita filas (p. ej. al abrir el teclado).
+                                key(slot.key) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(slot.heightDp.dp),
+'@
+        New  = @'
+                            verticalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            plan.slots.forEach { slot ->
+                                // La key preserva el estado/foco de cada fila cuando el plan
+                                // agrega o quita filas (p. ej. al abrir el teclado).
+                                key(slot.key) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 44.dp),
+'@
+        Class  = 'com.gymapp.e2e.Issue35CardTest'
+        Expect = 'Issue #35 gap interno'
     }
 )
 
@@ -231,9 +261,9 @@ $report = Join-Path $repo 'e2e\build\mutaciones.md'
 New-Item -ItemType Directory -Force -Path (Split-Path $report) | Out-Null
 $md = @('# Mutaciones de la suite E2E Kotlin', '', ('Corrida: ' + (Get-Date -Format 'yyyy-MM-dd HH:mm') + ' - dispositivo ' + (& adb get-serialno)), '', '| # | Mutacion | Caso | Resultado | Segundos |', '|---|---|---|---|---|')
 foreach ($r in $rows) { $md += ('| ' + $r.Id + ' | ' + $r.Mutacion + ' | ' + $r.Caso + ' | ' + $r.Resultado + ' | ' + $r.Segundos + ' |') }
+$failed = @($rows | Where-Object { $_.Resultado -ne 'ROJO por el motivo esperado' })
 $md += ''
 $md += ('Total: ' + ($rows.Count - $failed.Count) + '/' + $rows.Count + ' en rojo por el motivo esperado.')
 Set-Content -Path $report -Value $md -Encoding UTF8
-$failed = @($rows | Where-Object { $_.Resultado -ne 'ROJO por el motivo esperado' })
 Write-Host ("[MUT] {0}/{1} en rojo por el motivo esperado" -f ($rows.Count - $failed.Count), $rows.Count)
 if ($failed.Count -gt 0) { exit 1 }
