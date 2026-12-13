@@ -1,7 +1,7 @@
 # Pruebas de mutacion de la suite E2E Kotlin: reintroduce cada bug conocido, corre el caso
 # que lo cubre y exige ROJO por el motivo esperado. Restaura el codigo con git checkout.
 #
-# Uso:  .\tools\e2e\mutaciones.ps1            (las 8)
+# Uso:  .\tools\e2e\mutaciones.ps1            (las 13)
 #       .\tools\e2e\mutaciones.ps1 -Only 2,3  (solo esas)
 #       .\tools\e2e\mutaciones.ps1 -DryRun   (solo valida que cada bloque exista una vez)
 #
@@ -193,6 +193,130 @@ $mutations = @(
 '@
         Class  = 'com.gymapp.e2e.Issue35CardTest'
         Expect = 'Issue #35 aire entre filas|Issue #35 piso tactil'
+    },
+    @{
+        Id = 9; Name = 'stats comprimidos a ancho fijo'
+        File = 'app/src/main/java/com/gymapp/ui/WorkoutScreen.kt'
+        Old  = @'
+            // Stats a todo el ancho: a 1.5x entra en una linea y no empuja la card.
+            Text(
+                text = "${WorkoutMath.formatDuration(elapsedSeconds)} • ${sessionVol.workingSetsCount} ${if (isEs) "series" else "sets"} • ${WorkoutMath.formatWeight(sessionVol.totalVolumeKg)} kg",
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = GymColors.Primary,
+                maxLines = 2
+            )
+'@
+        New  = @'
+            // Stats comprimidos: 40 dp de ancho reproducen el wrap por caracter.
+            Text(
+                text = "${WorkoutMath.formatDuration(elapsedSeconds)} • ${sessionVol.workingSetsCount} ${if (isEs) "series" else "sets"} • ${WorkoutMath.formatWeight(sessionVol.totalVolumeKg)} kg",
+                modifier = Modifier.width(40.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = GymColors.Primary
+            )
+'@
+        Class  = 'com.gymapp.e2e.Issue35CardTest'
+        Expect = 'apilado:|desbordado:'
+    },
+    @{
+        Id = 10; Name = 'texto truncado en Ajustes'
+        File = 'app/src/main/java/com/gymapp/ui/GoalsAndSettingsScreens.kt'
+        Old  = @'
+            Text(text = title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+'@
+        New  = @'
+            Text(
+                text = title,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+'@
+        Class  = 'com.gymapp.e2e.LayoutAuditTest'
+        Expect = 'ellipsis:'
+    },
+    @{
+        Id = 11; Name = 'nombre del carrusel a una linea con ellipsis'
+        File = 'app/src/main/java/com/gymapp/ui/WorkoutScreen.kt'
+        Old  = @'
+                        Text(
+                            text = exercise?.displayName(lang) ?: "#$exerciseId",
+                            color = if (isFocused) GymColors.Primary else GymColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 3,
+                            overflow = TextOverflow.Clip
+                        )
+'@
+        New  = @'
+                        Text(
+                            text = exercise?.displayName(lang) ?: "#$exerciseId",
+                            color = if (isFocused) GymColors.Primary else GymColors.TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+'@
+        Class  = 'com.gymapp.e2e.LayoutAuditTest'
+        Expect = 'El ejercicio del peor nombre no esta en el carrusel'
+    },
+    @{
+        Id = 12; Name = 'spacer de 120 dp en el header'
+        File = 'app/src/main/java/com/gymapp/ui/WorkoutScreen.kt'
+        Old  = @'
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // Stats a todo el ancho: a 1.5x entra en una linea y no empuja la card.
+'@
+        New  = @'
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Spacer(Modifier.height(120.dp))
+            // Stats a todo el ancho: a 1.5x entra en una linea y no empuja la card.
+'@
+        Class  = 'com.gymapp.e2e.Issue35CardTest'
+        Expect = '\[deadspace\]'
+    },
+    @{
+        Id = 13; Name = 'header de una sola fila'
+        File = 'app/src/main/java/com/gymapp/ui/WorkoutScreen.kt'
+        Old  = @'
+            // Stats a todo el ancho: a 1.5x entra en una linea y no empuja la card.
+            Text(
+                text = "${WorkoutMath.formatDuration(elapsedSeconds)} • ${sessionVol.workingSetsCount} ${if (isEs) "series" else "sets"} • ${WorkoutMath.formatWeight(sessionVol.totalVolumeKg)} kg",
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = GymColors.Primary,
+                maxLines = 2
+            )
+            // Iconos + Descartar + Finalizar en una fila: los botones se reparten el sobrante.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+'@
+        New  = @'
+            // Header en una sola fila: stats, iconos y botones comparten el ancho.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${WorkoutMath.formatDuration(elapsedSeconds)} • ${sessionVol.workingSetsCount} ${if (isEs) "series" else "sets"} • ${WorkoutMath.formatWeight(sessionVol.totalVolumeKg)} kg",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = GymColors.Primary,
+                    maxLines = 2
+                )
+'@
+        Class  = 'com.gymapp.e2e.LayoutAuditTest'
+        Expect = 'Finalizar toca el borde|apilado:'
     }
 )
 
