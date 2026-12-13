@@ -66,22 +66,17 @@ $mutations = @(
         Id = 1; Name = 'aire externo de la card'
         File = 'app/src/main/java/com/gymapp/ui/WorkoutScreen.kt'
         Old  = @'
-                                key(slot.key) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(slot.heightDp.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    editing = keyboardOpen,
 '@
         New  = @'
-                                key(slot.key) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(slot.heightDp.dp)
-                                            .padding(vertical = 40.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(vertical = 40.dp),
+                    editing = keyboardOpen,
 '@
         Class  = 'com.gymapp.e2e.Issue35CardTest'
-        Expect = 'Issue #35 gap interno'
+        Expect = 'Issue #35 gap'
     },
     @{
         Id = 2; Name = 'prefill solido del plan'
@@ -197,7 +192,7 @@ $mutations = @(
                                             .heightIn(max = 44.dp),
 '@
         Class  = 'com.gymapp.e2e.Issue35CardTest'
-        Expect = 'Issue #35 piso tactil'
+        Expect = 'Issue #35 aire entre filas|Issue #35 piso tactil'
     }
 )
 
