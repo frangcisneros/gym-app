@@ -1831,7 +1831,14 @@ private fun BigNumberPill(
                 maxLines = 1
             )
             Box(
-                modifier = Modifier.fillMaxWidth(),
+                // El fantasma se lee por accesibilidad (y los casos E2E pueden verlo): el texto
+                // dibujado queda tapado por el campo editable. El desc va en este contenedor y no
+                // en el campo: el nodo del campo enfocado llega tarde al árbol de accesibilidad.
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics {
+                        if (value.isEmpty() && hint != null) contentDescription = hint
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 if (value.isEmpty()) {
@@ -1864,11 +1871,6 @@ private fun BigNumberPill(
                     modifier = Modifier
                         .fillMaxWidth()
                         .bringIntoViewRequester(requester)
-                        // El fantasma se lee por accesibilidad (y los casos E2E pueden verlo):
-                        // el texto dibujado queda tapado por el campo editable en el árbol de UI.
-                        .semantics {
-                            if (value.isEmpty() && hint != null) contentDescription = hint
-                        }
                         .onFocusChanged { focusState ->
                             onEditingChanged(focusState.isFocused)
                             if (focusState.isFocused) {

@@ -992,32 +992,34 @@ private fun SettingsSwitchRow(
     onForget: (() -> Unit)? = null,
     forgetLabel: String = "Olvidar"
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, fontWeight = FontWeight.SemiBold)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // El switch queda a la altura del título (no centrado en título+subtítulo):
+        // la fila se lee de un vistazo y el control acompaña a su etiqueta.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
+        }
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (learnedSubtitle != null) {
             Text(
-                text = subtitle,
+                text = learnedSubtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.primary
             )
-            if (learnedSubtitle != null) {
-                Text(
-                    text = learnedSubtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            if (onForget != null) {
-                TextButton(onClick = onForget) {
-                    Text(forgetLabel)
-                }
+        }
+        if (onForget != null) {
+            TextButton(onClick = onForget) {
+                Text(forgetLabel)
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
