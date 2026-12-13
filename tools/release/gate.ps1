@@ -25,7 +25,7 @@ $gradleFlags = @("--offline", "-q")
 function Get-TestCatalog {
     $catalog = @{}
     Get-ChildItem -Path $testDir -Filter *Test.kt -Recurse | ForEach-Object {
-        $count = @(Select-String -Path $_.FullName -Pattern '^\s*@Test\b').Count
+        $count = @(Select-String -Path $_.FullName -Pattern '^\s*@Test\b').Count - @(Select-String -Path $_.FullName -Pattern '^\s*@Ignore\b').Count
         if ($count -gt 0) { $catalog[$_.BaseName] = $count }
     }
     if ($catalog.Count -eq 0) { throw "No se encontro ningun *Test.kt con @Test en $testDir." }

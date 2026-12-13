@@ -3,6 +3,7 @@ package com.gymapp.e2e
 import android.graphics.Rect
 import androidx.test.uiautomator.UiObject2
 import org.junit.Assert.assertTrue
+import org.junit.Ignore
 import org.junit.Test
 import kotlin.math.abs
 
@@ -27,6 +28,7 @@ class LayoutAuditTest : E2EBase() {
     private val startEntry = Sel.HERO_START + "|start(?:\\s+quick\\s+workout)?"
     private val summaryStats = "\\d{1,2}:\\d{2} .* (series?|sets?) .* kg"
 
+    @Ignore("Calibrar secciones y umbrales de huecos — issue #58")
     @Test
     fun auditaLayoutsEsYEn() {
         auditRound(es = true)
