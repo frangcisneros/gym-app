@@ -1,7 +1,17 @@
 package com.gymapp.ui
 
-/** Fila declarada de la card: el alto no se fija aca, se reparte por [weight]. */
-internal class RowDemand(val key: String, val weight: Float, val touchable: Boolean, val priority: Int)
+/**
+ * Fila declarada de la card: el alto no se fija aca, se reparte por [weight].
+ * [stretch] = el contenido ocupa todo el alto asignado; si es false (fila solo de texto),
+ * no recibe sobrante y se queda en su minimo.
+ */
+internal class RowDemand(
+    val key: String,
+    val weight: Float,
+    val touchable: Boolean,
+    val priority: Int,
+    val stretch: Boolean = true
+)
 
 /** Fila ya repartida, en unidades de densidad. */
 internal class RowSlot(val key: String, val weight: Float, val heightDp: Float)
@@ -36,6 +46,33 @@ internal fun allocateHeightsDp(weights: List<Float>, mins: List<Float>, spaceDp:
     val out = mins.mapIndexed { index, min -> min + extras[index] }.toMutableList()
     // Ajuste de redondeo: la suma queda exacta.
     out[out.lastIndex] = out.last() + (space - out.sum())
+    return out
+}
+
+/**
+ * Reparte el sobrante solo entre las filas que estiran, en proporcion a sus pesos.
+ * Las filas que no estiran conservan su minimo. La suma sigue siendo [spaceDp].
+ */
+private fun allocateStretchHeightsDp(
+    kept: List<RowDemand>,
+    weights: List<Float>,
+    mins: List<Float>,
+    spaceDp: Float
+): List<Float> {
+    val out = mins.toMutableList()
+    val leftover = spaceDp - mins.sum()
+    if (leftover <= 0f) return out
+    val pool = kept.indices.filter { kept[it].stretch }
+    if (pool.isEmpty()) return allocateHeightsDp(weights, mins, spaceDp)
+    val sumWeights = pool.sumOf { weights[it].toDouble() }.toFloat()
+    if (sumWeights > 0f) {
+        for (index in pool) out[index] += leftover * weights[index] / sumWeights
+    } else {
+        val each = leftover / pool.size
+        for (index in pool) out[index] += each
+    }
+    // Ajuste de redondeo: la suma queda exacta.
+    out[pool.last()] = out[pool.last()] + (spaceDp - out.sum())
     return out
 }
 
@@ -84,10 +121,11 @@ internal fun planCardRows(demands: List<RowDemand>, availableDp: Float, baseGapD
         }
         val space = spaceFor(kept.size, gap)
         val mins = kept.map(::minOfRow)
-        val heights = if (mins.sum() <= space + 0.01f) {
-            allocateHeightsDp(weights, mins, space)
-        } else {
-            mins
+        val heights = when {
+            mins.sum() > space + 0.01f -> mins
+            // Solo las filas que estiran reciben sobrante; las de texto se quedan en su minimo.
+            kept.all { it.stretch } -> allocateHeightsDp(weights, mins, space)
+            else -> allocateStretchHeightsDp(kept, weights, mins, space)
         }
         return RowPlan(
             slots = kept.mapIndexed { index, demand ->

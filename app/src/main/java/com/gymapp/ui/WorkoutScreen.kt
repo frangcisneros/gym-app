@@ -1184,8 +1184,11 @@ private fun FocusedExerciseCard(
                                 .fillMaxHeight()
                         ) {
                             val thumbSize = minOf(maxHeight, if (compact) 44.dp else 58.dp)
+                            // El contenido llena el alto asignado: el sobrante estira, no deja aire.
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -1203,7 +1206,10 @@ private fun FocusedExerciseCard(
                                 // Con el teclado abierto sólo queda el nombre: la card no puede scrollear.
                                 if (!lean) {
                                     if (restRemaining <= 0) {
-                                        IconButton(onClick = onStartRest) {
+                                        IconButton(
+                                            onClick = onStartRest,
+                                            modifier = Modifier.fillMaxHeight()
+                                        ) {
                                             Icon(
                                                 Icons.Default.Timer,
                                                 contentDescription = if (isEs) "Iniciar descanso" else "Start rest",
@@ -1212,7 +1218,10 @@ private fun FocusedExerciseCard(
                                             )
                                         }
                                     }
-                                    IconButton(onClick = onOpenAlternative) {
+                                    IconButton(
+                                        onClick = onOpenAlternative,
+                                        modifier = Modifier.fillMaxHeight()
+                                    ) {
                                         Icon(
                                             Icons.Default.SwapHoriz,
                                             contentDescription = if (isEs) "Alternativa" else "Alternative",
@@ -1220,7 +1229,10 @@ private fun FocusedExerciseCard(
                                             modifier = Modifier.size(iconSize)
                                         )
                                     }
-                                    IconButton(onClick = onOpenPlateCalc) {
+                                    IconButton(
+                                        onClick = onOpenPlateCalc,
+                                        modifier = Modifier.fillMaxHeight()
+                                    ) {
                                         Icon(
                                             Icons.Default.Calculate,
                                             contentDescription = "Discos",
@@ -1531,7 +1543,7 @@ private fun FocusedExerciseCard(
                         activeVariant != LoadVariant.BARBELL_WITH_BAR &&
                         activeVariant != LoadVariant.MACHINE_TOTAL
                     ) {
-                        rows += CardRowSpec("total", 0.35f, touchable = false, priority = 1) {
+                        rows += CardRowSpec("total", 0.35f, touchable = false, priority = 1, stretch = false) {
                             Text(
                                 text = (if (isEs) "Total efectivo: " else "Effective total: ") + "${WorkoutMath.formatWeight(currentSet.weightKg)} kg",
                                 color = GymColors.TextSecondary,
@@ -1543,7 +1555,7 @@ private fun FocusedExerciseCard(
                     }
 
                     if (!compact) {
-                        rows += CardRowSpec("history", 0.4f, touchable = false, priority = 1) {
+                        rows += CardRowSpec("history", 0.4f, touchable = false, priority = 1, stretch = false) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -1572,7 +1584,7 @@ private fun FocusedExerciseCard(
                         if (!compact && recommendSmallMuscleDrop && isSmallIso && currentSet.isCompleted &&
                             currentSet.reps in 1..9 && (currentSet.rir == null || currentSet.rir <= 2)
                         ) {
-                            rows += CardRowSpec("tip", 0.7f, touchable = false, priority = 1) {
+                            rows += CardRowSpec("tip", 0.7f, touchable = false, priority = 1, stretch = false) {
                                 Text(
                                     text = if (isEs) {
                                         "Tip científico: <10 reps en músculo chico — probá bajar el peso para trabajar 10–20 reps"
@@ -1664,7 +1676,7 @@ private fun FocusedExerciseCard(
                         }
                         // La matematica del reparto vive en CardRowPlan.kt (Kotlin puro).
                         val plan = planCardRows(
-                            demands = rows.map { RowDemand(it.key, it.weight, it.touchable, it.priority) },
+                            demands = rows.map { RowDemand(it.key, it.weight, it.touchable, it.priority, it.stretch) },
                             availableDp = available.value,
                             baseGapDp = baseGap.value
                         )
@@ -1728,6 +1740,7 @@ private class CardRowSpec(
     val weight: Float,
     val touchable: Boolean,
     val priority: Int,
+    val stretch: Boolean = true,
     val content: @Composable () -> Unit
 )
 
