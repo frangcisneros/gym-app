@@ -250,4 +250,22 @@ object WorkoutMath {
             String.format(Locale.US, "%.2f", kg).trimEnd('0').trimEnd('.')
         }
     }
+
+    /** Guía independiente para PESO o REPS (issue #75): nunca mezcla peso×reps en el mismo campo. */
+    fun previousFieldHint(value: String?, isEs: Boolean): String? {
+        val clean = value?.trim()?.takeIf { it.isNotEmpty() && it != "-" } ?: return null
+        return if (isEs) "ant. $clean" else "last $clean"
+    }
+
+    /** Próximo índice tras "Completar y agregar serie" (issue #73): prioriza series pendientes sin saltearlas. */
+    fun nextSetIndexAfterCompleteAndAdd(currentIndex: Int, setsBeforeAdd: List<WorkoutSetEntity>): Int {
+        val safeCurrent = currentIndex.coerceAtLeast(0)
+        val nextUncompleted = (safeCurrent + 1 until setsBeforeAdd.size)
+            .firstOrNull { !setsBeforeAdd[it].isCompleted }
+        return nextUncompleted ?: setsBeforeAdd.size
+    }
+
+    /** Siguiente número de serie monotónico aunque se hayan borrado series previas (issue #73). */
+    fun nextSetNumber(existingSets: List<WorkoutSetEntity>): Int =
+        (existingSets.maxOfOrNull { it.setNumber } ?: 0) + 1
 }

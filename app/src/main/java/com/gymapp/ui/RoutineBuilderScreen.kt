@@ -62,6 +62,7 @@ import com.gymapp.BuildConfig
 import com.gymapp.data.AppLanguage
 import com.gymapp.data.ExerciseEntity
 import com.gymapp.data.MovementSlot
+import com.gymapp.data.FeedbackOutcome
 import com.gymapp.data.MuscleGroup
 import com.gymapp.data.sendCustomExerciseIdea
 import com.gymapp.domain.CoverageAlertType
@@ -546,15 +547,22 @@ fun RoutineBuilderScreen(
                 }
                 showCreateExerciseDialog = false
             },
-            onRequestIdea = if (BuildConfig.FEEDBACK_KEY.isNotBlank()) {
+            onRequestIdea = if (BuildConfig.FEEDBACK_ENDPOINT.isNotBlank()) {
                 { name, muscle, equipment ->
                     scope.launch {
-                        val sent = sendCustomExerciseIdea(name, muscle, equipment, context)
-                        val text = when {
-                            sent && isEs -> "Idea enviada. ¡Gracias!"
-                            sent -> "Idea sent. Thanks!"
-                            isEs -> "No se pudo enviar la idea."
-                            else -> "Could not send the idea."
+                        val outcome = sendCustomExerciseIdea(name, muscle, equipment, context)
+                        val text = when (outcome) {
+                            is FeedbackOutcome.Sent -> if (isEs) "Idea enviada. ¡Gracias!" else "Idea sent. Thanks!"
+                            is FeedbackOutcome.QueuedOffline -> if (isEs) {
+                                "Sin conexión: idea guardada para enviar luego."
+                            } else {
+                                "Offline: idea saved to retry later."
+                            }
+                            is FeedbackOutcome.Error -> if (isEs) {
+                                "No se pudo enviar la idea."
+                            } else {
+                                "Could not send the idea."
+                            }
                         }
                         android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
                     }

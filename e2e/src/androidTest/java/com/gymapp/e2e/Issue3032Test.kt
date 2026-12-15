@@ -75,15 +75,16 @@ class Issue3032Test : E2EBase() {
         // Puede quedar debajo del fold o tardar en recomponerse tras el descanso.
         // Estado real: el banner tiene que estar presente y verse igual en dos lecturas
         // seguidas (recomposicion terminada). Si no esta a la vista, se scrollea el contenido.
+        waitAny(Sel.COMPLETE_SET, 10_000)
         var prevBanner: String? = null
         var stable = 0
         val bannerDeadline = System.currentTimeMillis() + 20_000
         while (System.currentTimeMillis() < bannerDeadline && stable < 2) {
+            runCatching { device.waitForIdle(500) }
             val hit = anyMatch(BANNER_SELECTOR).firstOrNull()
             val key = hit?.let { it.bounds.toString() + it.text }
             if (key != null && key == prevBanner) stable++ else stable = 0
             prevBanner = key
-            if (hit == null) swipeUp()
             sleep(250)
         }
         if (stable < 2) {
@@ -172,8 +173,10 @@ class Issue3032Test : E2EBase() {
         val deadline = System.currentTimeMillis() + 30_000
         while (System.currentTimeMillis() < deadline) {
             val summaryOpen = anyMatch(SUMMARY_TITLE).isNotEmpty()
+            val migrationOpen = anyMatch(MIGRATION).isNotEmpty()
+            val updateOpen = anyMatch(UPDATE_ROUTINE).isNotEmpty()
             val entrenoIdle = anyMatch(ENTRENO_IDLE).isNotEmpty()
-            if ((anyMatch(Sel.HERO_TODAY).isNotEmpty() || entrenoIdle) && !summaryOpen) return
+            if ((anyMatch(Sel.HERO_TODAY).isNotEmpty() || entrenoIdle) && !summaryOpen && !migrationOpen && !updateOpen) return
             if (anyMatch(MIGRATION).isNotEmpty()) {
                 val apply = anyMatch(APPLY)
                 if (apply.isNotEmpty()) {
@@ -215,33 +218,55 @@ class Issue3032Test : E2EBase() {
         // Home puede quedar scrolleado al fondo (historial): volver arriba antes de buscar.
         repeat(6) { swipeContentUp() }
         val escaped = Regex.escape(title)
-        scrollToFind(escaped, 8)
-        var lastErr: String? = null
+        val exact = "^$escaped$"
+        val btnPat = "^iniciar\\s+rutina\\s+$escaped$|^start\\s+routine\\s+$escaped$"
+        val safeBottom = device.displayHeight - 160
         var started = false
-        for (attempt in 0 until 5) {
-            val titles = anyMatch(escaped)
-            if (titles.isNotEmpty()) {
-                val titleNode = titles.maxBy { it.bounds.centerY() }
-                val buttons = anyMatch(START_ROUTINE).filter { n ->
-                    val dy = n.bounds.centerY() - titleNode.bounds.centerY()
-                    dy > 0 && dy < 700
-                }
-                if (buttons.isNotEmpty()) {
-                    tap(buttons.minBy { it.bounds.centerY() })
+        for (attempt in 0 until 8) {
+            runCatching { device.waitForIdle(1_000) }
+            val byDesc = anyMatch(btnPat).firstOrNull { it.bounds.bottom <= safeBottom && it.bounds.height() >= 40 }
+            if (byDesc != null) {
+                device.click(byDesc.bounds.centerX(), byDesc.bounds.centerY())
+                sleep(300)
+                started = true
+                break
+            }
+            val titleNode = anyMatch(exact).maxByOrNull { it.bounds.centerY() }
+            if (titleNode != null) {
+                val byText = anyMatch(START_ROUTINE).filter { n ->
+                    n.bounds.bottom <= safeBottom &&
+                        (n.bounds.centerY() - titleNode.bounds.centerY()) in 40..420
+                }.minByOrNull { it.bounds.centerY() }
+                if (byText != null) {
+                    device.click(byText.bounds.centerX(), byText.bounds.centerY())
+                    sleep(300)
                     started = true
                     break
                 }
-                lastErr = "La rutina $title no muestra 'Iniciar Rutina' con el titulo visible"
-            } else {
-                lastErr = "No se encontro la rutina $title en Home"
+                val clickableBtn = nodes().filter { n ->
+                    n.obj.isClickable &&
+                        n.bounds.bottom <= safeBottom &&
+                        n.bounds.top in (titleNode.bounds.bottom + 20)..(titleNode.bounds.bottom + 240) &&
+                        n.bounds.left < device.displayWidth / 2 &&
+                        n.bounds.width() > device.displayWidth / 3
+                }.minByOrNull { it.bounds.top }
+                if (clickableBtn != null) {
+                    device.click(clickableBtn.bounds.centerX(), clickableBtn.bounds.centerY())
+                    sleep(300)
+                    started = true
+                    break
+                }
             }
-            // El boton puede quedar debajo del fold: bajar un poco mas.
             swipeContentDown()
             sleep(300)
         }
-        if (!started) throw AssertionError(lastErr ?: "No se pudo arrancar la rutina nombrada")
-        if (anyMatch(SKIP).isNotEmpty()) tapIfAny(SKIP, 3_000)
-        waitAny(Sel.COMPLETE_SET, 15_000)
+        if (!started) {
+            throw AssertionError(
+                "No se pudo arrancar la rutina '$title'. Visibles: " +
+                    nodes().joinToString(" | ") { "${it.text}/${it.desc}@${it.bounds.top}" }
+            )
+        }
+        awaitWorkoutCard(15_000)
     }
 
     /** Inputs de la card del ancla. Compose aplana: tomar los 2 editables mas cercanos por cy. */
@@ -268,7 +293,10 @@ class Issue3032Test : E2EBase() {
                 sleep(300)
             }
         }
-        throw AssertionError("No se encontro el nodo /$pattern/ tras $maxSwipes swipes")
+        throw AssertionError(
+            "No se encontro el nodo /$pattern/ tras $maxSwipes swipes. Visibles: " +
+                nodes().joinToString(" | ") { "${it.text}/${it.desc}@${it.bounds.top}" }
+        )
     }
 
     private fun tapText(

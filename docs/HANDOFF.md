@@ -1,8 +1,18 @@
-# HANDOFF — estado al 2026-12-13 07:15
+# HANDOFF — estado al 2026-12-15
 
-## Publicado
+## Publicado / Listo para 0.3.11
+- **0.3.11** (tag `v0.3.11`, versionCode 311):
+  - Feedback directo vía Cloudflare Worker → GitHub Issues (`feedback-worker/`, `FeedbackSender.kt`, `FeedbackDialog.kt`).
+  - Adjuntar y anotar capturas en feedback (#74): selector de pantalla genérica para bugs + imagen propia + editor de zona/trazo (`FeedbackAttachmentEditor.kt`) + soporte `/image/:key` en `feedback-worker` (pendiente activar KV `FEEDBACK_IMAGES` con `wrangler login` + `wrangler deploy`).
+  - Alarma de fin de descanso en pantalla bloqueada y desbloqueada (#70): `setAlarmClock` + `rest_finished_v2` con `USAGE_ALARM`, vibración y fallback de tono cuando falta `POST_NOTIFICATIONS`.
+  - Progresión tras series fallidas o bajas en reps (#71): ajuste hacia abajo por reps típicas históricas, caída intrasesión y RIR.
+  - Animación dedicada `cable_lateral_raise.gif` (#72).
+  - Conteo/estado verde de ejercicios completos y números de serie monótonos (#73), y hints separados `ant.` para peso y reps (#75).
+  - Gate E2E completo verde (#58): `tools/release/gate.sh full` 12/12 tests OK en 556 s.
+- Link permanente Obtainium: `https://github.com/frangcisneros/gym-app/releases/latest/download/GymApp.apk`.
+
+## Anterior: 0.3.10
 - **0.3.10** (tag `v0.3.10`, commit `5bbbf81`): asset `GymApp.apk` 3.965.584 B, SHA256 `513837ad…6d2e15fb`, versionCode 310.
-- Link permanente: `https://github.com/frangcisneros/gym-app/releases/latest/download/GymApp.apk` → 0.3.10 (302 → 200).
 - Entró: card de sesión con reparto dinámico por filas (piso 48 dp, sobrante a filas, válido a 1.0x/1.3x/1.5x); header legible (stats en un nodo, iconos y botones completos); nombres de ejercicio completos en card y carrusel; `CardRowPlanTest` (7), helpers de legibilidad/huecos y `LayoutAuditTest`.
 
 ## Gate completo medido con el flujo nuevo

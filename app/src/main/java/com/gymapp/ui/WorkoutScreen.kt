@@ -247,7 +247,15 @@ private fun IdleWorkoutView(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { viewModel.startRoutine(item.routine.id) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics {
+                                    contentDescription = if (isEs) {
+                                        "Iniciar rutina ${item.routine.name}"
+                                    } else {
+                                        "Start routine ${item.routine.name}"
+                                    }
+                                }
                         ) {
                             Text(if (isEs) "Iniciar Rutina" else "Start Routine")
                         }
@@ -606,8 +614,7 @@ private fun ActiveWorkoutView(
                             viewModel.completeSetInMode(current)
                         }
                         viewModel.addSet(focusedId)
-                        val nextIdx = focusedSets.size
-                        focusedSetIndex = nextIdx
+                        val nextIdx = WorkoutMath.nextSetIndexAfterCompleteAndAdd(safeSetIndex, focusedSets)
                         // Issue #33: check+plus tiene que seguir la misma lógica de superserie que OK.
                         val ssStep = if (current != null && !state.warmupMode &&
                             current.isWorkingSet() && current.supersetGroupId != null
@@ -627,6 +634,8 @@ private fun ActiveWorkoutView(
                             current?.isWorkingSet() == true && state.preferences.autoAdvanceOnComplete
                         ) {
                             pendingRestNextIndex = nextIdx
+                        } else if (ssStep == null) {
+                            focusedSetIndex = nextIdx
                         }
                     },
 
@@ -1045,7 +1054,12 @@ private fun FocusedExerciseCard(
     val currentIsWorking = currentSet?.isWorkingSet() ?: true
     val groupSets = sets.filter { it.isWorkingSet() == currentIsWorking }
     val groupIndex = groupSets.indexOfFirst { it === currentSet }.coerceAtLeast(0)
-    val exerciseFinished = sets.isNotEmpty() && sets.all { it.isCompleted }
+    val workingNonDrop = sets.filter { it.isWorkingSet() && !it.isDropSet() }
+    val exerciseFinished = if (workingNonDrop.isNotEmpty()) {
+        workingNonDrop.all { it.isCompleted }
+    } else {
+        sets.isNotEmpty() && sets.all { it.isCompleted }
+    }
     val pendingWarmups = sets.any { !it.isWorkingSet() && !it.isCompleted }
     val pendingWorking = sets.any { it.isWorkingSet() && !it.isCompleted }
     val autoRm = currentSet?.let { WorkoutMath.estimatedOneRepMax(it.weightKg, it.reps) } ?: 0.0
@@ -1090,15 +1104,14 @@ private fun FocusedExerciseCard(
         ?.takeIf { isWarmupSet && it.weightKg > 0.0 }
         ?.let { WorkoutMath.formatWeight(WorkoutMath.fromTotalKg(it.weightKg, activeVariant, barWeightKg, cablePlateKg)) }
     val plannedRepsHint = currentSet?.takeIf { isWarmupSet && it.reps > 0 }?.reps?.toString()
-    val previousHint = run {
-        val hintWeight = prevInWeight.takeIf { it != "-" } ?: prevSessionWeight.takeIf { it != "-" }
-        val hintReps = prevInReps.takeIf { it != "-" } ?: prevSessionReps.takeIf { it != "-" }
-        if (hintWeight != null && hintReps != null) {
-            if (isEs) "ant. $hintWeight×$hintReps" else "last $hintWeight×$hintReps"
-        } else {
-            null
-        }
-    }
+    val previousWeightHint = WorkoutMath.previousFieldHint(
+        prevInWeight.takeIf { it != "-" } ?: prevSessionWeight.takeIf { it != "-" },
+        isEs = isEs
+    )
+    val previousRepsHint = WorkoutMath.previousFieldHint(
+        prevInReps.takeIf { it != "-" } ?: prevSessionReps.takeIf { it != "-" },
+        isEs = isEs
+    )
 
     val isSuperset = supersetGroupId != null && supersetPartnerIds.size >= 2
     Card(
@@ -1563,7 +1576,7 @@ private fun FocusedExerciseCard(
                                 } ?: (if (isEs) "PESO" else "WEIGHT"),
                                 value = kgText,
                                 placeholder = if (activeVariant == LoadVariant.CABLE_PLATES || activeVariant == LoadVariant.MACHINE_STACK) "u" else "kg",
-                                hint = plannedWeightHint ?: previousHint,
+                                hint = plannedWeightHint ?: previousWeightHint,
                                 keyboardType = KeyboardType.Decimal,
                                 modifier = Modifier.weight(1f),
                                 onEditingChanged = onEditingChanged,
@@ -1578,7 +1591,7 @@ private fun FocusedExerciseCard(
                                 label = "REPS",
                                 value = repsText,
                                 placeholder = "reps",
-                                hint = plannedRepsHint ?: previousHint,
+                                hint = plannedRepsHint ?: previousRepsHint,
                                 keyboardType = KeyboardType.Number,
                                 modifier = Modifier.weight(1f),
                                 onEditingChanged = onEditingChanged,
@@ -2332,7 +2345,7 @@ private fun ExerciseCarousel(
             orderedIds.forEachIndexed { index, exerciseId ->
                 val exercise = exerciseMap[exerciseId]
                 val sets = groupedSets[exerciseId].orEmpty()
-                val workingSets = sets.filter { it.isWorkingSet() }
+                val workingSets = sets.filter { it.isWorkingSet() && !it.isDropSet() }
                 val done = workingSets.count { it.isCompleted }
                 val isFocused = exerciseId == focusedId
                 val isCurrent = exerciseId == currentExerciseId
@@ -2384,16 +2397,18 @@ private fun ExerciseCarousel(
                         .clickable(enabled = draggedId == null) { onFocus(exerciseId) },
                     colors = CardDefaults.cardColors(
                         containerColor = when {
+                            isCompleted && isFocused -> GymColors.CompletedGreen.copy(alpha = 0.24f)
                             isFocused && isSuperset -> GymColors.SupersetViolet.copy(alpha = 0.22f)
                             isFocused -> GymColors.Primary.copy(alpha = 0.18f)
-                            isCompleted -> GymColors.CompletedGreen.copy(alpha = 0.12f)
+                            isCompleted -> GymColors.CompletedGreen.copy(alpha = 0.18f)
                             isSuperset -> GymColors.SupersetViolet.copy(alpha = 0.10f)
                             else -> GymColors.Surface
                         }
                     ),
                     border = BorderStroke(
-                        if (isFocused || isSuperset) 2.dp else 1.dp,
+                        if (isFocused || isSuperset || isCompleted) 2.dp else 1.dp,
                         when {
+                            isCompleted && !isSuperset -> GymColors.CompletedGreen
                             isSuperset -> GymColors.SupersetViolet
                             isFocused -> GymColors.Primary
                             else -> GymColors.Border
@@ -2457,8 +2472,9 @@ private fun ExerciseCarousel(
                         } else {
                             Text(
                                 text = "$done/${workingSets.size}",
-                                color = GymColors.TextSecondary,
-                                fontSize = 11.sp
+                                color = if (isCompleted) GymColors.CompletedGreen else GymColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = if (isCompleted) FontWeight.Bold else FontWeight.Normal
                             )
                         }
                     }

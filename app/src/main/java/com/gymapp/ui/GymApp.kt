@@ -65,8 +65,7 @@ enum class AppDestination {
     ROUTINES,
     HISTORY,
     GOALS_NOTES,
-    SETTINGS,
-    FEATURES
+    SETTINGS
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -133,7 +132,6 @@ fun GymApp(viewModel: GymViewModel) {
                         AppDestination.HISTORY -> if (isEs) "Historial y Gráficos" else "History & Charts"
                         AppDestination.GOALS_NOTES -> if (isEs) "Objetivos y Notas" else "Goals & Notes"
                         AppDestination.SETTINGS -> if (isEs) "Ajustes" else "Settings"
-                        AppDestination.FEATURES -> if (isEs) "Features pedidas" else "Requested features"
                     }
                     Text(title, fontWeight = FontWeight.Bold)
                 },
@@ -229,10 +227,8 @@ fun GymApp(viewModel: GymViewModel) {
                 AppDestination.GOALS_NOTES -> GoalsAndNotesScreen(state = state, viewModel = viewModel)
                 AppDestination.SETTINGS -> SettingsScreen(
                     state = state,
-                    viewModel = viewModel,
-                    onOpenFeatures = { destination = AppDestination.FEATURES }
+                    viewModel = viewModel
                 )
-                AppDestination.FEATURES -> FeaturesScreen(isEs = isEs)
             }
         }
     }

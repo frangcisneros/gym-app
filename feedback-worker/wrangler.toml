@@ -1,0 +1,13 @@
+name = "gym-app-feedback"
+main = "src/index.mjs"
+compatibility_date = "2025-01-01"
+
+[vars]
+GITHUB_REPO = "frangcisneros/gym-app"
+
+# Para alojar capturas inline en los issues de GitHub (#74):
+# 1. npx wrangler kv namespace create FEEDBACK_IMAGES
+# 2. Descomentar y pegar el id devuelto:
+# [[kv_namespaces]]
+# binding = "FEEDBACK_IMAGES"
+# id = "<KV_NAMESPACE_ID>"

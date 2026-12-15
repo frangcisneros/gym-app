@@ -798,6 +798,38 @@ def pose_lateral_raise(s):
     return make_camera(22, 15, 4.0, v3(0.0, 0.98, 0.0)), pose, extra, v3(0.0, 0.0, 0.0)
 
 
+def pose_cable_lateral_raise(s):
+    # Standing beside low cable tower on the left, sweeping right arm out to shoulder height.
+    pose = default_standing_pose(hip_y=0.92, torso_lean_deg=4.0)
+    ang = math.radians(lerp(-18.0, 86.0, s))
+    dx = 0.52 * math.sin(ang)
+    dy = -0.52 * math.cos(ang)
+    l_hip_support = pose["l_hip"] + v3(-0.12, 0.04, 0.06)
+    r_target = pose["r_sh"] + v3(dx, dy, 0.12)
+    apply_arms_ik(
+        pose,
+        l_hip_support,
+        r_target,
+        v3(-0.5, 0.0, -0.4),
+        v3(0.4, 0.2, -0.6),
+    )
+
+    def extra(img, zbuf, cam, p):
+        pulley = v3(-0.72, 0.28, 0.04)
+        draw_cable_tower(img, zbuf, cam, pulley, [p["r_wrist"]], tower_z=0.04, tower_x=-0.76)
+        draw_capsule(
+            img,
+            zbuf,
+            cam,
+            p["r_wrist"] + v3(0.0, -0.04, -0.04),
+            p["r_wrist"] + v3(0.0, 0.04, 0.04),
+            0.018,
+            BAR_COLOR,
+        )
+
+    return make_camera(14, 16, 4.2, v3(-0.14, 0.98, 0.0)), pose, extra, v3(0.0, 0.0, 0.0)
+
+
 def pose_face_pull(s):
     pose = default_standing_pose(hip_y=0.90, torso_lean_deg=-6.0)
     apply_legs_ik(pose, v3(-0.14, 0.05, -0.14), v3(0.14, 0.05, 0.16))
@@ -1129,6 +1161,7 @@ EXERCISES = [
     ("overhead_press", "Shoulders", pose_overhead_press),
     ("db_shoulder_press", "Shoulders", pose_db_shoulder_press),
     ("lateral_raise", "Shoulders", pose_lateral_raise),
+    ("cable_lateral_raise", "Shoulders", pose_cable_lateral_raise),
     ("face_pull", "Shoulders", pose_face_pull),
     ("db_bicep_curl", "Arms", lambda s: pose_bicep_curl(s, hammer=False, barbell=False)),
     ("barbell_curl", "Arms", lambda s: pose_bicep_curl(s, hammer=False, barbell=True)),

@@ -22,12 +22,15 @@ class Issue33Test : E2EBase() {
     private val preWorkoutSkip = "omitir|skip"
     private val mixingList = "mezclar\\s+ejercicios|mix\\s+exercises"
 
-    /** Filas del constructor que no son ejercicios (misma lista que el caso Python). */
+    /** Filas del constructor y textos de la card que no son nombres de ejercicios. */
     private val nonExerciseRow = Regex(
         "superserie|superset|guardar|save|cancelar|cancel|descanso|rest|predeterminado|personalizado" +
             "|mezclar|mix|tus\\s+superseries|past\\s+supersets|recomendadas|recommended|\\+15|-15" +
             "|antagonist|antagonista|fatiga|cross|m[uú]sculos|muscles|en\\s+tu\\s+rutina|in\\s+your\\s+routine" +
-            "|hecha|done|veces|sumar|agregar|add|buscar|catalog",
+            "|hecha|done|veces|sumar|agregar|add|buscar|catalog" +
+            "|^(serie|set|calent\\.?|warmup)\\s+\\d+(\\s+(de|of)\\s+\\d+)?$" +
+            "|^(peso|weight|reps|rir|fallo|fail|drop|quitar|remove|calent\\.?|warmup|plaquitas|plates|kg|u)$" +
+            "|^rm\\s|^ant\\.|^last\\s|^sugerencia|^suggested|^total\\s|^tiempo\\s|^\\d+[.,]?\\d*$|^[-—+✓⚡]$",
         RegexOption.IGNORE_CASE
     )
 
@@ -62,20 +65,20 @@ class Issue33Test : E2EBase() {
         }
     }
 
-    /** Título de la card enfocada, ubicado por la fila del botón Alternativa. */
+    /** Título de la card enfocada, ubicado en la misma fila horizontal que el botón Alternativa. */
     private fun focusedExercise(): String? {
         val anchors = nodes().filter { Regex(altButton, RegexOption.IGNORE_CASE).containsMatchIn(it.desc) }
+        val all = nodes()
         for (anchor in anchors) {
-            var current: UiObject2? = anchor.obj
-            for (level in 0 until 4) {
-                val node = current ?: break
-                val children = runCatching { node.children }.getOrDefault(emptyList())
-                for (child in children) {
-                    val text = runCatching { child.text }.getOrNull()?.trim().orEmpty()
-                    if (text.isNotEmpty() && !nonExerciseRow.containsMatchIn(text)) return text
-                }
-                current = runCatching { node.parent }.getOrNull()
-            }
+            val cy = anchor.bounds.centerY()
+            val candidate = all.filter { n ->
+                val text = n.text.trim()
+                text.isNotEmpty() &&
+                    n.bounds.right <= anchor.bounds.left + 20 &&
+                    kotlin.math.abs(n.bounds.centerY() - cy) <= 140 &&
+                    !nonExerciseRow.containsMatchIn(text)
+            }.minByOrNull { kotlin.math.abs(it.bounds.centerY() - cy) }
+            if (candidate != null) return candidate.text.trim()
         }
         return null
     }

@@ -1,5 +1,6 @@
 package com.gymapp.domain
 
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /** Equipamiento del ejercicio; define cómo se redondea la carga. */
@@ -73,29 +74,77 @@ object ProgressionEngine {
         if (input.lastWorkingSets.isEmpty()) return null
         val heaviest = input.lastWorkingSets.maxOf { it.weightKg }
         val range = repsRange(input.isCompound)
+        val last = input.lastWorkingSets.last()
+        val defaultTarget = defaultTarget(input.isCompound, null)
+        // Si la última sesión falló por debajo del piso del rango (ej. 90×4 en compuesto),
+        // ajustar el peso sugerido al piso del rango para no repetir una carga fallada.
+        if (last.weightKg > 0.0 && last.reps in 1 until range.first && (last.rir == 0 || last.rir == null)) {
+            val adjusted = adjustedTargetForFailureOrLowReps(
+                last = last,
+                performedSets = input.lastWorkingSets,
+                targetReps = range.first,
+                repsMax = range.last,
+                desiredRir = defaultTarget.rirTarget,
+                equipment = input.equipment,
+                incrementKg = input.incrementKg,
+                barWeightKg = input.barWeightKg
+            )
+            if (adjusted.weightKg > 0.0) return adjusted
+        }
         // Sin prescripción previa se arranca desde lo que realmente hizo (su serie más floja),
         // no desde el piso del rango: evita sugerir una regresión al migrar datos viejos.
         val performedReps = input.lastWorkingSets.minOf { it.reps }.coerceIn(range.first, range.last)
-        return defaultTarget(input.isCompound, null).copy(
+        return defaultTarget.copy(
             weightKg = roundWeight(heaviest, input.equipment, input.incrementKg, input.barWeightKg),
             repsMin = performedReps
         )
     }
 
     /**
-     * Target para la sesión abierta (issues #30/#32): si ya se hicieron series efectivas hoy,
+     * Target para la sesión abierta (issues #30/#32/#71): si ya se hicieron series efectivas hoy,
      * la sugerencia se ancla a la última serie real en vez de mostrar la prescripción guardada.
+     * Si la serie falló o quedó por debajo del rango/promedio habitual, ajusta la carga para
+     * poder completar las repeticiones requeridas según el historial, caída intra-sesión y RIR.
      * Sin series, o si lo hecho coincide con el plan, devuelve [planned] sin tocar.
-     * Garantías: nunca sugiere más peso que el máximo hecho ni un piso de reps mayor a las reps hechas.
      */
-    fun inSessionTarget(planned: ProgressionTarget, performedSets: List<SetPerformance>): ProgressionTarget {
+    fun inSessionTarget(
+        planned: ProgressionTarget,
+        performedSets: List<SetPerformance>,
+        historicalWorkingSets: List<SetPerformance> = emptyList(),
+        isCompound: Boolean = true,
+        equipment: EquipmentKind = EquipmentKind.OTHER,
+        incrementKg: Double = 2.5,
+        barWeightKg: Double = 0.0
+    ): ProgressionTarget {
         if (performedSets.isEmpty()) return planned
+        val range = repsRange(isCompound)
+        val typicalReps = typicalRepsFor(historicalWorkingSets, planned.repsMin, range)
+        val last = performedSets.last()
+
+        val failedOrMissedFloor = last.reps < typicalReps && (last.rir == 0 || last.reps < range.first)
+        val intraSessionDropAtFailure = last.rir == 0 &&
+            performedSets.size >= 2 &&
+            last.reps < performedSets.first().reps
+        if (last.weightKg > 0.0 && last.reps > 0 && (failedOrMissedFloor || intraSessionDropAtFailure)) {
+            val firstReps = performedSets.first().reps.coerceIn(range.first, range.last)
+            val targetReps = if (intraSessionDropAtFailure) maxOf(typicalReps, firstReps) else typicalReps
+            return adjustedTargetForFailureOrLowReps(
+                last = last,
+                performedSets = performedSets,
+                targetReps = targetReps,
+                repsMax = maxOf(targetReps, planned.repsMax),
+                desiredRir = planned.rirTarget.coerceIn(0, 2),
+                equipment = equipment,
+                incrementKg = incrementKg,
+                barWeightKg = barWeightKg
+            )
+        }
+
         val differs = performedSets.any { set ->
             kotlin.math.abs(set.weightKg - planned.weightKg) > 1e-6 ||
                 set.reps !in planned.repsMin..planned.repsMax
         }
         if (!differs) return planned
-        val last = performedSets.last()
         val maxWeight = performedSets.maxOf { it.weightKg }
         val maxReps = performedSets.maxOf { it.reps }
         return ProgressionTarget(
@@ -103,6 +152,65 @@ object ProgressionEngine {
             repsMin = last.reps.coerceAtMost(maxReps),
             repsMax = maxOf(last.reps, planned.repsMax),
             rirTarget = last.rir ?: planned.rirTarget
+        )
+    }
+
+    private fun typicalRepsFor(
+        historicalWorkingSets: List<SetPerformance>,
+        plannedRepsMin: Int,
+        range: IntRange
+    ): Int {
+        val valid = historicalWorkingSets.filter { it.reps > 0 }
+        return if (valid.size >= 2) {
+            valid.map { it.reps }.average().roundToInt().coerceIn(range.first, range.last)
+        } else {
+            plannedRepsMin.coerceIn(range.first, range.last)
+        }
+    }
+
+    private fun adjustedTargetForFailureOrLowReps(
+        last: SetPerformance,
+        performedSets: List<SetPerformance>,
+        targetReps: Int,
+        repsMax: Int,
+        desiredRir: Int,
+        equipment: EquipmentKind,
+        incrementKg: Double,
+        barWeightKg: Double
+    ): ProgressionTarget {
+        val lastE1rm = WorkoutMath.rirAdjustedOneRepMax(last.weightKg, last.reps, last.rir)
+        val dropRatio = if (performedSets.size >= 2) {
+            val prev = performedSets[performedSets.lastIndex - 1]
+            val prevE1rm = WorkoutMath.rirAdjustedOneRepMax(prev.weightKg, prev.reps, prev.rir)
+            if (prevE1rm > 0.0 && lastE1rm < prevE1rm) {
+                (lastE1rm / prevE1rm).coerceIn(0.85, 0.98)
+            } else {
+                1.0
+            }
+        } else {
+            1.0
+        }
+        val fatigueFactor = if (last.rir == 0) minOf(dropRatio, 0.95) else dropRatio
+        val expectedNextE1rm = lastE1rm * fatigueFactor
+        val rawWeight = expectedNextE1rm / (1.0 + (targetReps + desiredRir) / 30.0)
+        val rounded = roundWeight(rawWeight, equipment, incrementKg, barWeightKg)
+        val step = incrementKg.coerceAtLeast(0.5)
+        val oneStepDown = roundWeight(
+            (last.weightKg - step).coerceAtLeast(0.0),
+            equipment,
+            incrementKg,
+            barWeightKg
+        )
+        val finalWeight = if (oneStepDown > 0.0 && oneStepDown < last.weightKg) {
+            minOf(rounded, oneStepDown)
+        } else {
+            rounded
+        }
+        return ProgressionTarget(
+            weightKg = finalWeight,
+            repsMin = targetReps,
+            repsMax = repsMax,
+            rirTarget = desiredRir
         )
     }
 

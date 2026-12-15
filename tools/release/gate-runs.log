@@ -20,3 +20,9 @@
 2026-12-13T07:33:37 stage=full casos=ALL wall=1181s ROJO
 2026-12-13T07:34:58 stage=full casos=ALL wall=11s ROJO
 2026-12-13T07:45:57 stage=full casos=ALL wall=603s ROJO
+2026-12-13T16:39:41 stage=fast casos=- wall=4s OK
+2026-12-13T16:46:48 stage=case casos=SmokeTest wall=45s OK
+2026-12-14T21:43:02 stage=fast casos=- wall=4s OK
+2026-12-14T22:15:36 stage=case casos=Issue3032Test wall=61s OK
+2026-12-14T22:16:52 stage=full casos=ALL wall=557s OK
+2026-12-14T22:28:22 stage=fast casos=- wall=22s OK

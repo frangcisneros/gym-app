@@ -210,4 +210,28 @@ class WorkoutMathTest {
         // Carga liviana por debajo de la barra: no se fuerza al piso de 20 kg.
         assertEquals(12.5, recommendDropWeight(15.0, EquipmentKind.BARBELL, 2.5, 20.0), 0.001)
     }
+
+    @Test
+    fun previousFieldHint_keepsWeightAndRepsSeparate() {
+        assertEquals("ant. 60", WorkoutMath.previousFieldHint("60", isEs = true))
+        assertEquals("ant. 8", WorkoutMath.previousFieldHint("8", isEs = true))
+        assertEquals("last 60", WorkoutMath.previousFieldHint("60", isEs = false))
+        assertNull(WorkoutMath.previousFieldHint("-", isEs = true))
+        assertNull(WorkoutMath.previousFieldHint("   ", isEs = true))
+    }
+
+    @Test
+    fun nextSetIndexAfterCompleteAndAdd_andNextSetNumber_neverSkipOrCollide() {
+        val sets = listOf(
+            WorkoutSetEntity(id = 1, workoutId = 1, exerciseId = 1, setNumber = 1, isCompleted = true),
+            WorkoutSetEntity(id = 2, workoutId = 1, exerciseId = 1, setNumber = 2, isCompleted = false),
+            WorkoutSetEntity(id = 3, workoutId = 1, exerciseId = 1, setNumber = 4, isCompleted = false)
+        )
+        assertEquals(1, WorkoutMath.nextSetIndexAfterCompleteAndAdd(0, sets))
+
+        val allDone = sets.map { it.copy(isCompleted = true) }
+        assertEquals(3, WorkoutMath.nextSetIndexAfterCompleteAndAdd(2, allDone))
+        assertEquals(5, WorkoutMath.nextSetNumber(sets))
+        assertEquals(1, WorkoutMath.nextSetNumber(emptyList()))
+    }
 }

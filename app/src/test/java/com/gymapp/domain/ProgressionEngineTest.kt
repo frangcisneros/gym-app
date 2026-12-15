@@ -2,6 +2,7 @@ package com.gymapp.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProgressionEngineTest {
@@ -265,5 +266,85 @@ class ProgressionEngineTest {
             ProgressionTarget(0.0, ProgressionEngine.ISOLATION_REPS_MIN, ProgressionEngine.ISOLATION_REPS_MAX, 3),
             ProgressionEngine.defaultTarget(isCompound = false, rirTarget = 3)
         )
+    }
+
+    @Test
+    fun inSessionTarget_failed90x4DropsWeightForTypicalRepsInsteadOfRepeatingFailure() {
+        val planned = ProgressionTarget(weightKg = 80.0, repsMin = 8, repsMax = 12, rirTarget = 1)
+        val history = listOf(set(80.0, 8, 1), set(80.0, 8, 1), set(80.0, 8, 1))
+        val target = ProgressionEngine.inSessionTarget(
+            planned = planned,
+            performedSets = listOf(set(90.0, 4, 0)),
+            historicalWorkingSets = history,
+            isCompound = true,
+            equipment = EquipmentKind.BARBELL,
+            incrementKg = 2.5,
+            barWeightKg = 20.0
+        )
+        assertTrue("Debe bajar peso tras fallar 90x4, dio ${target.weightKg}", target.weightKg < 90.0)
+        assertEquals(75.0, target.weightKg, 0.001)
+        assertEquals(8, target.repsMin)
+    }
+
+    @Test
+    fun inSessionTarget_belowFloorWithoutRirDropsWeight() {
+        val planned = ProgressionTarget(weightKg = 80.0, repsMin = 8, repsMax = 12, rirTarget = 2)
+        val target = ProgressionEngine.inSessionTarget(
+            planned = planned,
+            performedSets = listOf(set(90.0, 4, null)),
+            historicalWorkingSets = emptyList(),
+            isCompound = true,
+            equipment = EquipmentKind.BARBELL,
+            incrementKg = 2.5,
+            barWeightKg = 20.0
+        )
+        assertTrue(target.weightKg < 90.0)
+        assertEquals(8, target.repsMin)
+    }
+
+    @Test
+    fun inSessionTarget_intraSessionDropAtFailureAccountsForFatigueAndConsecutiveFailuresDropMore() {
+        val planned = ProgressionTarget(weightKg = 80.0, repsMin = 10, repsMax = 12, rirTarget = 1)
+        val firstDrop = ProgressionEngine.inSessionTarget(
+            planned = planned,
+            performedSets = listOf(set(80.0, 10, 1), set(80.0, 6, 0)),
+            historicalWorkingSets = listOf(set(80.0, 10, 1), set(80.0, 10, 1)),
+            isCompound = true,
+            equipment = EquipmentKind.BARBELL,
+            incrementKg = 2.5,
+            barWeightKg = 20.0
+        )
+        assertTrue(firstDrop.weightKg < 80.0)
+        assertEquals(10, firstDrop.repsMin)
+
+        val secondDrop = ProgressionEngine.inSessionTarget(
+            planned = planned,
+            performedSets = listOf(set(80.0, 10, 1), set(80.0, 6, 0), set(firstDrop.weightKg, 5, 0)),
+            historicalWorkingSets = listOf(set(80.0, 10, 1), set(80.0, 10, 1)),
+            isCompound = true,
+            equipment = EquipmentKind.BARBELL,
+            incrementKg = 2.5,
+            barWeightKg = 20.0
+        )
+        assertTrue(
+            "Otro fallo consecutivo debe seguir bajando (${secondDrop.weightKg} < ${firstDrop.weightKg})",
+            secondDrop.weightKg < firstDrop.weightKg
+        )
+    }
+
+    @Test
+    fun suggestion_initialFromFailedBelowFloorAdjustsWeightDown() {
+        val next = ProgressionEngine.suggestion(
+            input(
+                sets = listOf(set(90.0, 4, 0)),
+                target = null,
+                isCompound = true,
+                equipment = EquipmentKind.BARBELL,
+                barWeightKg = 20.0,
+                incrementKg = 2.5
+            )
+        )!!
+        assertTrue(next.weightKg < 90.0)
+        assertEquals(ProgressionEngine.COMPOUND_REPS_MIN, next.repsMin)
     }
 }

@@ -454,17 +454,36 @@ class GymViewModel(
                             recommendSmallMuscleDropWeight = prefs.recommendSmallMuscleDropWeight
                         )
                     )
-                // Issues #30/#32: con series hechas hoy la sugerencia sale de lo real, no del plan viejo.
+                // Issues #30/#32/#71: con series hechas hoy la sugerencia sale de lo real,
+                // ajustando peso hacia abajo si falló o cayó por debajo de sus reps habituales.
                 val doneToday = performedWorkingSets(
                     core.activeSets.filter { it.exerciseId == exerciseId }
                 ).sortedBy { it.setNumber }
+                val historicalSets = completedWorkouts.asSequence()
+                    .flatMap { it.sets.asSequence() }
+                    .filter {
+                        it.exerciseId == exerciseId &&
+                            it.isCompleted &&
+                            it.isWorkingSet() &&
+                            !it.isDropSet() &&
+                            it.weightKg > 0.0 &&
+                            it.reps > 0
+                    }
+                    .take(30)
+                    .map { SetPerformance(it.weightKg, it.reps, WorkoutMath.effectiveRir(it)) }
+                    .toList()
                 val target = planned?.let { plan ->
                     if (doneToday.isEmpty()) {
                         plan
                     } else {
                         ProgressionEngine.inSessionTarget(
                             planned = plan,
-                            performedSets = doneToday.map { SetPerformance(it.weightKg, it.reps, WorkoutMath.effectiveRir(it)) }
+                            performedSets = doneToday.map { SetPerformance(it.weightKg, it.reps, WorkoutMath.effectiveRir(it)) },
+                            historicalWorkingSets = historicalSets,
+                            isCompound = exercise.isCompound(),
+                            equipment = equipmentKindFor(exercise),
+                            incrementKg = incrementFor(prefs, exercise),
+                            barWeightKg = barWeightFor(prefs, exercise)
                         )
                     }
                 }
@@ -1267,7 +1286,7 @@ class GymViewModel(
                 WorkoutSetEntity(
                     workoutId = workout.id,
                     exerciseId = exerciseId,
-                    setNumber = existing.size + 1,
+                    setNumber = WorkoutMath.nextSetNumber(existing),
                     weightKg = 0.0,
                     reps = 0,
                     isWarmup = createWarmup,
@@ -1613,11 +1632,12 @@ class GymViewModel(
                         "rest_end",
                         "reason=natural_countdown planned=${restPlannedSeconds}s elapsed=${elapsed}s rem=0s"
                     )
+                    val finishedEndMillis = _restEndTimeMillis.value
                     restStartedAtMillis = 0L
                     _restEndTimeMillis.value = 0L
                     clearPersistedRestTimer()
-                    // El aviso de fin lo postea la alarma (única fuente de sonido): si el loop
-                    // la cancelara acá, en primer plano se perdía el sonido por carrera.
+                    // Disparo directo en primer plano (deduplicado con la alarma por finishedEndMillis).
+                    notifyRestFinished(finishedEndMillis)
                     syncLockscreenNotification(0L, 0)
                     break
                 }
@@ -1791,6 +1811,16 @@ class GymViewModel(
         val nextSet = state.activeSets.firstOrNull { !it.isCompleted } ?: return
         UsageLogger.log(appContext, "lockscreen_complete_set", "exId=${nextSet.exerciseId} set=${nextSet.setNumber}")
         completeSetInMode(nextSet)
+    }
+
+    /** Dispara el aviso sonoro/notificación de fin de descanso en primer plano (deduplicado). */
+    private fun notifyRestFinished(endMillis: Long) {
+        val ctx = appContext ?: return
+        val state = uiState.value
+        val isEs = state.language == AppLanguage.ES
+        val currentSet = state.activeSets.firstOrNull { !it.isCompleted }
+        val exName = currentSet?.let { state.exerciseMap[it.exerciseId]?.displayName(state.language) }.orEmpty()
+        RestTimerNotifications.notifyFinishedOnce(ctx, endMillis, isEs, exName)
     }
 
     /** Programa la alarma exacta que avisa el fin del descanso aunque la app esté en doze. */

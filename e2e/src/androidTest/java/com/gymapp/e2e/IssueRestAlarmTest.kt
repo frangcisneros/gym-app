@@ -22,7 +22,7 @@ class IssueRestAlarmTest : E2EBase() {
     private val restStart = "iniciar\\s+descanso|start\\s+rest"
     private val minus15 = "^\\s*-\\s*15\\s*s\\s*$"
     private val remainingRe = Regex("^\\d{1,2}:\\d{2}$")
-    private val channelId = "rest_finished_v1"
+    private val channelId = "rest_finished_v2"
     private val exactAlarmOp = "SCHEDULE_EXACT_ALARM"
     private val targetRemainingS = 25
     private val blockStop = Regex(

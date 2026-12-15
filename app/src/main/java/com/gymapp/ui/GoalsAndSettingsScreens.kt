@@ -35,6 +35,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,15 +59,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gymapp.data.AppLanguage
+import com.gymapp.data.FeedbackSender
 import com.gymapp.data.UsageLogger
 import com.gymapp.data.GoalTargetScope
 import com.gymapp.data.GoalType
-import com.gymapp.data.OwnerMode
 import com.gymapp.domain.WorkoutMath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -375,8 +377,7 @@ private fun AddGoalDialog(
 @Composable
 fun SettingsScreen(
     state: GymUiState,
-    viewModel: GymViewModel,
-    onOpenFeatures: () -> Unit = {}
+    viewModel: GymViewModel
 ) {
     val lang = state.language
     val isEs = lang == AppLanguage.ES
@@ -389,14 +390,16 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var backupStatus by remember { mutableStateOf<String?>(null) }
     var showFeedback by remember { mutableStateOf(false) }
-    var ownerToken by remember { mutableStateOf(OwnerMode.token(context)) }
-    var ownerDraft by remember { mutableStateOf(ownerToken) }
+    var pendingFeedback by remember { mutableStateOf(FeedbackSender.pending(context)) }
+    var feedbackStatus by remember { mutableStateOf<String?>(null) }
+    var retryingFeedback by remember { mutableStateOf(false) }
     var pendingImportJson by remember { mutableStateOf<String?>(null) }
     var telemetryLevel by remember { mutableStateOf(UsageLogger.getLevel(context)) }
     // Android 12+ puede no dejar programar alarmas exactas: se re-consulta al volver del diálogo del sistema.
     var exactAlarmsGranted by remember { mutableStateOf(hasExactAlarms(context)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         exactAlarmsGranted = hasExactAlarms(context)
+        pendingFeedback = FeedbackSender.pending(context)
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -711,67 +714,6 @@ fun SettingsScreen(
             ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = if (isEs) "Modo dueño" else "Owner mode",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = if (isEs) {
-                            "Código secreto para el panel de features y el disparo instantáneo del agente. Vacío = app pública."
-                        } else {
-                            "Secret code for the features panel and the instant agent trigger. Empty = public app."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = ownerDraft,
-                            onValueChange = { ownerDraft = it },
-                            modifier = Modifier.weight(1f),
-                            label = { Text(if (isEs) "Código" else "Code") }
-                        )
-                        OutlinedButton(onClick = {
-                            OwnerMode.setToken(context, ownerDraft)
-                            ownerToken = ownerDraft.trim()
-                        }) {
-                            Text(if (isEs) "Guardar" else "Save")
-                        }
-                    }
-                }
-            }
-        }
-
-        if (ownerToken.isNotBlank()) {
-            item {
-                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = if (isEs) "Features pedidas" else "Requested features",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (isEs) {
-                                "Cola de lo que pidió el resto: marcá y desarrollá, o descartá."
-                            } else {
-                                "Queue of what others asked for: tick and develop, or discard."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedButton(onClick = onOpenFeatures) {
-                            Text(if (isEs) "Abrir cola" else "Open queue")
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
                         text = if (isEs) "Datos de uso y diagnóstico" else "Usage & diagnostics data",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
@@ -807,15 +749,121 @@ fun SettingsScreen(
                     )
                     Text(
                         text = if (isEs) {
-                            "Contame un bug, una idea o lo que te falte. Llega directo al correo del proyecto y se revisa todos los días."
+                            "Contame un bug, una idea o lo que te falte. Crea un issue directo en GitHub; si estás sin conexión, se guarda localmente para reenviarlo después."
                         } else {
-                            "Tell me about a bug, an idea or what is missing. It goes straight to the project inbox and is reviewed daily."
+                            "Tell me about a bug, an idea or what is missing. Creates a GitHub issue directly; if you are offline, it is saved locally to retry later."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedButton(onClick = { showFeedback = true }) {
-                        Text(if (isEs) "Enviar feedback" else "Send feedback")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showFeedback = true }) {
+                            Text(if (isEs) "Enviar feedback" else "Send feedback")
+                        }
+                        if (pendingFeedback.isNotEmpty()) {
+                            OutlinedButton(
+                                enabled = !retryingFeedback,
+                                onClick = {
+                                    retryingFeedback = true
+                                    scope.launch {
+                                        val summary = FeedbackSender.retryPending(context)
+                                        pendingFeedback = FeedbackSender.pending(context)
+                                        retryingFeedback = false
+                                        feedbackStatus = when {
+                                            summary.sentCount > 0 && summary.remainingCount == 0 -> {
+                                                if (summary.sentCount == 1) {
+                                                    val suffix = summary.lastIssueNumber?.let { " (#$it)" }.orEmpty()
+                                                    if (isEs) "Feedback pendiente enviado$suffix" else "Pending feedback sent$suffix"
+                                                } else {
+                                                    if (isEs) {
+                                                        "Se enviaron ${summary.sentCount} reportes pendientes"
+                                                    } else {
+                                                        "Sent ${summary.sentCount} pending reports"
+                                                    }
+                                                }
+                                            }
+                                            summary.sentCount > 0 -> if (isEs) {
+                                                "Se enviaron ${summary.sentCount}; quedan ${summary.remainingCount} pendientes"
+                                            } else {
+                                                "Sent ${summary.sentCount}; ${summary.remainingCount} remaining"
+                                            }
+                                            summary.remainingCount > 0 -> if (isEs) {
+                                                "No se pudo enviar (${summary.lastError ?: "sin conexión"})"
+                                            } else {
+                                                "Could not send (${summary.lastError ?: "offline"})"
+                                            }
+                                            else -> null
+                                        }
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    if (retryingFeedback) (if (isEs) "Reintentando…" else "Retrying…")
+                                    else (if (isEs) "Reintentar envío" else "Retry sending")
+                                )
+                            }
+                        }
+                    }
+                    feedbackStatus?.let { statusMsg ->
+                        Text(
+                            text = statusMsg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (pendingFeedback.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text(
+                            text = if (isEs) {
+                                "Pendientes de envío (${pendingFeedback.size})"
+                            } else {
+                                "Pending queue (${pendingFeedback.size})"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        pendingFeedback.forEach { item ->
+                            val preview = item.title.ifBlank { item.message }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
+                                ) {
+                                    Text(
+                                        text = "[${item.kind.uppercase()}] $preview",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    item.lastError?.let { err ->
+                                        Text(
+                                            text = err,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    enabled = !retryingFeedback,
+                                    onClick = {
+                                        FeedbackSender.deletePending(context, item.id)
+                                        pendingFeedback = FeedbackSender.pending(context)
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = if (isEs) "Eliminar pendiente" else "Delete pending"
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -882,7 +930,18 @@ fun SettingsScreen(
 
     if (showFeedback) {
         val usageStats = "workouts=${state.completedWorkouts.size},routines=${state.routines.size},goals=${state.goals.size},rest=${state.preferences.defaultRestSeconds}"
-        FeedbackDialog(isEs = isEs, usageStats = usageStats, onDismiss = { showFeedback = false })
+        FeedbackDialog(
+            isEs = isEs,
+            usageStats = usageStats,
+            onResult = { msg ->
+                feedbackStatus = msg
+                pendingFeedback = FeedbackSender.pending(context)
+            },
+            onDismiss = {
+                showFeedback = false
+                pendingFeedback = FeedbackSender.pending(context)
+            }
+        )
     }
 
     pendingImportJson?.let { json ->

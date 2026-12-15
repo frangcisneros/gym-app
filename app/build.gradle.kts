@@ -11,6 +11,15 @@ android {
     namespace = "com.gymapp"
     compileSdk = 35
 
+    val localProps = Properties().apply {
+        val file = rootProject.file("local.properties")
+        if (file.exists()) file.inputStream().use { load(it) }
+    }
+    val keystoreProps = Properties().apply {
+        val file = rootProject.file("keystore.properties")
+        if (file.exists()) file.inputStream().use { load(it) }
+    }
+
     defaultConfig {
         minSdk = 26
         targetSdk = 35
@@ -20,16 +29,19 @@ android {
         versionCode = (versionParts.getOrElse(0) { 0 } * 10_000) +
             (versionParts.getOrElse(1) { 0 } * 100) + versionParts.getOrElse(2) { 0 }
         versionName = versionNameValue
-        val feedbackEmail = providers.gradleProperty("feedbackEmail").orNull ?: ""
-        val feedbackKey = providers.gradleProperty("feedbackKey").orNull ?: ""
-        buildConfigField("String", "FEEDBACK_EMAIL", "\"$feedbackEmail\"")
-        buildConfigField("String", "FEEDBACK_KEY", "\"$feedbackKey\"")
+        fun resolveBuildConfigString(propKey: String, envKey: String): String {
+            val raw = providers.gradleProperty(propKey).orNull
+                ?: localProps.getProperty(propKey)
+                ?: keystoreProps.getProperty(propKey)
+                ?: System.getenv(envKey)
+                ?: ""
+            return raw.trim()
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+        }
+        buildConfigField("String", "FEEDBACK_ENDPOINT", "\"${resolveBuildConfigString("feedbackEndpoint", "FEEDBACK_ENDPOINT")}\"")
+        buildConfigField("String", "FEEDBACK_TOKEN", "\"${resolveBuildConfigString("feedbackToken", "FEEDBACK_TOKEN")}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    }
-
-    val keystoreProps = Properties().apply {
-        val file = rootProject.file("keystore.properties")
-        if (file.exists()) file.inputStream().use { load(it) }
     }
 
     flavorDimensions += "build"

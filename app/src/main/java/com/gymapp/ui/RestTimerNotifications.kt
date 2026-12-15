@@ -1,6 +1,7 @@
 package com.gymapp.ui
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,8 +11,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.RingtoneManager
+import android.media.ToneGenerator
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -45,13 +51,27 @@ class RestTimerActionReceiver : BroadcastReceiver() {
     }
 }
 
+/** Deduplica avisos de fin de descanso entre el loop de UI y la alarma exacta. */
+class RestFinishedAlertDedup {
+    private val lock = Any()
+    private var lastEndMillis: Long = -1L
+
+    fun shouldNotify(endTimeMillis: Long): Boolean = synchronized(lock) {
+        if (endTimeMillis <= 0L) return true
+        if (lastEndMillis == endTimeMillis) return false
+        lastEndMillis = endTimeMillis
+        true
+    }
+}
+
 /** Notificación de entreno/descanso visible e interactiva desde la pantalla de bloqueo. */
 object RestTimerNotifications {
 
     private const val CHANNEL_ID = "rest_timer_v2"
     private const val NOTIFICATION_ID = 42
-    const val CHANNEL_ID_FINISHED = "rest_finished_v1"
+    const val CHANNEL_ID_FINISHED = "rest_finished_v2"
     private const val NOTIFICATION_ID_FINISHED = 43
+    private val finishedDedup = RestFinishedAlertDedup()
 
     fun show(
         context: Context,
@@ -122,8 +142,46 @@ object RestTimerNotifications {
     }
 
     /**
-     * Aviso de fin de descanso. Suena con la pantalla bloqueada porque el audio sale del
-     * canal de notificación (no del proceso): lo postea una alarma exacta vía receiver.
+     * Dispara el aviso de fin de descanso una sola vez por [endTimeMillis] (para que
+     * el loop en primer plano y la alarma exacta nunca dupliquen el sonido).
+     */
+    fun notifyFinishedOnce(context: Context, endTimeMillis: Long, isEs: Boolean, exerciseName: String = "") {
+        if (!finishedDedup.shouldNotify(endTimeMillis)) return
+        val appCtx = context.applicationContext
+        RestFinishedAlarm.cancel(appCtx)
+        val canNotify = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(appCtx, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (canNotify) {
+            showFinished(appCtx, isEs, exerciseName)
+        } else {
+            playFallbackBeepAndVibrate(appCtx)
+        }
+    }
+
+    private fun playFallbackBeepAndVibrate(context: Context) {
+        runCatching {
+            val tone = ToneGenerator(AudioManager.STREAM_ALARM, 85)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 280)
+            Thread {
+                runCatching { Thread.sleep(320L) }
+                runCatching { tone.release() }
+            }.start()
+        }
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+                (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            vibrator?.vibrate(VibrationEffect.createOneShot(250L, VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+    }
+
+    /**
+     * Aviso de fin de descanso. Suena con la pantalla bloqueada o desbloqueada usando
+     * stream de alarma en el canal de notificación.
      */
     fun showFinished(context: Context, isEs: Boolean, exerciseName: String = "") {
         ensureFinishedChannel(context)
@@ -183,16 +241,18 @@ object RestTimerNotifications {
         )
         channel.description = "Aviso corto al terminar el descanso"
         val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
         channel.setSound(
             soundUri,
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
         )
         channel.enableVibration(true)
-        channel.vibrationPattern = longArrayOf(0L, 200L)
+        channel.vibrationPattern = longArrayOf(0L, 250L, 120L, 250L)
         channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        channel.setBypassDnd(true)
         channel.setShowBadge(false)
         manager.createNotificationChannel(channel)
     }
@@ -216,8 +276,9 @@ object RestTimerNotifications {
 /** Alarma de fin de descanso: postea la notificación con sonido aunque el proceso esté dormido. */
 class RestFinishedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        RestTimerNotifications.showFinished(
+        RestTimerNotifications.notifyFinishedOnce(
             context = context.applicationContext,
+            endTimeMillis = intent.getLongExtra(RestFinishedAlarm.EXTRA_END_MILLIS, 0L),
             isEs = intent.getBooleanExtra(RestFinishedAlarm.EXTRA_IS_ES, true),
             exerciseName = intent.getStringExtra(RestFinishedAlarm.EXTRA_EXERCISE_NAME).orEmpty()
         )
@@ -228,13 +289,21 @@ class RestFinishedReceiver : BroadcastReceiver() {
 object RestFinishedAlarm {
 
     private const val REQUEST_CODE = 7712
+    private const val SHOW_INTENT_REQUEST_CODE = 7713
     const val EXTRA_IS_ES = "com.gymapp.REST_FINISHED_IS_ES"
     const val EXTRA_EXERCISE_NAME = "com.gymapp.REST_FINISHED_EXERCISE"
+    const val EXTRA_END_MILLIS = "com.gymapp.REST_FINISHED_END_MILLIS"
 
-    private fun pendingIntent(context: Context, isEs: Boolean, exerciseName: String): PendingIntent {
+    private fun pendingIntent(
+        context: Context,
+        isEs: Boolean,
+        exerciseName: String,
+        triggerAtMillis: Long = 0L
+    ): PendingIntent {
         val intent = Intent(context, RestFinishedReceiver::class.java).apply {
             putExtra(EXTRA_IS_ES, isEs)
             putExtra(EXTRA_EXERCISE_NAME, exerciseName)
+            putExtra(EXTRA_END_MILLIS, triggerAtMillis)
         }
         return PendingIntent.getBroadcast(
             context,
@@ -244,25 +313,41 @@ object RestFinishedAlarm {
         )
     }
 
+    private fun showAppPendingIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        context,
+        SHOW_INTENT_REQUEST_CODE,
+        Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
     fun schedule(context: Context, triggerAtMillis: Long, isEs: Boolean, exerciseName: String) {
-        val manager = context.getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager ?: return
-        val pi = pendingIntent(context, isEs, exerciseName)
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pi = pendingIntent(context, isEs, exerciseName, triggerAtMillis)
         try {
             val exactAllowed = Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()
             if (exactAllowed) {
-                manager.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                try {
+                    manager.setAlarmClock(
+                        AlarmManager.AlarmClockInfo(triggerAtMillis, showAppPendingIntent(context)),
+                        pi
+                    )
+                } catch (_: SecurityException) {
+                    manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                }
             } else {
-                manager.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
             }
         } catch (_: SecurityException) {
             runCatching {
-                manager.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
             }
         }
     }
 
     fun cancel(context: Context) {
-        val manager = context.getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager ?: return
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         manager.cancel(pendingIntent(context, true, ""))
     }
 }
