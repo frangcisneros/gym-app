@@ -121,9 +121,10 @@ abstract class RobolectricE2eBase {
     }
 
     protected fun waitForIdle() {
-        runCatching { compose.waitForIdle() }
-        Thread.sleep(30)
-        runCatching { compose.waitForIdle() }
+        // Sin runCatching: un Composition/animacion que no llega a idle debe fallar, no ocultarse.
+        compose.waitForIdle()
+        Thread.sleep(20)
+        compose.waitForIdle()
     }
 
     protected fun relaunchApp() {
