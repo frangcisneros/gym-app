@@ -1,15 +1,15 @@
 # HANDOFF — estado al 2026-12-15
 
-## Publicado / Listo para 0.3.11
-- **0.3.11** (tag `v0.3.11`, versionCode 311):
+## Publicado
+- **0.3.11** (tag `v0.3.11`, commit `f13e0ae`): asset `GymApp.apk` 4.155.086 B, SHA256 `a18ec88afe48113911577d0fe8b5a4e1299034af903c5dc4bc3afbb1ff86040f`, versionCode 311.
   - Feedback directo vía Cloudflare Worker → GitHub Issues (`feedback-worker/`, `FeedbackSender.kt`, `FeedbackDialog.kt`).
-  - Adjuntar y anotar capturas en feedback (#74): selector de pantalla genérica para bugs + imagen propia + editor de zona/trazo (`FeedbackAttachmentEditor.kt`) + soporte `/image/:key` en `feedback-worker` (pendiente activar KV `FEEDBACK_IMAGES` con `wrangler login` + `wrangler deploy`).
+  - Adjuntar y anotar capturas en feedback (#74): selector de pantalla genérica para bugs + imagen propia + editor de zona/trazo (`FeedbackAttachmentEditor.kt`) + Worker desplegado en producción con KV `FEEDBACK_IMAGES` (`23dfea76965f421c99076a24ad9efbc0`) y `GET /image/:key` verificado E2E.
   - Alarma de fin de descanso en pantalla bloqueada y desbloqueada (#70): `setAlarmClock` + `rest_finished_v2` con `USAGE_ALARM`, vibración y fallback de tono cuando falta `POST_NOTIFICATIONS`.
   - Progresión tras series fallidas o bajas en reps (#71): ajuste hacia abajo por reps típicas históricas, caída intrasesión y RIR.
   - Animación dedicada `cable_lateral_raise.gif` (#72).
   - Conteo/estado verde de ejercicios completos y números de serie monótonos (#73), y hints separados `ant.` para peso y reps (#75).
   - Gate E2E completo verde (#58): `tools/release/gate.sh full` 12/12 tests OK en 556 s.
-- Link permanente Obtainium: `https://github.com/frangcisneros/gym-app/releases/latest/download/GymApp.apk`.
+- Link permanente Obtainium: `https://github.com/frangcisneros/gym-app/releases/latest/download/GymApp.apk` → `v0.3.11` (302 → 200).
 
 ## Anterior: 0.3.10
 - **0.3.10** (tag `v0.3.10`, commit `5bbbf81`): asset `GymApp.apk` 3.965.584 B, SHA256 `513837ad…6d2e15fb`, versionCode 310.
