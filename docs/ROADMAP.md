@@ -34,7 +34,7 @@ Se revisaron los pseudocódigos y la coherencia entre documentos. Aplicado:
 3. Evidencia o nada: cada regla automática cita su fuente. Si no hay evidencia se marca [SV] (sentido común) o [X] (extrapolación) y queda configurable.
 4. 1 toque: RIR, fallo, calentamiento y tipo de serie se resuelven con un tap o un chip. El RIR se elige con chips (0 / 1 / 2 / 3 / 4+ / no sé), no con flechas ni defaults silenciosos.
 5. El dato es del usuario: export/import real antes de agregar inteligencia (por eso WP9 es Iteración A).
-6. Terminado = compila + tests de dominio + E2E en emulador con capturas + docs actualizadas (PROYECTO.md y este archivo).
+6. Terminado = compila + tests de dominio + suite UI JVM (`gate.sh jvm`; device/emulador sólo para lo que Robolectric no simula) + docs actualizadas (PROYECTO.md y este archivo).
 
 ## 2. Ya implementado (base para lo que sigue)
 

@@ -1,7 +1,9 @@
 # Emulador y entorno de pruebas
 
 > Cómo levantar un Android liviano en Windows para probar GymApp sin teléfono, cómo sacar capturas y cómo cargar datos de demo.
-> Última actualización: **2026-11-28**
+> Última actualización: **2026-12-15**
+>
+> La suite principal de UI corre en JVM con Robolectric + Room in-memory, sin emulador (`bash tools/release/gate.sh jvm`; ver [`UI-JVM-MIGRATION.md`](UI-JVM-MIGRATION.md)). Este documento aplica a la suite legacy `:e2e` en device/emulador y a la verificación visual que no se puede simular en JVM.
 
 ## 1. Resumen
 

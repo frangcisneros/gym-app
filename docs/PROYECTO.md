@@ -1,7 +1,7 @@
 # GymApp — Documento de proyecto
 
 > Estado vivo del proyecto. Actualizar este archivo en cada iteración, el mismo día.
-> Última actualización: **2026-12-10**
+> Última actualización: **2026-12-15**
 
 ## 1. Qué es
 
@@ -29,6 +29,8 @@ adb install -r app\build\outputs\apk\prod\debug\app-prod-debug.apk   # principal
 ```
 
 **Una sola app:** `com.gymapp`. El modo dueño (código en Ajustes) agrega el panel de features y el disparo del agente; no hay flavor de desarrollo.
+
+**Suite principal de UI (JVM):** `app/src/test/java/com/gymapp/ui/e2e/` con Robolectric + Compose UI Test + Room in-memory. Corre sin emulador con `bash tools/release/gate.sh jvm` (~60 s los 12 casos activos; un caso ~11 s). Todo lo que se pueda probar de esa forma se prueba así. La suite `:e2e` (UiAutomator en device) queda como legacy para lo que Robolectric no simula; detalle y comparación en [`UI-JVM-MIGRATION.md`](UI-JVM-MIGRATION.md).
 
 ## 3. Arquitectura
 
@@ -897,3 +899,13 @@ Experimento con una fila `probe` inyectada a propósito (revertida antes de comm
 - Regla nueva en `docs/reglas-deterministas.md` con sus tres chequeos.
 
 ### Release 0.3.10
+
+## 22. Iteración 2026-12-15 (suite UI JVM: Robolectric + Compose + Room in-memory)
+
+La suite principal de tests de UI pasa a correr en la JVM, sin emulador, y `:e2e` queda como legacy de device (sin decisión de borrado).
+
+- Spike aprobado y luego migración completa de los 13 casos de `:e2e` a `app/src/test/java/com/gymapp/ui/e2e/` (base `RobolectricE2eBase.kt`): `GymApp` + `GymViewModel` reales sobre `GymDatabase` in-memory, selectores/acciones de Compose semantics, SQL directo contra Room y `relaunchApp()` en lugar de `pm clear`/`force-stop`. 12 casos activos; `LayoutAuditTest` sigue `@Ignore` por issue #58 (mismo fallo en JVM, umbrales sin aflojar).
+- Stage nuevo `bash tools/release/gate.sh jvm [-c regex]` (sin emulador, reutiliza `tools/release/cases-map.json`; `fast` ya corre la suite por vivir en `:app:testProdDebugUnitTest`). `case`/`full` de `:e2e` siguen iguales.
+- Medición punta a punta: `gate.sh jvm` **12/12 OK en 60 s wall** (suma 58,6 s; media 4,9 s/caso; un caso ~11-18 s con Gradle). Referencia legacy `:e2e` full 2026-12-14: 12/12 OK en **557 s** en 3 shards, más build/instalación/reset/emulador (~9x).
+- Lo que sigue necesitando device se documenta en [`UI-JVM-MIGRATION.md`](UI-JVM-MIGRATION.md): pantalla apagada/lockscreen/appops reales (`IssueRestAlarm`), IME/animaciones reales (`Issue2629`), notificación lockscreen (`Issue35Warmup`), capturas visuales. En JVM se cubren con `ShadowAlarmManager`, `NotificationManager` e insets IME inyectados.
+- Documentación actualizada: `OPERACION.md`, `EMULADOR.md`, `reglas-deterministas.md`, `ROBOLECTRIC-SPIKE.md`, `ROADMAP.md`, `HANDOFF.md`, `GEMINI.md`.

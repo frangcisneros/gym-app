@@ -1,8 +1,8 @@
 # Spike: tests de UI en JVM (Robolectric + Compose + Room in-memory)
 
-Fecha: 2026-12-15. Prueba aprobada por Francisco; no reemplaza ni borra el E2E ni el gate.
+Fecha: 2026-12-15. Prueba aprobada por Francisco.
 
-Actualización: la migración completa y la comparación están en `docs/UI-JVM-MIGRATION.md`.
+> **Superado:** la migración completa de los 13 casos, la comparación punta a punta y la suite oficial están en [`UI-JVM-MIGRATION.md`](UI-JVM-MIGRATION.md). La suite UI JVM (`bash tools/release/gate.sh jvm`) es la suite principal; `:e2e` queda como legacy de device sin decisión de borrado.
 
 ## Qué agrega
 - `app/src/test/java/com/gymapp/ui/RobolectricUiHarnessTest.kt`: harness Robolectric (SDK 35, RNG nativo) con `createAndroidComposeRule<ComponentActivity>()`, Room in-memory (`GymDatabase`) y `GymViewModel` real.

@@ -26,30 +26,31 @@
 - `Issue33`: process crashed.
 - No bloquearon la entrega: publish fue acotado (unit + release) y la suite corrió después.
 
-## Flujo nuevo (esto es lo importante)
-- `tools/release/gate.ps1 -Stage fast|case|full`:
-  - `fast`: unitarios + APKs debug/e2e, **9–21 s** medidos.
-  - `case -Cases <regex>`: instala y corre sólo esos casos, **16 s** medidos con `Issue35CardTest`.
-  - `full`: suite completa, sólo antes de publicar.
-- `tools/release/cases-map.json`: mapa path → caso, usado con `git diff --name-only`.
-- Contadores de tests y mutaciones **derivados del código**, no escritos a mano (un 12 vs 13 hacía fallar el gate después de 13 min).
+## Suite principal: UI JVM (2026-12-15)
+- **La suite oficial es la UI JVM**: `app/src/test/java/com/gymapp/ui/e2e/` (Robolectric + Compose UI Test + Room in-memory, base `RobolectricE2eBase.kt`). 13 casos portados: 12 activos + `LayoutAuditTest` con `@Ignore` por #58. Todo lo que se pueda probar así se prueba así; detalle y comparación en `docs/UI-JVM-MIGRATION.md`.
+- Gate por etapas (`bash tools/release/gate.sh`):
+  - `fast`: `:app:testProdDebugUnitTest` (incluye suite UI JVM) + APKs, **45-70 s** medidos.
+  - `jvm [-c <regex>]`: suite UI JVM, **60 s** completa / **~11-18 s** un caso, sin emulador. `fast` ya la corre.
+  - `case -c <regex>` / `full`: legacy `:e2e` en device, sólo para lo que Robolectric no simula (pantalla bloqueada/OEM, IME real, lockscreen) y antes de publicar.
+- `gate.sh fast` medido tras la migración: ~70 s con rebuild de Gradle; `jvm` 12/12 OK en 60 s vs `full` legacy 557 s en 3 shards (~9x más rápido).
+- `:e2e` intacto; borrarlo o mantenerlo como humo de device está **sin decidir**.
+- `tools/release/cases-map.json`: mapa path → caso, usado con `git diff --name-only`; los nombres de clase coinciden entre ambas suites.
+- Contadores de tests derivados del código (en JVM, `@Test` activos menos `@Ignore`), no escritos a mano.
 - `tools/release/gate-runs.log`: una línea por corrida (stage, casos, wall, verde/rojo).
-- E2E: reset por fixture de DB, caché de nodos por paso, una sola copia de DB por muestra. **Sin verificar con la suite completa todavía** (pendiente).
 - `gradle.properties`: build cache, parallel, configure-on-demand, vfs watch, heap 4 GB.
 - Este proyecto desactiva los MCP `browse` y `hex` (`opencode.json`): 31 herramientas menos por request.
 
 ## Trampa conocida (nueva)
 - El daemon de Gradle **hereda el stdout**: si redirigís la salida de `gate.ps1` con un pipe (`| Select-Object`), el comando queda colgado aunque el gate ya terminó. Redirigí a archivo (`*> file`) y leé el archivo.
 
-## Próximo (0.3.11)
-1. Los tres rojos del gate posterior (#58).
-2. Correr la suite completa una vez con el reset por fixture y comparar wall (antes 693–817 s).
-3. Calibrar `LayoutAuditTest` y los umbrales de huecos.
-4. Legibilidad en builder, ejercicios y gráficos (el resto de las pantallas).
-5. Mutaciones 9–13 en device.
+## Próximo
+1. Calibrar/desbloquear `LayoutAuditTest` (#58) y los umbrales de huecos (corre en JVM).
+2. Legibilidad en builder, ejercicios y gráficos (resto de pantallas) con la suite UI JVM.
+3. Definir si `:e2e` se borra o queda como humo de device.
+4. Mutaciones 9-13: portar `tools/e2e/mutaciones.ps1` a la suite JVM/gate.
 
 ## Reglas nuevas (globales, en `~/.config/opencode/AGENTS.md`)
-- Escalera de verificación: unitarios → build → caso → suite completa sólo pre-publicación.
+- Escalera de verificación: unitarios → build → caso JVM → suite JVM completa sólo pre-publicación; `:e2e` legacy sólo si el caso necesita device.
 - Sesión corta (≤60 turnos / 80k tokens) con handoff escrito.
 - Un emulador a la vez; `gradlew --stop` al terminar.
-- Umbral de delegación: 1 archivo → main, 2–3 → worker, 4+ → orquestador.
+- Delegación automática: 1-4 archivos acoplados → main; 2-5 bloques disjuntos → workers; 6+ repetitivos → worker-fast. Cambios de 2+ archivos o lógica/UI/assets nuevos pasan por `critico`.
