@@ -4,6 +4,7 @@
 #   tools/release/gate.sh fast
 #   tools/release/gate.sh case [-c regex] [--max-cases N]
 #   tools/release/gate.sh full
+#   tools/release/gate.sh jvm [-c regex]   # suite UI JVM (Robolectric), sin emulador
 set -uo pipefail
 
 STAGE="full"
@@ -24,7 +25,7 @@ RUNNER="com.gymapp.e2e.test/androidx.test.runner.AndroidJUnitRunner"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    fast|case|full) STAGE="$1"; shift ;;
+    fast|case|full|jvm) STAGE="$1"; shift ;;
     -c|--cases) IFS=',' read -ra p <<< "$2"; CASE_PATTERNS+=("${p[@]}"); shift 2 ;;
     --max-cases) MAX_CASES="$2"; shift 2 ;;
     -h|--help) sed -n '2,6p' "$0"; exit 0 ;;
@@ -119,7 +120,11 @@ resolve_cases() {
   local mapped
   mapped="$(resolve_from_map)"
   if [[ -z "$mapped" ]]; then
-    echo "[GATE] aviso: sin caso mapeado en cases-map.json para el diff actual; corro solo fast." >&2
+    if [[ "$STAGE" == "jvm" ]]; then
+      echo "[GATE] aviso: sin caso mapeado en cases-map.json para el diff actual; corro toda la suite UI JVM." >&2
+    else
+      echo "[GATE] aviso: sin caso mapeado en cases-map.json para el diff actual; corro solo fast." >&2
+    fi
     return 0
   fi
   printf '%s\n' "$mapped"
@@ -201,6 +206,35 @@ invoke_case() {
   echo "[GATE] case: $got tests OK en $(( SECONDS - start )) s"
 }
 
+select_jvm_classes() {
+  local classes=("$@") args=() start=$SECONDS expected=0 total_got
+  if [[ ${#classes[@]} -eq 0 ]]; then
+    args+=(--tests 'com.gymapp.ui.e2e.*')
+    expected=$catalog_total
+  else
+    local c
+    for c in "${classes[@]}"; do
+      args+=(--tests "com.gymapp.ui.e2e.$c")
+      expected=$(( expected + $(expected_for "$c") ))
+    done
+  fi
+  rm -f app/build/test-results/testProdDebugUnitTest/TEST-com.gymapp.ui.e2e.*.xml
+  "$GRADLE" "${GRADLE_FLAGS[@]}" :app:testProdDebugUnitTest "${args[@]}" > "$TMPDIR_GATE/gym_gate_jvm.log" 2>&1     || { tail -60 "$TMPDIR_GATE/gym_gate_jvm.log"; fail "Suite UI JVM roja."; }
+  total_got="$(python3 - <<'PY2'
+import glob, re
+n = 0
+for f in glob.glob("app/build/test-results/testProdDebugUnitTest/TEST-com.gymapp.ui.e2e.*.xml"):
+    s = open(f).read()
+    m = re.search(r'<testsuite[^>]*tests="(\d+)"[^>]*skipped="(\d+)"', s)
+    if m:
+        n += int(m.group(1)) - int(m.group(2))
+print(n)
+PY2
+)"
+  [[ "$total_got" -eq "$expected" ]] || fail "UI JVM corrió $total_got de $expected tests."
+  echo "[GATE] jvm: $total_got tests OK en $(( SECONDS - start )) s"
+}
+
 invoke_full() {
   local serials=() shards total=0 failed=0 k serial log n start=$SECONDS
   mapfile -t serials < <(device_serials) || true
@@ -239,7 +273,7 @@ cases_desc="-"
 echo "[GATE] stage=$STAGE tests-en-catalogo=$catalog_total"
 
 classes=()
-if [[ "$STAGE" == "case" ]]; then
+if [[ "$STAGE" == "case" || "$STAGE" == "jvm" ]]; then
   mapfile -t classes < <(resolve_cases)
   if [[ ${#classes[@]} -gt 0 ]]; then
     cases_desc="$(IFS='+'; echo "${classes[*]}")"
@@ -248,6 +282,20 @@ if [[ "$STAGE" == "case" ]]; then
   fi
 fi
 [[ "$STAGE" == "full" ]] && cases_desc="ALL"
+
+if [[ "$STAGE" == "jvm" ]]; then
+  if [[ ${#classes[@]} -eq 0 && ${#CASE_PATTERNS[@]} -eq 0 ]]; then cases_desc="ALL"; fi
+  if select_jvm_classes "${classes[@]}"; then
+    line="$start_ts stage=$STAGE casos=$cases_desc wall=$(( SECONDS - start ))s OK"
+    echo "$line" >> "$RUN_LOG"
+    echo "[GATE] $line"
+    exit 0
+  fi
+  line="$start_ts stage=$STAGE casos=$cases_desc wall=$(( SECONDS - start ))s ROJO"
+  echo "$line" >> "$RUN_LOG"
+  echo "[GATE] $line"
+  exit 1
+fi
 
 if invoke_fast; then
   case "$STAGE" in

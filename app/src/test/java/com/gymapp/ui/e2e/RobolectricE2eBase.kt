@@ -263,15 +263,14 @@ abstract class RobolectricE2eBase {
     protected fun tapAt(x: Int, y: Int) {
         val roots = compose.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes()
         // Overlay (sheet/dialog) vive en su propia root: elegir la root mas chica que contiene el punto.
+        // La ultima root que contiene el punto es la ventana en frente (dialogo/sheet sobre la app).
+        // Si dos roots ocupan toda la pantalla (AlertDialog), la primera es la app de fondo.
         val idx = roots.indices
             .filter { i ->
                 val b = roots[i].boundsInRoot
                 x >= b.left && x <= b.right && y >= b.top && y <= b.bottom
             }
-            .minByOrNull { i ->
-                val b = roots[i].boundsInRoot
-                b.width * b.height
-            } ?: (roots.indices.maxByOrNull { i -> roots[i].boundsInRoot.width * roots[i].boundsInRoot.height } ?: 0)
+            .lastOrNull() ?: (roots.indices.maxByOrNull { i -> roots[i].boundsInRoot.width * roots[i].boundsInRoot.height } ?: 0)
         compose.onAllNodes(isRoot(), useUnmergedTree = true)[idx].performTouchInput {
             click(Offset(x.toFloat(), y.toFloat()))
         }

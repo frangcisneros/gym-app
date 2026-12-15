@@ -2,6 +2,8 @@
 
 Fecha: 2026-12-15. Prueba aprobada por Francisco; no reemplaza ni borra el E2E ni el gate.
 
+Actualización: la migración completa y la comparación están en `docs/UI-JVM-MIGRATION.md`.
+
 ## Qué agrega
 - `app/src/test/java/com/gymapp/ui/RobolectricUiHarnessTest.kt`: harness Robolectric (SDK 35, RNG nativo) con `createAndroidComposeRule<ComponentActivity>()`, Room in-memory (`GymDatabase`) y `GymViewModel` real.
 - Dos casos portados como prueba:
