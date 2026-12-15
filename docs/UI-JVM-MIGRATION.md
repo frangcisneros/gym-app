@@ -4,7 +4,7 @@ Fecha: 2026-12-15. Pedido: "reemplaza TODO y a ver en comparacion como se testea
 
 ## Estado
 - Los 13 casos de `:e2e` están portados a `app/src/test/java/com/gymapp/ui/e2e/` (12 activos + `LayoutAuditTest` con el mismo `@Ignore` de issue #58 que en `:e2e`).
-- La base `RobolectricE2eBase.kt` monta `GymApp` + `GymViewModel` reales sobre `GymDatabase` in-memory, con selectores/acciones Compose semantics, SQL directo contra Room, `relaunchApp()` (ViewModel nuevo sobre la misma DB) y los helpers de legibilidad/dead space portados 1:1.
+- La base `RobolectricE2eBase.kt` monta `GymApp` + `GymViewModel` reales sobre `GymDatabase` in-memory, con selectores/acciones Compose semantics, SQL directo contra Room, `relaunchApp()` (ViewModel nuevo sobre la misma DB) y los helpers de legibilidad y dead space portados (en JVM la raíz es la ventana completa de Compose y se descarta el chrome de 96 dp).
 - `:e2e` queda intacto: no se borró nada. La decisión de eliminarlo o mantenerlo es de Francisco.
 - Causa técnica de los `@Config(qualifiers = "h891dp-xhdpi")` en algunas clases: en Robolectric 4.14.1 un `OutlinedTextField` dentro de `AlertDialog` deja el Recomposer sin idle con el qualifier de ancho `w411dp...` (robolectric #8460). No cambia el flujo ni las aserciones.
 
@@ -29,7 +29,7 @@ La suma de ejecución de los 12 casos JVM en la última corrida fue **58,6 s** (
 | `Issue2629Test` | 8,79 s | Card sin scroll alto, foco de peso, scrim, Quitar/RIR/Fallo visibles y tapeables; IME simulado con insets de 600 px |
 | `Issue27Test` | 2,11 s | Long-press drag real del carrusel, gap compacto, orden persistido tras `relaunchApp()` |
 | `Issue285bTest` | 6,83 s | Con/sin calentamientos según preferencia, ejercicio agregado a mitad de sesión, inputs 0/0, CSV de orden registrado como en E2E, Room |
-| `Issue3032Test` | 11,45 s | Banner de sugerencia, serie desviada, guardado, resumen, historial |
+| `Issue3032Test` | 11,45 s | Banner de sugerencia, serie desviada, guardado, resumen y reinicio de rutina |
 | `Issue31Test` | 0,90 s | Checkbox "Enviar como idea" en diálogo de ejercicio personalizado, marcable, cierre al confirmar |
 | `Issue33Test` | 2,14 s | Crear superserie, ronda OK y OK+plus devuelven foco al primer ejercicio |
 | `Issue34Test` | 5,95 s | Drops encadenados sin descanso, header 760/1520 kg, `finishedAt`, drop en Historial |

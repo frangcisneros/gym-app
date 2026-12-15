@@ -224,7 +224,7 @@ select_jvm_classes() {
     done
   fi
   rm -f app/build/test-results/testProdDebugUnitTest/TEST-com.gymapp.ui.e2e.*.xml
-  "$GRADLE" "${GRADLE_FLAGS[@]}" :app:testProdDebugUnitTest "${args[@]}" > "$TMPDIR_GATE/gym_gate_jvm.log" 2>&1     || { tail -60 "$TMPDIR_GATE/gym_gate_jvm.log"; fail "Suite UI JVM roja."; }
+  "$GRADLE" "${GRADLE_FLAGS[@]}" :app:testProdDebugUnitTest "${args[@]}" > "$TMPDIR_GATE/gym_gate_jvm.log" 2>&1     || { tail -60 "$TMPDIR_GATE/gym_gate_jvm.log"; echo "[GATE] ROJO: Suite UI JVM roja." >&2; return 1; }
   total_got="$(python3 - <<'PY2'
 import glob, re
 n = 0
