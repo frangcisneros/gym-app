@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -22,14 +21,12 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -65,9 +62,16 @@ fun HistoryScreen(state: GymUiState) {
     val exercisesWithData = remember(state.completedWorkouts, state.exerciseMap) {
         exerciseIdsWithWeightData(state.completedWorkouts).mapNotNull { state.exerciseMap[it] }
     }
-    val selectedChartIds = remember(exercisesWithData) {
-        mutableStateListOf<Long>().apply { exercisesWithData.firstOrNull()?.let { add(it.id) } }
+    val chartSummaries = remember(exercisesWithData, state.completedWorkouts, state.sessionNotes) {
+        buildChartExerciseSummaries(exercisesWithData, state.completedWorkouts, shortDate, state.sessionNotes)
     }
+    var selectedChartExerciseId by remember(exercisesWithData) {
+        mutableStateOf(exercisesWithData.firstOrNull()?.id)
+    }
+    var showExercisePicker by remember { mutableStateOf(false) }
+    val activeSummary = chartSummaries.firstOrNull { it.exercise.id == selectedChartExerciseId }
+        ?: chartSummaries.firstOrNull()
+    val chartStyleSelection = rememberChartStyleSelection()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -123,7 +127,7 @@ fun HistoryScreen(state: GymUiState) {
             }
         }
 
-        if (exercisesWithData.isNotEmpty()) {
+        if (activeSummary != null) {
             item {
                 ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -132,42 +136,23 @@ fun HistoryScreen(state: GymUiState) {
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(exercisesWithData, key = { it.id }) { ex ->
-                                FilterChip(
-                                    selected = ex.id in selectedChartIds,
-                                    onClick = {
-                                        if (ex.id in selectedChartIds) {
-                                            selectedChartIds.remove(ex.id)
-                                        } else {
-                                            selectedChartIds.add(ex.id)
-                                        }
-                                    },
-                                    label = { Text(ex.displayName(lang)) }
-                                )
-                            }
-                        }
-                        if (selectedChartIds.isEmpty()) {
-                            Text(
-                                text = if (isEs) "Elegí uno o más ejercicios para ver su progreso." else "Pick one or more exercises to see progress.",
-                                color = GymColors.TextSecondary,
-                                fontSize = 12.sp
-                            )
-                        }
-                        exercisesWithData.filter { it.id in selectedChartIds }.forEach { ex ->
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = ex.displayName(lang),
-                                    color = GymColors.Primary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp
-                                )
-                                ExerciseProgressChart(
-                                    points = progressPointsFor(state.completedWorkouts, ex.id, shortDate, state.sessionNotes),
-                                    isEs = isEs
-                                )
-                            }
-                        }
+                        ChartExerciseSelectorCard(
+                            summary = activeSummary,
+                            language = lang,
+                            canChange = chartSummaries.size > 1,
+                            onClick = { if (chartSummaries.size > 1) showExercisePicker = true }
+                        )
+                        ChartStyleSelector(chartStyleSelection, isEs)
+                        ExerciseProgressChart(
+                            points = progressPointsFor(
+                                state.completedWorkouts,
+                                activeSummary.exercise.id,
+                                shortDate,
+                                state.sessionNotes
+                            ),
+                            isEs = isEs,
+                            style = chartStyleSelection.style
+                        )
                     }
                 }
             }
@@ -195,6 +180,19 @@ fun HistoryScreen(state: GymUiState) {
                 )
             }
         }
+    }
+
+    if (showExercisePicker && activeSummary != null) {
+        ChartExercisePickerSheet(
+            summaries = chartSummaries,
+            selectedId = activeSummary.exercise.id,
+            language = lang,
+            onSelect = {
+                selectedChartExerciseId = it
+                showExercisePicker = false
+            },
+            onDismiss = { showExercisePicker = false }
+        )
     }
 }
 
