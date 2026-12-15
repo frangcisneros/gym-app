@@ -15,7 +15,6 @@ ADB="${ADB:-adb}"
 GRADLE="./gradlew"
 GRADLE_FLAGS=(--offline -q)
 
-TEST_DIR="e2e/src/androidTest/java/com/gymapp/e2e"
 APK="app/build/outputs/apk/prod/debug/app-prod-debug.apk"
 E2E_APP="e2e/build/outputs/apk/debug/e2e-debug.apk"
 E2E_TEST="e2e/build/outputs/apk/androidTest/debug/e2e-debug-androidTest.apk"
@@ -32,6 +31,12 @@ while [[ $# -gt 0 ]]; do
     *) echo "[GATE] argumento desconocido: $1" >&2; exit 2 ;;
   esac
 done
+
+if [[ "$STAGE" == "jvm" ]]; then
+  TEST_DIR="app/src/test/java/com/gymapp/ui/e2e"
+else
+  TEST_DIR="e2e/src/androidTest/java/com/gymapp/e2e"
+fi
 
 cd "$ROOT" || exit 1
 TMPDIR_GATE="${TMPDIR:-/tmp}"
@@ -231,7 +236,10 @@ for f in glob.glob("app/build/test-results/testProdDebugUnitTest/TEST-com.gymapp
 print(n)
 PY2
 )"
-  [[ "$total_got" -eq "$expected" ]] || fail "UI JVM corrió $total_got de $expected tests."
+  if [[ "$total_got" -ne "$expected" ]]; then
+    echo "[GATE] ROJO: UI JVM corrió $total_got de $expected tests." >&2
+    return 1
+  fi
   echo "[GATE] jvm: $total_got tests OK en $(( SECONDS - start )) s"
 }
 
@@ -274,7 +282,13 @@ echo "[GATE] stage=$STAGE tests-en-catalogo=$catalog_total"
 
 classes=()
 if [[ "$STAGE" == "case" || "$STAGE" == "jvm" ]]; then
-  mapfile -t classes < <(resolve_cases)
+  classes_file="$(mktemp)"
+  if ! ( resolve_cases ) > "$classes_file"; then
+    rm -f "$classes_file"
+    exit 1
+  fi
+  mapfile -t classes < "$classes_file"
+  rm -f "$classes_file"
   if [[ ${#classes[@]} -gt 0 ]]; then
     cases_desc="$(IFS='+'; echo "${classes[*]}")"
   else

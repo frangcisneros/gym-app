@@ -31,3 +31,5 @@
 2026-12-15T12:34:31 stage=jvm casos=ALL wall=71s OK
 2026-12-15T12:35:48 stage=fast casos=- wall=69s OK
 2026-12-15T12:37:38 stage=jvm casos=ALL wall=62s OK
+2026-12-15T12:47:00 stage=jvm casos=Issue27Test wall=18s OK
+2026-12-15T12:47:18 stage=jvm casos=ALL wall=2s OK

@@ -86,9 +86,7 @@ abstract class RobolectricE2eBase {
     @Before
     fun setUpBase() {
         context = ApplicationProvider.getApplicationContext()
-        runCatching {
-            Shadows.shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        Shadows.shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         UsageLogger.markPromptSeen(context, TelemetryLevel.NONE)
         db = Room.inMemoryDatabaseBuilder(context, GymDatabase::class.java)
             .allowMainThreadQueries()
@@ -298,15 +296,18 @@ abstract class RobolectricE2eBase {
 
     protected fun enterText(nodo: Nodo, value: String) {
         tapAt(nodo.bounds.centerX(), nodo.bounds.centerY())
-        compose.onAllNodes(SemanticsMatcher("focusedEditable") {
+        val node = compose.onAllNodes(SemanticsMatcher("focusedEditable") {
             it.config.getOrNull(SemanticsProperties.Focused) == true &&
                 it.config.contains(SemanticsActions.SetText)
-        }, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.let { node ->
-            val set = node.config.getOrNull(SemanticsActions.SetText)
-            compose.runOnUiThread {
-                        set?.action?.invoke(androidx.compose.ui.text.AnnotatedString(value))
-            }
+        }, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+            ?: throw AssertionError("El campo no tomo foco o no es editable tras tocar '${nodo.text.ifBlank { nodo.desc }}'")
+        val action = node.config.getOrNull(SemanticsActions.SetText)
+            ?: throw AssertionError("El campo enfocado no expone SetText")
+        var ok = false
+        compose.runOnUiThread {
+            ok = action.action?.invoke(androidx.compose.ui.text.AnnotatedString(value)) ?: false
         }
+        if (!ok) throw AssertionError("No se pudo escribir '$value' en el campo enfocado")
         waitForIdle()
     }
 
@@ -410,17 +411,14 @@ abstract class RobolectricE2eBase {
     protected fun screenSignature(): Int = allTexts().joinToString("|").hashCode()
 
     // ---------- DB ----------
-    protected fun dbQueryInt(sql: String, fallback: Int = 0): Int = runCatching {
+    protected fun dbQueryInt(sql: String, fallback: Int = 0): Int =
         db.openHelper.readableDatabase.query(sql).use { c -> if (c.moveToFirst()) c.getInt(0) else fallback }
-    }.getOrDefault(fallback)
 
-    protected fun dbQueryString(sql: String, fallback: String = ""): String = runCatching {
+    protected fun dbQueryString(sql: String, fallback: String = ""): String =
         db.openHelper.readableDatabase.query(sql).use { c -> if (c.moveToFirst()) c.getString(0) ?: fallback else fallback }
-    }.getOrDefault(fallback)
 
-    protected fun dbQueryFloat(sql: String, fallback: Float = 0f): Float = runCatching {
+    protected fun dbQueryFloat(sql: String, fallback: Float = 0f): Float =
         db.openHelper.readableDatabase.query(sql).use { c -> if (c.moveToFirst()) c.getFloat(0) else fallback }
-    }.getOrDefault(fallback)
 
     protected fun dbRawUpdate(sql: String) {
         db.openHelper.writableDatabase.execSQL(sql)
@@ -619,7 +617,6 @@ abstract class RobolectricE2eBase {
         if (!predicate()) throw AssertionError("Condicion de DB no se cumplio en ${timeoutMs}ms")
     }
 
-    protected fun openOverlayCount(): Int = 0
 }
 
 /** Selectores ES/EN portados 1:1 de E2EBase.Sel. */
